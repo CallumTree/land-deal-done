@@ -207,7 +207,7 @@ export function describeSizeMix(sizeMix: Partial<Record<SizeTier, number>>, incl
   const total = entries.reduce((sum, [, w]) => sum + w, 0);
   if (total <= 0) return "No homes";
 
-  const bungalowSuffix = includeBungalows ? " (bungalows included where this engine has data for them)" : "";
+  const bungalowSuffix = includeBungalows ? " — Includes bungalows" : "";
 
   if (entries.length === 1) {
     const [tier] = entries[0];

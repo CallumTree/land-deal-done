@@ -60,6 +60,16 @@ const gbp = (n: number) => `£${Math.round(n).toLocaleString()}`;
 const LARGE_SITE_THRESHOLD_HA = 3;
 
 /**
+ * How much of a site a blocked flood zone has to cover before a "zero
+ * homes" result is blamed on flood policy rather than site shape/size —
+ * see blockedFloodPct's own comment where it's used. Not a sourced
+ * figure, just a high enough bar that a site genuinely blocked almost
+ * everywhere gets the honest flood message instead of the misleading
+ * turning-circle one.
+ */
+const FLOOD_BLOCKS_SITE_THRESHOLD_PCT = 90;
+
+/**
  * Checks that are genuinely per-plot (a specific home's own GIA/garden/
  * parking falls short) rather than scheme-structural (road/topology/
  * turning-head/etc). Drives both tightPlotIds (the map's amber outlines)
@@ -333,6 +343,40 @@ export default function Home() {
     }
     return { dot: "green", text: "All rules met." };
   }, [output, tightPlotIds, siteLayers]);
+
+  // Flood honesty for the zero-homes message: a blocked ("No homes
+  // here") flood zone can eat enough of the buildable area that the
+  // engine reports 0 homes — but flood restrictions are "buildings"-
+  // bars (gardens/parking/roads may still sit on that land, see
+  // floodPolicy.ts's floodRestrictions), so they never actually trip
+  // generateLayout.ts's own "turning-head-no-fit" check, which only
+  // looks at "everything"-bars restrictions blocking the road corridor.
+  // Confirmed empirically (scripts/optimizer-timing.ts's sibling probe,
+  // not committed): a fully-flood-blocked site instead reports
+  // "area-too-small" or "frontage-too-narrow" — labels that read just
+  // as misleadingly as a turning-circle message when the real story is
+  // "this is all flood zone". So this override is deliberately
+  // cause-agnostic: whenever homes are 0 AND blocked flood zones cover
+  // (nearly) the whole site, show the flood message regardless of which
+  // internal cause label generateLayout.ts assigned — fixed here,
+  // client-side, using data the engine doesn't see at all (which zones
+  // the user has switched to block homes), not in generateLayout.ts.
+  // blockedFloodPct is deliberately approximate: the largest single
+  // blocked zone's own percent-of-site figure, not a true polygon union
+  // (zones can overlap — e.g. river Zone 3 sitting inside surface-water
+  // Zone 2 — and working that out exactly isn't worth it just to decide
+  // which message to show).
+  const blockedFloodPct = useMemo(
+    () => floodZones.filter((z) => isNoHomes(z, floodOverrides)).reduce((max, z) => Math.max(max, z.percent), 0),
+    [floodZones, floodOverrides]
+  );
+  const zeroHomesMessage = useMemo(() => {
+    if (!metrics || metrics.totalUnits !== 0) return null;
+    if (blockedFloodPct >= FLOOD_BLOCKS_SITE_THRESHOLD_PCT) {
+      return "All of this site is in a flood zone where we block new homes by default. Different rules can apply to previously developed land (TAN 15 §10.23), which this tool doesn't model yet. Switch the flood zones off to see a layout anyway.";
+    }
+    return metrics.zeroHomesReason;
+  }, [metrics, blockedFloodPct]);
 
   const boundaryAreaHectares = useMemo(() => (boundary.length >= 3 ? geo.area(boundary) / 10000 : 0), [boundary]);
   const isLargeSite = boundaryAreaHectares > LARGE_SITE_THRESHOLD_HA;
@@ -634,8 +678,8 @@ export default function Home() {
             />
           </div>
 
-          {metrics?.totalUnits === 0 && metrics.zeroHomesReason && (
-            <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">{metrics.zeroHomesReason}</p>
+          {metrics?.totalUnits === 0 && zeroHomesMessage && (
+            <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">{zeroHomesMessage}</p>
           )}
 
           <SiteLayersCard state={siteLayers} overrides={floodOverrides} onToggleZone={handleToggleFloodZone} />
@@ -681,8 +725,22 @@ export default function Home() {
             )}
           </div>
 
+          {/*
+            Named for what this toggle actually does: when on, the live
+            headline mix is the jurisdiction's own flat policy-evidence
+            split (generateLayout.ts's "Auto" fallback), not the
+            optimiser's best-value search below. It was named "Let Plot
+            Line pick the best mix" at one point, which overpromised —
+            making the headline track the optimiser's search live would
+            need the optimiser to re-run on every boundary edit, and it
+            measured 1-3.7s on this app's own largest real fixtures
+            (Pond Bridge, Slade Lane) at full uncapped quality
+            (scripts/optimizer-timing.ts), nowhere near the ~300ms a
+            drag can tolerate before feeling laggy — so the toggle name
+            was fixed instead of forcing that live link.
+          */}
           <div className="mt-4 flex items-center justify-between">
-            <span className="text-xs font-medium text-grid-text">Let Plot Line pick the best mix</span>
+            <span className="text-xs font-medium text-grid-text">Use the council-policy mix</span>
             <button
               type="button"
               role="switch"
