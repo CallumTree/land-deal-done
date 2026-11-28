@@ -660,7 +660,13 @@ export function SiteCanvas({
         onMapChange={handleMapChange}
       />
 
-      <div className="pointer-events-none absolute left-2 top-2 rounded-md border border-grid-border bg-sheet px-2 py-1 text-xs text-grid-muted shadow-sm">
+      {/*
+        top-16 (not top-2) on phone: the page's search pill sits at
+        top-3/inset-x-3, full-width below md, so a top-2 hint here was
+        rendered right underneath it. The pill is centred and narrower
+        from md: up, where top-2 is fine again.
+      */}
+      <div className="pointer-events-none absolute left-2 top-16 rounded-md border border-grid-border bg-sheet px-2 py-1 text-xs text-grid-muted shadow-sm md:top-2">
         {mode === "boundary" &&
           (canFinishHint
             ? "Click to add more boundary points, or tap “Finish boundary”"
