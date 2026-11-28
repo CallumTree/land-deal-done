@@ -681,8 +681,22 @@ export default function Home() {
             )}
           </div>
 
+          {/*
+            Named for what this toggle actually does: when on, the live
+            headline mix is the jurisdiction's own flat policy-evidence
+            split (generateLayout.ts's "Auto" fallback), not the
+            optimiser's best-value search below. It was named "Let Plot
+            Line pick the best mix" at one point, which overpromised —
+            making the headline track the optimiser's search live would
+            need the optimiser to re-run on every boundary edit, and it
+            measured 1-3.7s on this app's own largest real fixtures
+            (Pond Bridge, Slade Lane) at full uncapped quality
+            (scripts/optimizer-timing.ts), nowhere near the ~300ms a
+            drag can tolerate before feeling laggy — so the toggle name
+            was fixed instead of forcing that live link.
+          */}
           <div className="mt-4 flex items-center justify-between">
-            <span className="text-xs font-medium text-grid-text">Let Plot Line pick the best mix</span>
+            <span className="text-xs font-medium text-grid-text">Use the council-policy mix</span>
             <button
               type="button"
               role="switch"
