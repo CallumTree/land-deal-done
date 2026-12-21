@@ -82,6 +82,7 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
       },
     ],
     floodOverrides,
+    roadEnd: null,
   };
   const inputs = siteEngineInputs(base, zones, MARKET_BAND);
   const suggested = suggestEntrance(base.boundary, { ...inputs, quality: "full" });
@@ -92,7 +93,7 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
 // every kind of override, both directions.
 const OVERRIDES = { "rivers-3": false, "rivers-2": true, "surface-2": true } as const;
 
-test("v5 link round-trips the sender's state exactly, flood switches included", () => {
+test("a link round-trips the sender's state exactly, flood switches included", () => {
   const sender = senderState(OVERRIDES);
   assert.deepStrictEqual(decodeHashToSiteState(encodeSiteStateToHash(sender)), sender);
 });
@@ -128,9 +129,44 @@ test("unsnapped coordinates are why points are snapped: the link stores 0.1m", (
   assert.deepStrictEqual(decoded.boundary, rawClicks.map(quantizePoint));
 });
 
-// --- Older formats still decode, with every flood zone on its default ---
-
 const V1_PAYLOAD = [1, 0, 0, 1, 1, 1, 0, 4, 1952200, 2158400, 1200, 0, 0, 900, -1200, 0, 600, 0];
+
+// --- v6: a road dragged into place ---
+
+test("a dragged road survives the link and the auto-save, and gives the same homes", () => {
+  const base = senderState(OVERRIDES);
+  const auto = homes(base);
+  const sender: SiteState = { ...base, entrance: quantizePoint([195300.04, 215840]), roadEnd: quantizePoint([195290.06, 215921.03]) };
+  const recipient = decodeHashToSiteState(encodeSiteStateToHash(sender));
+  assert.deepStrictEqual(recipient, sender);
+  assert.deepStrictEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
+  const a = homes(sender);
+  const b = homes(recipient!);
+  assert.ok(a.metrics.totalUnits > 0, a.metrics.zeroHomesReason ?? "");
+  assert.deepStrictEqual(a.layout.roads[0].centerlineBng, [sender.entrance, sender.roadEnd]);
+  assert.equal(JSON.stringify(b.layout), JSON.stringify(a.layout));
+  assert.notEqual(JSON.stringify(a.layout), JSON.stringify(auto.layout));
+  console.log(`      sender ${a.metrics.totalUnits} homes, recipient ${b.metrics.totalUnits} homes`);
+});
+
+test("a real v5 link (flood switches, no road) decodes with no road", () => {
+  const s = decodeHashToSiteState(b64url(JSON.stringify([-1, 5, ...V1_PAYLOAD, 0, 1, 0, 0])));
+  assert.ok(s);
+  assert.deepStrictEqual(s.floodOverrides, { "rivers-3": false });
+  assert.equal(s.roadEnd, null);
+});
+
+test("a v5-era auto-save decodes with no road", () => {
+  const s = decodeStoredSiteState(JSON.stringify([...V1_PAYLOAD, 0, 0]));
+  assert.ok(s);
+  assert.equal(s.roadEnd, null);
+});
+
+test("a cut-off v6 road is rejected, not misread", () => {
+  assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 6, ...V1_PAYLOAD, 0, 0, 1, 500]))), null);
+});
+
+// --- Older formats still decode, with every flood zone on its default ---
 
 test("v1 (unversioned) link decodes, no flood overrides", () => {
   const s = decodeHashToSiteState(b64url(JSON.stringify(V1_PAYLOAD)));

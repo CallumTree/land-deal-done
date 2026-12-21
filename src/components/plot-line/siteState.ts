@@ -53,6 +53,8 @@ export interface SiteState {
    * happened to be on their site at the time. Added in v5.
    */
   floodOverrides: FloodOverrides;
+  /** Far end of a road the user dragged into place (EngineInputs.roadEnd); null = the engine chooses. Added in v6. */
+  roadEnd: BNGPoint | null;
 }
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
@@ -140,6 +142,15 @@ function packSiteState(state: SiteState): number[] {
   });
   out.push(overrides.length);
   for (const [code, flag] of overrides) out.push(code, flag);
+
+  // v6: hand-placed road, appended last — [hasRoad, (if so) endDE,
+  // endDN], relative to the first boundary point like the entrance.
+  if (state.roadEnd && state.entrance && state.boundary.length > 0) {
+    const [originE, originN] = state.boundary[0];
+    out.push(1, round10(state.roadEnd[0]) - round10(originE), round10(state.roadEnd[1]) - round10(originN));
+  } else {
+    out.push(0);
+  }
 
   return out;
 }
@@ -242,6 +253,15 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     }
   }
 
+  let roadEnd: BNGPoint | null = null;
+  // Missing flag = an older auto-save on the tolerant localStorage path.
+  if (formatVersion >= 6 && rest[cursor++] === 1) {
+    const dE = rest[cursor++];
+    const dN = rest[cursor++];
+    if (dE === undefined || dN === undefined || !entrance) return null;
+    roadEnd = [(round10(boundary[0][0]) + dE) / COORD_SCALE, (round10(boundary[0][1]) + dN) / COORD_SCALE];
+  }
+
   return {
     boundary,
     entrance,
@@ -250,6 +270,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     includeBungalows: !!bungalowFlag,
     restrictions,
     floodOverrides,
+    roadEnd,
   };
 }
 
@@ -282,8 +303,10 @@ function base64UrlDecode(s: string): string {
 // 5 = Site Layers flood-zone "No homes here" overrides appended after
 // the zones (see packSiteState) — a v1-4 link decodes with no overrides,
 // i.e. every flood zone on its default.
+// 6 = a hand-placed road's far end appended last — a v1-5 link decodes
+// with none, i.e. the engine chooses the road, as it always did.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 5;
+export const HASH_FORMAT_VERSION = 6;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

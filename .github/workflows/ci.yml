@@ -30,6 +30,9 @@ jobs:
       # A chosen mix is never silently swapped: fixed cases plus random
       # mixes on random shapes, all through the independent checker.
       - run: npm run test:mix
+      # Roads placed by hand: random positions on random sites, never
+      # moved, always checked.
+      - run: npm run test:road
       # Always prints the full % with homes / cause breakdown (an
       # informational report, never gates CI on its own) — exits non-
       # zero ONLY if a returned layout breaks an independently-checked
