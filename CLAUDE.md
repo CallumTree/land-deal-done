@@ -12,7 +12,7 @@ Pre-product. **Goal: fit as many compliant homes as possible on small single-roa
 - **The independent checker and fuzz tests define "correct".** They must stay at 0 failures.
 - 3 ha is the only cut-off. Above it, layouts are "indicative".
 - `claude/network-generator-topology` failed its kill test. No topology or road-generator work unless Callum asks for it.
-- **Next engine items, in order: the Fern Rise audit (14 vs 9), then a diagnosis of Sageston (10 vs 12).** The turning-head fix on the existing double ribbon is already merged (`605317c`, 8 → 10). Any further fix needs a before/after scorecard.
+- **Next engine item: a diagnosis of Sageston (10 vs 12).** Fern Rise is audited: the old 14 was a wrong boundary plus silently swapped terraces; like for like the engine builds 7 of the real 9. The turning-head fix on the existing double ribbon is already merged (`605317c`, 8 → 10). Any further fix needs a before/after scorecard.
 - **Next product priority: feedback from real users on the live app.**
 
 Riskiest assumption — we can auto-generate a credible, buildable housing layout on small single-road UK sites up to 3 ha, fast enough to feel live as inputs change. Everything else (full persistence, auth flows, monetization, data ingestion) is deliberately deferred until Fern Rise is audited, Sageston's shortfall is explained, and 3 real users have tried the live app.
@@ -20,11 +20,11 @@ Riskiest assumption — we can auto-generate a credible, buildable housing layou
 A prior build of this product existed under a different design (Vite + React, WGS84 lng/lat local-plane geometry, a 12-type house catalogue, SaaS dashboard/pricing/subscription scaffolding). That app code has been reset — preserved at the `pre-reset` branch/tag, not deleted history — so a fresh frontend and layout engine could be built without the old architecture dictating the new one. The Supabase backend (auth, Postgres) is retained.
 
 ## Scorecard
-Run on 2026-12-21 at `52aa210`, 0 checker failures on every fixture. Re-run `npm run test:scorecard` and `npm run test:fixtures` (the only one that lists Gibbas Way) before relying on these numbers.
+Run on 2026-12-21, after Fern Rise's boundary was corrected and silent house-type swaps were removed. 0 checker failures on every fixture. Re-run `npm run test:scorecard` and `npm run test:fixtures` (the only one that lists Gibbas Way) before relying on these numbers.
 
 | Scheme | Site | Real | Engine | Status | Reading |
 |---|---|---|---|---|---|
-| Fern Rise | 0.56 ha | 9 | 14 | Approved. Informed | Far above: audit |
+| Fern Rise | 0.51 ha | 9 | 7 | Approved. Informed | Below: audited, straight road only |
 | Pond Bridge | 4.55 ha | 123 | 92 | Approved | Below: investigate (indicative, over 3 ha) |
 | Gibbas Way | 2.70 ha | 50 | 53 | Proposed, not approved. Informed | Pass |
 | Sageston | 0.65 ha | 12 | 10 | Proposed, not approved. Informed | Below: investigate |

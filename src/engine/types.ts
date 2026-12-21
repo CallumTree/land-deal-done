@@ -294,7 +294,14 @@ export interface Metrics {
    * (see scripts/fuzz-shapes.ts) rather than string-matching the prose.
    * Null whenever zeroHomesReason is null.
    */
-  zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | null;
+  zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | null;
+  /**
+   * One plain-English sentence or two whenever the chosen mix doesn't
+   * fully fit, e.g. "Only 7 of your bungalows fit." The engine never
+   * swaps in a type the mix didn't ask for, so this is how a short count
+   * is explained. Null when the mix fits, and in draft mode.
+   */
+  mixNote: string | null;
   /**
    * % of the gross site area set aside as a non-housing reserve (open
    * space, drainage/SuDS, landscape buffers) before any plot was placed,

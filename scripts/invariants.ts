@@ -5,7 +5,7 @@
 // green on a rule violation."
 
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot } from "../src/engine/types";
-import { geo, rules } from "../src/engine";
+import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
 
@@ -75,6 +75,36 @@ function everythingRestrictionPolygons(inputs: EngineInputs): BNGPolygon[] {
 
 function overlapsAnyHardRestrictionPoly(rect: BNGPolygon, hardPolys: BNGPolygon[]): boolean {
   return hardPolys.some((h) => geo.convexPolygonsOverlap(rect, h));
+}
+
+/** The house types this run was asked for, worked out from the inputs alone. Null when no mix was picked by hand (the council mix, whose smallest type is the 2-bed terrace). */
+function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
+  const pick = (mix: object | undefined) => Object.entries(mix ?? {}).filter(([, w]) => (w ?? 0) > 0).map(([k]) => k);
+  const byType = pick(inputs.mix) as HouseTypeId[];
+  if (byType.length > 0) return byType;
+  const tiers = pick(inputs.sizeMix) as SizeTier[];
+  if (tiers.length === 0) return null;
+  return tiers.flatMap((t) => [
+    ...SIZE_TIER_DEFINITIONS[t].forms,
+    ...(inputs.includeBungalows && t === "Medium" ? (["3-bed-bungalow"] as HouseTypeId[]) : []),
+  ]);
+}
+
+const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"];
+
+/** Every home is a type the mix asked for; a zero-home "mix" excuse needs a mix picked by hand. */
+function checkChosenTypes(plots: PlacedPlot[], inputs: EngineInputs): InvariantResult {
+  const chosen = requestedTypes(inputs);
+  const swapped = chosen ? plots.filter((p) => !chosen.includes(p.houseType)) : [];
+  return {
+    id: "chosen-types-only",
+    label: "Only house types the mix asked for",
+    pass: swapped.length === 0,
+    detail:
+      swapped.length === 0
+        ? "No home was swapped for a type the mix didn't ask for."
+        : `${swapped.length} home(s) are a type the mix didn't ask for: ${[...new Set(swapped.map((p) => p.houseType))].join(", ")}.`,
+  };
 }
 
 /**
@@ -470,7 +500,7 @@ export function checkInvariants(
 
   // 7. No gap between blocks big enough that a smaller unit could have fit and didn't.
   const smallestFrontageWidthM = Math.min(
-    ...(["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"] as HouseTypeId[]).map((t) => {
+    ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
       const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
       const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
@@ -558,6 +588,7 @@ export function checkInvariants(
   // already uses for its own exported segments.
   const restrictionsResult = checkRestrictions(plots, roadPoly ? [roadPoly] : [], inputs);
   results.push(restrictionsResult);
+  results.push(checkChosenTypes(plots, inputs));
 
   // 8. No compliance "green" on a rule violation — cross-check the subset
   // of engine-reported compliance checks that have a direct independent
@@ -846,7 +877,7 @@ function checkBranchingInvariants(
     return best;
   }
   const smallestFrontageWidthM = Math.min(
-    ...(["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"] as HouseTypeId[]).map((t) => {
+    ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
       const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
       const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
@@ -855,7 +886,7 @@ function checkBranchingInvariants(
     })
   );
   const smallestTotalDepthM = Math.min(
-    ...(["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"] as HouseTypeId[]).map(
+    ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
       (t) => rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + (inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M)
     )
   );
@@ -936,7 +967,7 @@ function checkBranchingInvariants(
       // under a candidate's garden or driveway as blocking it when it
       // wouldn't.
       const smallestFootprintDepthM = Math.min(
-        ...(["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"] as HouseTypeId[]).map(
+        ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
           (ht) => rules.ASSUMED_FOOTPRINT_DEPTH_M[ht]
         )
       );

@@ -19,6 +19,7 @@ import {
   type MarketBand,
 } from "../rules/jurisdictions/types";
 import { SIZE_TIERS, expandSizeMixToHouseMix } from "./sizeTiers";
+import { buildMixNote } from "./mixNote";
 
 const HOUSE_TYPES: HouseTypeId[] = [
   "2-bed-terrace",
@@ -539,8 +540,15 @@ export function generateLayout(
   const typesByFrontageAsc = [...HOUSE_TYPES].sort(
     (a, b) => computePlotSpec(a).frontageWidthM - computePlotSpec(b).frontageWidthM
   );
-  const smallestFrontageWidthM = Math.min(...HOUSE_TYPES.map((t) => computePlotSpec(t).frontageWidthM));
-  const smallestTotalDepthM = Math.min(...HOUSE_TYPES.map((t) => computePlotSpec(t).totalDepthM));
+  // Only types the mix asks for are ever placed, so "the smallest home"
+  // means the smallest CHOSEN one.
+  const chosenTypes = typesByFrontageAsc.filter((t) => (mixPlan.weights[t] ?? 0) > 0);
+  const smallestFrontageWidthM = Math.min(...chosenTypes.map((t) => computePlotSpec(t).frontageWidthM));
+  const smallestTotalDepthM = Math.min(...chosenTypes.map((t) => computePlotSpec(t).totalDepthM));
+  // Types left out of a mix the user picked by hand. Never placed — only
+  // probed, to tell the user when their choice leaves usable space empty.
+  const userPickedMix = [inputs.mix, inputs.sizeMix].some((m) => Object.values(m ?? {}).some((w) => (w ?? 0) > 0));
+  const unchosenTypes = userPickedMix && !draftMode ? typesByFrontageAsc.filter((t) => !chosenTypes.includes(t)) : [];
 
   /**
    * How far a type's running share may run ahead of its target share
@@ -575,19 +583,12 @@ export function generateLayout(
    * long as it isn't running more than MIX_TOLERANCE_BAND ahead of its
    * target, but once a type has run that far ahead, a still-behind type
    * gets first refusal instead, even if the cycle "says" otherwise.
-   * Out-of-mix types (weight 0) are untouched — they stay in the
-   * trailing full-fallback list, exactly as before, so a gap nothing
-   * in-mix can fill still gets something rather than being wasted (see
-   * the no-wasted-gaps invariant). This can only make the built mix
-   * MORE faithful to the target shares; it never excludes a type that
-   * physically fits and never produces fewer homes than before — a
-   * type that doesn't fit here still falls through to the next
-   * candidate in the list, same as always.
+   * Out-of-mix types are never placed: a gap nothing chosen can fill
+   * stays empty and is reported in Metrics.mixNote, rather than being
+   * silently filled with a home the user didn't ask for.
    */
   function orderTypesForMixTolerance(preferredType: HouseTypeId, placedSoFar: PlacedPlot[]): HouseTypeId[] {
     const { weights, totalWeight } = mixPlan;
-    if (totalWeight <= 0) return [preferredType, ...typesByFrontageAsc.filter((t) => t !== preferredType)];
-
     const totalPlaced = placedSoFar.length;
     const deficit = (t: HouseTypeId): number => {
       const target = (weights[t] ?? 0) / totalWeight;
@@ -598,12 +599,9 @@ export function generateLayout(
     const inMixTypes = HOUSE_TYPES.filter((t) => (weights[t] ?? 0) > 0);
     const rankedByDeficit = [...inMixTypes].sort((a, b) => deficit(b) - deficit(a));
 
-    const order =
-      (weights[preferredType] ?? 0) > 0 && deficit(preferredType) >= -MIX_TOLERANCE_BAND
-        ? [preferredType, ...rankedByDeficit.filter((t) => t !== preferredType)]
-        : rankedByDeficit;
-
-    return [...order, ...typesByFrontageAsc.filter((t) => !order.includes(t))];
+    return (weights[preferredType] ?? 0) > 0 && deficit(preferredType) >= -MIX_TOLERANCE_BAND
+      ? [preferredType, ...rankedByDeficit.filter((t) => t !== preferredType)]
+      : rankedByDeficit;
   }
 
   function depthToX(side: Side, frontageX: number, depth: number): number {
@@ -635,6 +633,7 @@ export function generateLayout(
     cycleIndexRight: number;
     plotCounter: number;
     blockCounter: number;
+    roomForOtherTypes: boolean;
   }
 
   function freshState(): PlacementState {
@@ -651,6 +650,7 @@ export function generateLayout(
       cycleIndexRight: 0,
       plotCounter: 0,
       blockCounter: 0,
+      roomForOtherTypes: false,
     };
   }
 
@@ -815,6 +815,7 @@ export function generateLayout(
           }
         }
       }
+      state.roomForOtherTypes ||= unchosenTypes.some((t) => fitsBlockAt(side, t, 1, yStart).fits);
     }
     return false;
   }
@@ -854,6 +855,7 @@ export function generateLayout(
     if (singleLeft.plots.length === 0 && singleRight.plots.length === 0) {
       topology = "none";
       state = singleLeft;
+      state.roomForOtherTypes ||= singleRight.roomForOtherTypes;
     } else if (isTie && hintSide === "right" && singleRight.plots.length > 0) {
       topology = "single-right";
       state = singleRight;
@@ -977,7 +979,8 @@ export function generateLayout(
       t0,
       "branching-spurs",
       null,
-      { percent: nonHousingReservePercent, source: nonHousingReserveSource }
+      { percent: nonHousingReservePercent, source: nonHousingReserveSource },
+      buildMixNote(inputs, mixPlan.weights, branching.plots, branching.roomForOtherTypes)
     );
   }
 
@@ -991,7 +994,8 @@ export function generateLayout(
       t0,
       "frontage-ribbon",
       null,
-      { percent: nonHousingReservePercent, source: nonHousingReserveSource }
+      { percent: nonHousingReservePercent, source: nonHousingReserveSource },
+      buildMixNote(inputs, mixPlan.weights, ribbon.plots, ribbon.roomForOtherTypes)
     );
   }
 
@@ -1026,6 +1030,7 @@ export function generateLayout(
     plots: PlacedPlot[];
     parkingSpacesLocal: BNGPoint[];
     compliance: ComplianceCheck[];
+    roomForOtherTypes: boolean;
   }
 
   /**
@@ -1067,6 +1072,7 @@ export function generateLayout(
     let blockCounter = 0;
     const plots: PlacedPlot[] = [];
     const parkingSpacesLocal: BNGPoint[] = [];
+    let roomForOtherTypes = false;
 
     function buildFrontageRect(xStart: number, xEnd: number, yStart: number, yEnd: number): BNGPolygon {
       return [
@@ -1147,6 +1153,7 @@ export function generateLayout(
             }
           }
         }
+        roomForOtherTypes ||= unchosenTypes.some((t) => fitsFrontageBlockAt(t, 1, xStart).fits);
       }
       return false;
     }
@@ -1380,7 +1387,7 @@ export function generateLayout(
     // top-of-function comment) — only plots can overlap a restriction here.
     fbCompliance.push(buildRestrictionsCompliance(plots, []));
 
-    return { plots, parkingSpacesLocal, compliance: fbCompliance };
+    return { plots, parkingSpacesLocal, compliance: fbCompliance, roomForOtherTypes };
   }
 
   interface BranchingResult {
@@ -1390,6 +1397,7 @@ export function generateLayout(
     compliance: ComplianceCheck[];
     /** False if the spine or any used spur's road corridor overlaps a hard restriction — used by the topology-selection step below to disqualify this candidate from WINNING (never to silently hide the violation; buildRestrictionsCompliance above still reports it honestly if this candidate is returned anyway because nothing else was viable). */
     roadRestrictionOk: boolean;
+    roomForOtherTypes: boolean;
   }
 
   /**
@@ -1430,6 +1438,7 @@ export function generateLayout(
     const spurSpacingM = 2 * (roadHalfWidth + largestTotalDepthM) + backToBackM;
 
     const allPlots: PlacedPlot[] = [];
+    let roomForOtherTypes = false;
     const allParkingLocal: BNGPoint[] = [];
     const spurRoadsLocal: { originY: number; dirX: 1 | -1; lengthU: number }[] = [];
     const sideBlockExtents = new Map<string, { blockId: string; uStart: number; uEnd: number }[]>();
@@ -1623,6 +1632,7 @@ export function generateLayout(
               }
             }
           }
+          roomForOtherTypes ||= unchosenTypes.some((t) => fitsSpurBlockAt(side, t, 1, uStart).fits);
         }
         return false;
       }
@@ -1971,7 +1981,7 @@ export function generateLayout(
 
     const roadRestrictionOk = allRoadRectsLocal.every((r) => !overlapsEverythingRestriction(r));
 
-    return { plots: allPlots, roads, parkingSpacesLocal: allParkingLocal, compliance: branchCompliance, roadRestrictionOk };
+    return { plots: allPlots, roads, parkingSpacesLocal: allParkingLocal, compliance: branchCompliance, roadRestrictionOk, roomForOtherTypes };
   }
 
   const { plots, parkingSpacesLocal, cursorLeft, cursorRight } = state;
@@ -2009,6 +2019,8 @@ export function generateLayout(
             : `No topology fits any house type. The best side has ${bestSideExtentM.toFixed(1)}m of room from the road's centreline. Even the smallest unit needs half the road (${roadHalfWidth.toFixed(1)}m) + driveway/footprint/garden (${smallestTotalDepthM.toFixed(1)}m) = ${requiredSideDepthM.toFixed(1)}m — short by ${(requiredSideDepthM - bestSideExtentM).toFixed(1)}m.`,
   });
 
+  const mixNote = buildMixNote(inputs, mixPlan.weights, plots, state.roomForOtherTypes);
+
   // --- Zero-homes classification: ONLY meaningful when topology === "none"
   // (every other path places at least one plot). Checked in the order a
   // fix would actually need to address them — a site with nowhere for a
@@ -2016,7 +2028,9 @@ export function generateLayout(
   // checked first, not folded into the width message below it. ---
   let zeroHomesInfo: { cause: Metrics["zeroHomesCause"]; reason: string } | null = null;
   if (topology === "none") {
-    if (maxPlotFrontageYLeft <= 0 && maxPlotFrontageYRight <= 0) {
+    if (mixNote) {
+      zeroHomesInfo = { cause: "mix-does-not-fit", reason: mixNote };
+    } else if (maxPlotFrontageYLeft <= 0 && maxPlotFrontageYRight <= 0) {
       zeroHomesInfo = {
         cause: "turning-head-no-fit",
         reason: `No room for the ${rules.TURNING_HEAD_DIAMETER_M}m turning circle a dead-end road needs — it doesn't fit anywhere along this boundary.`,
@@ -2404,10 +2418,18 @@ export function generateLayout(
     parkingSpacesBng: parkingSpacesLocal.map(toWorld),
   };
 
-  return finalize(layout, compliance, boundaryAreaM2, inputs, jurisdiction, t0, topology, zeroHomesInfo, {
-    percent: nonHousingReservePercent,
-    source: nonHousingReserveSource,
-  });
+  return finalize(
+    layout,
+    compliance,
+    boundaryAreaM2,
+    inputs,
+    jurisdiction,
+    t0,
+    topology,
+    zeroHomesInfo,
+    { percent: nonHousingReservePercent, source: nonHousingReserveSource },
+    mixNote
+  );
 }
 
 const DEFAULT_HOUSE_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached"];
@@ -2656,6 +2678,7 @@ function appraise(
     topologyUsed,
     zeroHomesReason: totalUnits === 0 ? (zeroHomesInfo?.reason ?? "No buildable layout could be found for this boundary and entrance.") : null,
     zeroHomesCause: totalUnits === 0 ? (zeroHomesInfo?.cause ?? null) : null,
+    mixNote: null,
     nonHousingReservePercent: nonHousingReserve.percent,
     nonHousingReserveSource: nonHousingReserve.source,
   };
@@ -2683,9 +2706,10 @@ function finalize(
   t0: number,
   topologyUsed: TopologyUsed = "none",
   zeroHomesInfo: ZeroHomesInfo = null,
-  nonHousingReserve: NonHousingReserve = { percent: 0, source: null }
+  nonHousingReserve: NonHousingReserve = { percent: 0, source: null },
+  mixNote: string | null = null
 ): EngineOutput {
-  const metrics = appraise(layout, boundaryAreaM2, inputs, jurisdiction, topologyUsed, zeroHomesInfo, nonHousingReserve);
+  const metrics = { ...appraise(layout, boundaryAreaM2, inputs, jurisdiction, topologyUsed, zeroHomesInfo, nonHousingReserve), mixNote };
 
   const localAppraisal = jurisdiction.localAppraisal;
   const schemeSizeBand = schemeSizeBandForUnits(metrics.totalUnits);
