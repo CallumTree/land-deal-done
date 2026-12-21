@@ -601,10 +601,7 @@ export function generateLayout(
 
   function computePlotSpecUncached(houseType: HouseTypeId): PlotSpec {
     const giaM2 = ndssMinGia[houseType];
-    const storeys = rules.STOREYS[houseType];
-    const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[houseType];
-    const footprintAreaM2 = giaM2 / storeys;
-    const footprintWidthM = footprintAreaM2 / footprintDepthM;
+    const { widthM: footprintWidthM, depthM: footprintDepthM } = rules.footprintM(houseType, giaM2);
     const parkingWidthM = parkingRatio * rules.PARKING_SPACE_WIDTH_M;
     const frontageWidthM = Math.max(footprintWidthM, parkingWidthM);
     const drivewayDepthM = rules.PARKING_SPACE_DEPTH_M;

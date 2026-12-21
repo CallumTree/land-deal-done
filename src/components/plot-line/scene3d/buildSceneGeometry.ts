@@ -24,7 +24,7 @@ import { bngToScene, type SceneOrigin } from "./coords";
  * COUNT via rules.STOREYS, never a physical floor height) — 2.7m is a
  * standard UK residential floor-to-floor figure, stated as a modelling
  * assumption, not a citation, the same honesty bar rules.ts itself uses
- * for e.g. ASSUMED_FOOTPRINT_DEPTH_M.
+ * for its own assumptions.
  */
 const STOREY_HEIGHT_M = 2.7;
 /** Ridge height above the eaves for a modest pitched roof — same modelling-choice status as STOREY_HEIGHT_M above. */

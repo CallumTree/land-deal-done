@@ -436,16 +436,14 @@ export function checkInvariants(
   // 4. NDSS GIA, garden depth, back-to-back — recomputed from geometry, not the engine's claimed metrics.
   const ndss: Record<HouseTypeId, number> = { ...rules.NDSS_MIN_GIA_M2, ...inputs.ndssMinGiaM2 };
   const ndssOk = plots.every((p) => {
-    const footprintArea = geo.area(p.footprintBng);
-    const storeys = rules.STOREYS[p.houseType];
-    return footprintArea * storeys >= ndss[p.houseType] - 1e-6;
+    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= ndss[p.houseType] - 1e-6;
   });
   results.push({
     id: "ndss",
     label: "NDSS minimum GIA",
     pass: ndssOk,
     detail: ndssOk
-      ? "Every plot's footprint area × storeys meets its NDSS minimum."
+      ? "Every home's internal floor area (footprint less walls, × storeys) meets its NDSS minimum."
       : "At least one plot's recomputed GIA is below its NDSS minimum.",
   });
 
@@ -584,8 +582,7 @@ export function checkInvariants(
   const smallestFrontageWidthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
-      const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
-      const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
+      const footprintWidthM = rules.footprintM(t, giaM2).widthM;
       const parkingWidthM = (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M;
       return Math.max(footprintWidthM, parkingWidthM);
     })
@@ -645,10 +642,10 @@ export function checkInvariants(
         const buildable = erodedBuildableBoundary(boundary, inputs);
         const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).some((t) => {
           const width = Math.max(
-            effectiveNdssMinGiaM2(inputs, t) / rules.STOREYS[t] / rules.ASSUMED_FOOTPRINT_DEPTH_M[t],
+            rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM,
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
           );
-          const depth = rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + gardenDepthRequired;
+          const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).depthM + gardenDepthRequired;
           const front = sideSign > 0 ? depthMin : depthMax;
           for (let y = sideBlocks[i].yEnd + rules.SIDE_GAP_M; y + width + probeStepM + rules.SIDE_GAP_M <= sideBlocks[i + 1].yStart; y += probeStepM) {
             const home = [corner(front, y), corner(front, y + width + probeStepM), corner(front + sideSign * depth, y + width + probeStepM), corner(front + sideSign * depth, y)];
@@ -816,16 +813,14 @@ function checkBranchingInvariants(
 
   const ndss: Record<HouseTypeId, number> = { ...rules.NDSS_MIN_GIA_M2, ...inputs.ndssMinGiaM2 };
   const ndssOk = plots.every((p) => {
-    const footprintArea = geo.area(p.footprintBng);
-    const storeys = rules.STOREYS[p.houseType];
-    return footprintArea * storeys >= ndss[p.houseType] - 1e-6;
+    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= ndss[p.houseType] - 1e-6;
   });
   results.push({
     id: "ndss",
     label: "NDSS minimum GIA",
     pass: ndssOk,
     detail: ndssOk
-      ? "Every plot's footprint area × storeys meets its NDSS minimum."
+      ? "Every home's internal floor area (footprint less walls, × storeys) meets its NDSS minimum."
       : "At least one plot's recomputed GIA is below its NDSS minimum.",
   });
 
@@ -977,15 +972,14 @@ function checkBranchingInvariants(
   const smallestFrontageWidthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
-      const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
-      const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
+      const footprintWidthM = rules.footprintM(t, giaM2).widthM;
       const parkingWidthM = (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M;
       return Math.max(footprintWidthM, parkingWidthM);
     })
   );
   const smallestTotalDepthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
-      (t) => rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + (inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M)
+      (t) => rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).depthM + (inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M)
     )
   );
   const buildableBoundary = erodedBuildableBoundary(boundary, inputs);
@@ -1066,7 +1060,7 @@ function checkBranchingInvariants(
       // wouldn't.
       const smallestFootprintDepthM = Math.min(
         ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
-          (ht) => rules.ASSUMED_FOOTPRINT_DEPTH_M[ht]
+          (ht) => rules.footprintM(ht, effectiveNdssMinGiaM2(inputs, ht)).depthM
         )
       );
       const footprintFrontN = group.frontN + rules.PARKING_SPACE_DEPTH_M;
