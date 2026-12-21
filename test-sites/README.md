@@ -46,11 +46,10 @@ specific finding, not fixed by loosening the fixture.
   // and that's the point of including it: the gap must show up here, not
   // be tuned away.
   "category": "stress_test_known_to_exceed_v0_topology",
-  // Optional. true on a fixture with a real, sourced proposed/applied-for
-  // unit count that is deliberately NEVER used to tune any engine
-  // parameter — see scripts/scorecard.ts's own "HOLD-OUT" table, printed
-  // separately from the approved_unit_count calibration set.
-  "holdout": true,
+  // Optional. true on a real scheme that has already guided an engine
+  // fix or set a parameter, so it is not a hold-out — see
+  // scripts/scorecard.ts's own "INFORMED" table.
+  "informed": true,
   // Optional. true on a fixture with a real, sourced unit count where the
   // engine-vs-real comparison still isn't on fair footing (e.g. a
   // restriction zone standing in for something the source drawings don't
@@ -132,6 +131,9 @@ of plots — the unit count and site haven't changed between those.
 9 detached 3-bed bungalows with garages, Fern Rise, Honeyborough Road,
 Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
 
+- **Informed, not a hold-out (`informed: true`):** the 25% market-size
+  uplift in `pembrokeshire.ts` and the 86m² bungalow size both came from
+  this scheme's own floor plans.
 - **Unit count (9):** confirmed three independent ways in the source
   documents — the decision notice's own title ("9 No. Residential
   Bungalows & Garages"), the 2004 application form's plot list (Plots
@@ -318,7 +320,7 @@ what's in the two documents that are).
   plan and the delegated report's own text) can be positioned with a
   real coordinate transform instead of a best-effort approximation. Its
   number is still tracked in the committed baseline for drift detection,
-  exactly like the approved and hold-out sets — it must never be chased
+  exactly like the approved and informed sets — it must never be chased
   by tuning anything, same as them.
 
 ### gibbas-way-pembroke
@@ -392,10 +394,10 @@ are in `/test-sites/source/gibbas-way/`.
 
 A phase of 12 detached 3-bed market houses on land off Hays Lane (the old
 school paddock), Sageston, Tenby — applicant Carew Castle Estate, agent
-Harries Planning Design Management. **Held-out fixture**: added and run
-once, after the restriction bars-semantics fix (`Restriction.bars`:
-`"buildings"` | `"everything"`), with no engine parameter changed to
-chase its own number. Source documents are in
+Harries Planning Design Management. **Informed fixture**: added
+after the restriction bars-semantics fix (`Restriction.bars`:
+`"buildings"` | `"everything"`); its result then guided the
+endpoint-first turning-head fix (`605317c`), so it is not a hold-out. Source documents are in
 `/test-sites/source/sageston/`.
 
 - **Unit count (12): applicant's proposed total, NOT a confirmed
@@ -445,11 +447,11 @@ chase its own number. Source documents are in
   would be inventing a position the source material doesn't support —
   left out rather than guessed, same approach as Meads' own un-locatable
   sewer easement.
-- **Current engine result: 8 houses vs 12 proposed (33% under).**
-  Invariants: 0 failures. `holdout: true` — tracked in
-  `scripts/scorecard-baseline.json` for drift detection and printed in
-  `scripts/scorecard.ts`'s own "HOLD-OUT" table, but never used to tune
-  any engine parameter.
+- **Engine result when added: 8 houses vs 12 proposed (33% under); 10
+  since the turning-head fix (`605317c`).** Invariants: 0 failures.
+  `informed: true` — tracked in `scripts/scorecard-baseline.json` for
+  drift detection and printed in `scripts/scorecard.ts`'s own
+  "INFORMED" table.
 - **The -33% gap is INFORMED, not an unexplained structural mismatch —
   same mechanism as Gibbas Way.** With the SuDS restriction removed
   entirely, the same boundary gives 13 units vs real 12 (+8.3%, well
@@ -460,9 +462,7 @@ chase its own number. Source documents are in
   ~4% of the eroded buildable area, the same disproportionate,
   topology-level effect measured on Gibbas Way (see that fixture's own
   entry above), not a generic "v0 under-packs small linear single-road
-  sites" finding. The "held-out, never tuned on" methodology is
-  unchanged — only the explanation for its own gap is now informed by
-  measurement.
+  sites" finding.
 
 ### slade-lane-haverfordwest
 
@@ -473,8 +473,9 @@ documents are in `/test-sites/source/slade-lane/` — the key drawing
 Report, Scanned Decision Notice and Application Forms for the
 Non-Material Amendment this Drive folder actually holds (23/0640/NM,
 decided 15-Dec-2023) to the underlying Reserved Matters consent
-(18/1040/PA, 115 dwellings, decided 26/07/2019). A genuinely clean
-hold-out: this folder was never opened before this task.
+(18/1040/PA, 115 dwellings, decided 26/07/2019). **Informed fixture**:
+its road network has since been studied to guide engine work, so it is
+not a hold-out.
 
 - **Unit count (115 total; 105 is what this fixture tests against):**
   both the NM Scanned Decision Notice and Application Forms quote
@@ -589,11 +590,11 @@ hold-out: this folder was never opened before this task.
   structural gap already documented on pond-bridge-johnston (tagged
   `stress_test_known_to_exceed_v0_topology`) — a larger, more extreme
   instance of exactly that known ceiling, not a new or different
-  finding. `holdout: true` — tracked in `scripts/scorecard-baseline.json`
+  finding. `informed: true` — tracked in `scripts/scorecard-baseline.json`
   for drift detection and printed in `scripts/scorecard.ts`'s own
-  "HOLD-OUT" table, but never used to tune any engine parameter.
+  "INFORMED" table.
 
-## Drive "X-Plot" folder index — hold-out pool, NOT opened/traced
+## Drive "X-Plot" folder index (snapshot, 2026-11-22)
 
 A snapshot index of the Google Drive "X-Plot" folder's own case-study
 library (`Case study library - Planning Examples`), taken 2026-11-22 by
@@ -613,17 +614,17 @@ rewriting the original snapshot.
 
 | Drive subfolder | Files | Dates | This repo's fixture | Council | Real homes | Area | Status | Boundary/layout file | Used here? |
 |---|---|---|---|---|---|---|---|---|---|
-| Sageston | 36 PDFs | Jun–Aug 2026 | `sageston-hays-lane` | Pembrokeshire | 12 (proposed) | 0.65ha | proposed, undetermined | `PA-Planning Block Plan-25062026.PDF` (1:200) + `PA-Planning Application Forms-21072026.PDF` | **Yes** — traced, holdout |
+| Sageston | 36 PDFs | Jun–Aug 2026 | `sageston-hays-lane` | Pembrokeshire | 12 (proposed) | 0.65ha | proposed, undetermined | `PA-Planning Block Plan-25062026.PDF` (1:200) + `PA-Planning Application Forms-21072026.PDF` | **Yes** — traced, informed |
 | Gibbas way | 10 PDFs | Nov 2026 (3rd/10th/13th/16th) | `gibbas-way-pembroke` | Pembrokeshire | 50 (proposed) | — | proposed_not_confirmed_approved | one of the `PA-Plans general-...PDF` files (no file individually named "Block Plan" in this folder) | **Yes** — traced in an earlier session |
 | **Gibbas way V2** | 24 PDFs | same Nov 2026 date range as "Gibbas way", but 11 separate `PA-Plans general-...PDF` files (numbered (1)–(10) plus the base) vs only 1 in the plain "Gibbas way" folder | — | unknown — not opened | unknown — not opened | unknown — not opened | unknown — not opened | unknown — not opened | **No — FLAGGED.** A second, larger plans set for what looks like the same site and date range as the already-traced "Gibbas way" folder. Could be an amended/resubmitted set of drawings that supersedes what `gibbas-way-pembroke.json` was traced from, or a different, bigger application entirely — not established, not opened. Worth checking (which plans the current trace actually used, and whether V2 changes anything) before any further Gibbas Way work, not before. |
 | Land south of Meads | 10 PDFs | Jan–Jul 2026 | `meads-priory-road-milford-haven` | Pembrokeshire | 89 total (59 houses/bungalows + 30 flats), approved | 2.93ha | approved (25/0074/PA, reserved matters, decided 02/07/2026) | `PA-Planning Delegated Report-02072026.PDF` (+ the Hydrock drainage plan already in `test-sites/source/meads-priory-road/`, which lives outside this Drive folder) | **Yes** — traced, now `nonComparable: true` |
 | Pond Bridge | 9 PDFs | Apr–Jun 2024 | `pond-bridge-johnston` | Pembrokeshire | 123, approved | — | approved (reserved matters 04/0070/PA, varied 24/0052/PA) | `PA-Planning Block Plan-19042024.pdf` + `PA-Planning Site Location Plan-19042024.pdf` | **Yes** — traced, approved_unit_count |
 | *(loose in the library's own root, no subfolder)* | 4 items: 1 `.zip` + 3 PDFs | 15 Sep 2008 | — | unknown — not opened | unknown — not opened | unknown — not opened | unknown — not opened | `PA-Plans general-15092008.PDF` (by name only) | **No — FLAGGED.** No scheme name or subfolder of its own, and dated years before every other folder here (2008 vs 2024–2026) — genuinely unidentified until opened. |
-| Slade lane *(appeared after the index above was taken — see UPDATE note)* | 17 PDFs | Oct–Dec 2023 | `slade-lane-haverfordwest` | Pembrokeshire | 115 total (105 houses/bungalows + 10 flats), approved | 4.235ha (computed, not sourced — see this fixture's own entry) | approved — NM 23/0640/NM decided 15/12/2023, amending RM 18/1040/PA (115 dwellings, decided 26/07/2019) | `NM-Planning Application Amendments-24112023.pdf` (PROPOSED NMA PLANNING LAYOUT, SLAD/15/04/02 Rev C) | **Yes** — traced, holdout |
+| Slade lane *(appeared after the index above was taken — see UPDATE note)* | 17 PDFs | Oct–Dec 2023 | `slade-lane-haverfordwest` | Pembrokeshire | 115 total (105 houses/bungalows + 10 flats), approved | 4.235ha (computed, not sourced — see this fixture's own entry) | approved — NM 23/0640/NM decided 15/12/2023, amending RM 18/1040/PA (115 dwellings, decided 26/07/2019) | `NM-Planning Application Amendments-24112023.pdf` (PROPOSED NMA PLANNING LAYOUT, SLAD/15/04/02 Rev C) | **Yes** — traced, informed |
 
 Not in this Drive folder at all: `fern-rise-neyland` — sourced separately (its own PDFs are committed under `test-sites/source/fern-rise/`), not part of "X-Plot".
 
-**Two flagged, untouched hold-outs going forward: "Gibbas way V2" and the unlabeled 2008 set.** Neither has been opened; both stay in the hold-out pool until a future task asks for them by name.
+**"Gibbas way V2" and the unlabeled 2008 set are not hold-outs: each is the same site as an informed scheme.** Gibbas V2 is the Gibbas Way site; it is unopened except for its layout drawing, read once in November 2026 for real road length. The 2008 set is Fern Rise: its three PDFs have the same names and byte sizes as those committed in `test-sites/source/fern-rise/`. Its loose `.zip` is unopened.
 
 ## Pass/fail tolerance
 
