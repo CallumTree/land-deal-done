@@ -682,6 +682,10 @@ export default function Home() {
             <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">{zeroHomesMessage}</p>
           )}
 
+          {metrics && metrics.totalUnits > 0 && metrics.mixNote && (
+            <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">{metrics.mixNote}</p>
+          )}
+
           <SiteLayersCard state={siteLayers} overrides={floodOverrides} onToggleZone={handleToggleFloodZone} />
 
           {entranceIsSuggested && (
@@ -711,6 +715,9 @@ export default function Home() {
                 );
               })}
             </div>
+            {mix.mode !== "auto" && SIZE_TIERS.every((t) => (mix.sizeMix[t] ?? 0) <= 0) && (
+              <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">No sizes picked, so this uses the council-policy mix.</p>
+            )}
             {(mix.sizeMix.Medium ?? 0) > 0 && mix.mode !== "auto" && (
               <div className="mt-1.5">
                 <button

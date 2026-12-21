@@ -133,7 +133,8 @@ Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
 
 - **Informed, not a hold-out (`informed: true`):** the 25% market-size
   uplift in `pembrokeshire.ts` and the 86m² bungalow size both came from
-  this scheme's own floor plans.
+  this scheme's own floor plans. All nine plans measured together support
+  about 17%, not 25% (see that file's note).
 - **Unit count (9):** confirmed three independent ways in the source
   documents — the decision notice's own title ("9 No. Residential
   Bungalows & Garages"), the 2004 application form's plot list (Plots
@@ -152,50 +153,30 @@ Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
   fixture's `inputs` field sets `mix: { "3-bed-bungalow": 1 }` so the
   engine actually builds that type, not its default terrace/semi/
   detached mix.
-- **Boundary tracing method:** the 1:500 site plan has a printed graphic
-  scale bar (0-40m, read directly, not estimated from paper size) and a
-  clean red boundary line enclosing exactly the 9 numbered plots. The
-  boundary was traced by eye against that scale bar and the visible
-  plot/building footprints (each bungalow's real floor-plan dimensions,
-  read from the individual house-type drawings, gave an independent
-  cross-check on plot scale). No grid reference was given or found in
-  the 2004-era paper application (unlike Pond Bridge's 2024 digital
-  form) — the BNG anchor used (E196300, N205600) is an **unverified
-  approximate estimate** for Honeyborough/Neyland's general location,
-  not looked up against an authoritative source.
-- **Position: OS-anchored (2026-11-26).** The whole fixture (boundary
-  and entrance together) was translated by **−34 E, +166 N** so it sits
-  on the real site as checked against OS mapping by the user. Pure
-  translation — shape, area, orientation and therefore the engine's
-  unit count are unchanged (scorecard baseline untouched). The
-  "unverified estimate" caveat below on absolute position is superseded;
-  the shape caveats still stand. Fixture field: `"positionSource":
-  "OS-anchored"`.
-- **Error margin:** shape and relative dimensions (traced against a real
-  printed scale bar, cross-checked against real floor-plan sizes) are
-  the most confident tracing in this fixture set — estimated **±10-15%**
-  on area, better on the overall proportions. The **absolute position**
-  on the real BNG grid is far less certain (plausibly wrong by hundreds
-  of metres to a kilometre) since the anchor itself is an estimate, not
-  a sourced figure — this doesn't affect the engine's output at all
-  (BNG coordinates just need to be large, realistic numbers; relative
-  geometry is what the engine actually uses), but it would matter for
-  anyone trying to locate this fixture on a real map.
-- **Current engine result: 15 units built vs 9 approved (66.7% over).**
-  Not a tracing-error artifact — even at the low end of this fixture's
-  area error margin there's room for the overshoot. The specific,
-  identified reason: `rules.SIDE_GAP_M` (1m) is sourced as a minimum
-  fire-separation gap between unattached buildings, not a realistic
-  side-garden allowance for standalone bungalow plots, which in reality
-  are usually several metres wider apart for privacy/visual separation.
-  v0 packs detached units far closer together than this real low-density
-  scheme does. Left unfixed deliberately — changing `SIDE_GAP_M` now,
-  specifically to make this fixture land near 9, would be tuning a rule
-  to flatter one fixture's number, which the brief explicitly rules out.
-  A real fix (a wider, possibly house-type-specific side gap for
-  detached/bungalow plots) belongs in a future stage as a general
-  capability improvement, justified on its own terms — not as a reaction
-  to this one result.
+- **Boundary (re-traced 2026-12-21):** traced from the red line on the
+  1:500 site plan (page 5 of `PA-Plans_general-15092008.pdf`), scaled
+  by its printed 0-40m bar. About 68 x 72m, 0.51ha, entrance on the
+  north side. The first trace (63 x 103m, 0.56ha, entrance on the south)
+  was the wrong shape. Check: building outlines traced the same way
+  match the printed plan dimensions to within about 3%. The short dip
+  where the red line crosses the junction mouth is drawn straight, so
+  the road enters square, as on the plan. No document states a site area
+  to check against, and the location plan's hand-drawn outline is wider
+  (roughly 79 x 62m), so treat the exact shape as good, not certain.
+- **Position: approximate.** Centred where the earlier OS-checked trace
+  sat, not re-checked against OS mapping. This doesn't affect the
+  engine's count.
+- **Approved plans:** condition 2 of the decision substitutes amended
+  plans received 2 August 2004. Those replace Plot 16's house (now with
+  a detached garage) and re-issue Plot 24.
+- **Real floor areas (from the printed dimensions, garages left out):**
+  86-110m², average about 100m² across the nine homes.
+- **Current engine result: 7 bungalows vs 9 approved (22% under).** The
+  engine lines homes up along one straight road. The real scheme wraps
+  plots around the turning head and fronts one onto the existing road,
+  which the engine can't do. The earlier result of 14 was wrong twice
+  over: the boundary was the wrong shape, and 13 of the 14 were 2-bed
+  terraces swapped in without saying so.
 
 ### meads-priory-road-milford-haven
 

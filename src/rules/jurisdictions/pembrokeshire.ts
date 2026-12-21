@@ -331,37 +331,24 @@ export const PEMBROKESHIRE_APPRAISAL_DEFAULTS: LocalAppraisalDefaults = {
     XL: s(0, "No 5-bed/XL row exists in FVR §4.19's dwelling-mix table — 0% reflects the evidence gap, not a policy position"),
   },
   /**
-   * [FERN RISE — HOLDOUT-SAFE] Deliberately NOT sourced from Gibbas Way:
-   * Gibbas Way is this pack's untouched holdout test scheme (see
-   * test-sites/README.md's overfitting-guard section), so a parameter
-   * used to evaluate its accuracy must not also be fitted to it. Sourced
-   * instead from Fern Rise, Neyland (04/0235/PA, 2004) — a wholly
-   * separate scheme, different developer, different era, already in
-   * this pack as an independent fixture — by measuring two of its real
-   * dimensioned floor plans against this engine's NDSS minimum:
-   * Plot 14 (no garage, scale 1:50, dimensions read clean with no
-   * garage-boundary ambiguity): external footprint 134.89m² minus a
-   * 6.105m² notch = 128.78m², minus a standard ~300mm/side wall-
-   * thickness allowance ≈ 115.4m² GIA vs the engine's 86m² 3-bed-
-   * bungalow minimum = +34%, high confidence. Plot 16 (has an integral
-   * garage, scale 1:50): habitable area after excluding the garage
-   * footprint ≈85-90m² vs the same 86m² minimum = roughly +0% to +5%,
-   * low confidence — the garage's depth dimension on the scan reads
-   * inconsistently against its own dimension-chain arithmetic, so this
-   * figure is a rough estimate, not a clean read like Plot 14's.
-   * 25% blends the two, weighted toward Plot 14's clean, confident +34%
-   * measurement but pulled down to reflect Plot 16's much lower,
-   * if uncertain, second data point and the general estimation margin
-   * on scanned/dimensioned drawings. This is a genuinely independent,
-   * if thin (2 data points, 1 scheme, 1 house form — bungalows), evidence
-   * base — weaker than the FVR's council-wide figures, but not
-   * contaminated by the scheme it's used to evaluate. See
-   * test-sites/README.md for the full Fern Rise measurement method and
-   * the Gibbas Way holdout result this produces.
+   * [FERN RISE] Sourced from the approved floor plans of Fern Rise,
+   * Neyland (04/0235/PA, 2004), so that scheme is "informed", not a
+   * hold-out.
+   *
+   * 25% was set from two plans, one of them misread. Plot 14 was recorded
+   * as having no garage (≈115.4m², +34%). It has an integral garage; left
+   * out, the home is ≈96m² (+12% over the 86m² minimum). Plot 16 was
+   * measured from a plan the approval replaced; the approved one is
+   * ≈88m² (+2%). Across all nine approved plans, garages left out, the
+   * average is ≈100m², or about +17%.
+   *
+   * Kept at 25% for now by decision (21 December 2026), pending a
+   * before/after of 17% on every scheme. Thin evidence either way: one
+   * scheme, bungalows only.
    */
   typicalMarketSizeUpliftPercent: s(
     25,
-    "[FERN RISE, Neyland, 04/0235/PA] Independent of Gibbas Way (held out as this pack's untouched test scheme). Plot 14 floor plan (no garage, clean read): GIA ≈115.4m² vs the engine's 86m² 3-bed-bungalow NDSS minimum = +34%. Plot 16 floor plan (has a garage, garage footprint excluded, lower-confidence estimate): GIA ≈85-90m² vs the same 86m² minimum = roughly +0% to +5%. 25% blends both, weighted toward Plot 14's confident reading. Thin evidence base (2 data points, 1 scheme, bungalows only) — see test-sites/README.md for the full measurement method."
+    "[FERN RISE, Neyland, 04/0235/PA] Set at 25% from two approved floor plans, one of which was misread (Plot 14 does have a garage). All nine plans, garages left out, average ≈100m² against the 86m² 3-bed-bungalow NDSS minimum, about +17%. Kept at 25% while the effect of 17% is reviewed. Thin evidence base: one scheme, bungalows only."
   ),
   acgApproximatedAsOmv: true,
   acgApproximationNote: s(
