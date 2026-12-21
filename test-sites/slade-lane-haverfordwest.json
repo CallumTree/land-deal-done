@@ -1,6 +1,6 @@
 {
   "id": "slade-lane-haverfordwest",
-  "description": "Real LPA-approved scheme, Phase 1, Land at Slade Lane, Haverfordwest, Pembrokeshire (SA61 2UR). This folder covers a Non-Material Amendment (23/0640/NM, decided 15-Dec-2023) to the Reserved Matters consent (18/1040/PA, decided 26/07/2019) for 115 dwellings -- 105 houses/bungalows + 10 one-bed walk-up flats -- under outline consent 16/0388/PA (729 dwellings total development across all phases) as varied by 16/0858/PA. Clean hold-out: never opened before this task, not tuned on.",
+  "description": "Real LPA-approved scheme, Phase 1, Land at Slade Lane, Haverfordwest, Pembrokeshire (SA61 2UR). This folder covers a Non-Material Amendment (23/0640/NM, decided 15-Dec-2023) to the Reserved Matters consent (18/1040/PA, decided 26/07/2019) for 115 dwellings -- 105 houses/bungalows + 10 one-bed walk-up flats -- under outline consent 16/0388/PA (729 dwellings total development across all phases) as varied by 16/0858/PA. Informed: its road network has since been studied to guide engine work, so it is not a hold-out.",
   "category": "stress_test_known_to_exceed_v0_topology",
   "boundaryBng": [
     [
@@ -144,7 +144,7 @@
   "expectedUnits": 105,
   "expectedUnitsMethod": "115 total dwellings (confirmed in NM-Planning Scanned Decision Notice-18122023.pdf and NM-Planning Application Forms-18102023.pdf, both quoting the 18/1040/PA description 'erection of 115 dwellings'), split per the Planning Layout's own legend (SLAD/15/04/02 Rev C, in NM-Planning Application Amendments-24112023.pdf): 105 houses/bungalows (Milford x6, Lansdown x18, Lambourne x45, Gainsborough x4, 7P4B x6, 5.3.1 x8, 4.2.1 x10, 3.2.1 (2-bed bungalow) x8) + 10 one-bed walk-up flats (2.1.3 x10, plots 73-76/81-84/104-105). expectedUnits is deliberately 105, not 115 -- v0's engine only places houses/bungalows, no flat blocks, so comparing against 115 would misreport a structural scope gap as an accuracy failure (same convention as meads-priory-road-milford-haven).",
   "confidence": "approved_unit_count",
-  "holdout": true,
+  "informed": true,
   "inputs": {
     "restrictions": [
       {

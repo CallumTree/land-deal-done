@@ -4,18 +4,18 @@
 The UK's answer to TestFit. Drop in a site boundary, get compliant, buildable housing layouts with live yield, cost and viability numbers. UK first, housing first. TestFit is US-only and enterprise-priced — the wedge is being the affordable alternative that works for a solo first-time developer and a volume architect/consultant/housebuilder alike.
 
 ## Stage
-Pre-product. **Goal: fit as many compliant homes as possible on small single-road sites (up to about 2-3 ha).**
+Pre-product. **Goal: fit as many compliant homes as possible on small single-road sites (up to 3 ha).**
 
 - **Real schemes are benchmarks, not pass/fail gates.** Each is one valid answer out of many.
   - At or above the real count with 0 checker failures = pass. If far above, audit it.
   - Below the real count = investigate. Either the engine is missing something, or the real site has something we don't model.
 - **The independent checker and fuzz tests define "correct".** They must stay at 0 failures.
-- Larger sites are labelled "indicative".
+- 3 ha is the only cut-off. Above it, layouts are "indicative".
 - `claude/network-generator-topology` failed its kill test. No topology or road-generator work unless Callum asks for it.
-- **Next engine item: the Sageston under-build (10 vs 12).** The turning-head fix on the existing double ribbon is already merged (`605317c`, 8 → 10). Any further fix needs a before/after scorecard.
+- **Next engine items, in order: the Fern Rise audit (14 vs 9), then a diagnosis of Sageston (10 vs 12).** The turning-head fix on the existing double ribbon is already merged (`605317c`, 8 → 10). Any further fix needs a before/after scorecard.
 - **Next product priority: feedback from real users on the live app.**
 
-Riskiest assumption — we can auto-generate a credible, buildable housing layout on an arbitrary UK site polygon, fast enough to feel live as inputs change. Everything else (full persistence, auth flows, monetization, data ingestion) is deliberately deferred until that's proven.
+Riskiest assumption — we can auto-generate a credible, buildable housing layout on small single-road UK sites up to 3 ha, fast enough to feel live as inputs change. Everything else (full persistence, auth flows, monetization, data ingestion) is deliberately deferred until Fern Rise is audited, Sageston's shortfall is explained, and 3 real users have tried the live app.
 
 A prior build of this product existed under a different design (Vite + React, WGS84 lng/lat local-plane geometry, a 12-type house catalogue, SaaS dashboard/pricing/subscription scaffolding). That app code has been reset — preserved at the `pre-reset` branch/tag, not deleted history — so a fresh frontend and layout engine could be built without the old architecture dictating the new one. The Supabase backend (auth, Postgres) is retained.
 
@@ -24,14 +24,14 @@ Run on 2026-12-21 at `52aa210`, 0 checker failures on every fixture. Re-run `npm
 
 | Scheme | Site | Real | Engine | Status | Reading |
 |---|---|---|---|---|---|
-| Fern Rise | 0.56 ha | 9 | 14 | Approved | Far above: audit |
+| Fern Rise | 0.56 ha | 9 | 14 | Approved. Informed | Far above: audit |
 | Pond Bridge | 4.55 ha | 123 | 92 | Approved | Below: investigate (indicative, over 3 ha) |
 | Gibbas Way | 2.70 ha | 50 | 53 | Proposed, not approved. Informed | Pass |
 | Sageston | 0.65 ha | 12 | 10 | Proposed, not approved. Informed | Below: investigate |
 | Slade Lane | 4.24 ha | 105 | 40 | Approved. Informed | Below: investigate (indicative, over 3 ha) |
 | Meads | 2.93 ha | 59 | 73 | Approved | Non-comparable (scheme includes flats) |
 
-- Informed = already used to guide fixes, so not a hold-out.
+- Informed = already used to guide fixes or set a parameter, so not a hold-out. Fern Rise's floor plans set the 25% market-size uplift.
 - Real counts are houses and bungalows only: Slade Lane leaves out 10 flats, Meads leaves out 30.
 - Keeston Hill is also non-comparable, and is not a fixture.
 - We have 0 clean hold-outs.
