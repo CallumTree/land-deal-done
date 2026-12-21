@@ -112,8 +112,15 @@ export function generateLayout(
   } as Record<HouseTypeId, number>;
 
   // --- Local frame: entrance at origin, inward normal of its edge = +Y ---
-  const { normal } = geo.entranceEdgeFrame(boundary, entrance);
-  const normalAngle = Math.atan2(normal[1], normal[0]);
+  // With a road placed by hand, its own direction is +Y instead.
+  const userRoadVec = inputs.roadEnd ? geo.sub(inputs.roadEnd, entrance) : null;
+  const userRoadLengthM = userRoadVec ? geo.length(userRoadVec) : null;
+  const forward = userRoadVec
+    ? userRoadLengthM! > 0.1
+      ? geo.normalize(userRoadVec)
+      : ([0, 1] as BNGPoint)
+    : geo.entranceEdgeFrame(boundary, entrance).normal;
+  const normalAngle = Math.atan2(forward[1], forward[0]);
   const rotationAngle = Math.PI / 2 - normalAngle;
 
   const toLocal = (p: BNGPoint): BNGPoint =>
@@ -283,7 +290,11 @@ export function generateLayout(
         // — confirmed via direct fuzz-harness reproduction that
         // isSimplePolygon alone still let two real invariant failures
         // through; this containment check is what actually closed them.
+        // The direction check catches a long thin site pushed in past half
+        // its width: it turns inside out into a tidy rectangle hugging the
+        // boundary, which passes every other check here.
         const valid =
+          geo.signedArea(candidate) > 0 &&
           geo.isValidOffsetResult(localBoundary, candidate) &&
           geo.isSimplePolygon(candidate) &&
           candidate.every((p) => geo.pointInPolygon(p, localBoundary));
@@ -390,6 +401,94 @@ export function generateLayout(
     return null;
   }
 
+  if (userRoadLengthM !== null) {
+    const problem = userRoadProblem(userRoadLengthM);
+    compliance.push({
+      id: "user-road",
+      label: "Road position",
+      status: problem ? "fail" : "pass",
+      ruleRef: `Road placed by hand — must stay on site, clear of "Nothing here" land, with a ${turningHeadSide}m turning circle at its end`,
+      detail: problem ?? "The road is where you put it, and it fits.",
+    });
+    if (problem) {
+      return finalize(
+        { plots: [], roads: [{ id: "road-1", centerlineBng: [entrance, inputs.roadEnd!], widthM: rules.ROAD_WIDTH_M }], parkingSpacesBng: [] },
+        compliance,
+        boundaryAreaM2,
+        inputs,
+        jurisdiction,
+        t0,
+        "none",
+        { cause: "road-breaks-rule", reason: problem },
+        { percent: nonHousingReservePercent, source: nonHousingReserveSource }
+      );
+    }
+  }
+
+  /** Why a road placed by hand can't be built where it is, in plain English, or null if it can. */
+  function userRoadProblem(lengthM: number): string | null {
+    const n = localBoundary.length;
+    const edges = localBoundary
+      .map((a, i): [BNGPoint, BNGPoint] => [a, localBoundary[(i + 1) % n]])
+      .filter(([a, b]) => geo.distancePointToSegment([0, 0], a, b) <= 0.5);
+    if (edges.length === 0) {
+      return "The road no longer starts on the boundary. Drag its start back to the edge, or reset the road.";
+    }
+    // On a skewed road one kerb crosses the boundary later than the
+    // other, so each side of the corridor starts where it is first on
+    // site. (A start right on a corner may use either edge.)
+    let hugsEdge = false;
+    const staysInside = edges.some(([a, b]) => {
+      const t = geo.normalize(geo.sub(b, a));
+      if (Math.abs(t[0]) < 1e-3) {
+        hugsEdge = true;
+        return false;
+      }
+      // 0.25m of slack: a sliver of kerb clipping a corner at the mouth is not a rule broken.
+      const startY = (x: number) => Math.max(0, a[1] + ((x - a[0]) * t[1]) / t[0]) + 0.25;
+      const leftY = startY(-roadHalfWidth);
+      const rightY = startY(roadHalfWidth);
+      // Both kerbs must be on site within one road width of the start;
+      // any shallower and the road is running along the edge, half off it.
+      if (Math.max(leftY, rightY) - 0.25 > rules.ROAD_WIDTH_M) {
+        hugsEdge = true;
+        return false;
+      }
+      return (
+        Math.max(leftY, rightY) < lengthM &&
+        geo.convexPolygonFullyInside(
+          [
+            [-roadHalfWidth, leftY],
+            [roadHalfWidth, rightY],
+            [roadHalfWidth, lengthM],
+            [-roadHalfWidth, lengthM],
+          ],
+          localBoundary
+        )
+      );
+    });
+    if (!staysInside) {
+      return hugsEdge && geo.pointInPolygon([0, lengthM], localBoundary)
+        ? "The road runs along the edge of the site here. Turn it further in."
+        : "The road runs outside the site here.";
+    }
+    if (
+      overlapsEverythingRestriction([
+        [-roadHalfWidth, 0],
+        [roadHalfWidth, 0],
+        [roadHalfWidth, lengthM],
+        [-roadHalfWidth, lengthM],
+      ])
+    ) {
+      return "The road crosses land marked “Nothing here”.";
+    }
+    if (lengthM < turningHeadSide) return `This road is too short. It needs at least ${turningHeadSide}m to fit a turning circle.`;
+    if (turningHeadOffsetAt(lengthM - turningHeadSide) === null) {
+      return `There's no room for the ${turningHeadSide}m turning circle at this end of the road.`;
+    }
+    return null;
+  }
+
   // A hard restriction can also sit directly in the road's own fixed path
   // (X in [-roadHalfWidth, roadHalfWidth]), not just where a plot or the
   // turning head would go — turningHeadOffsetAt above already refuses a
@@ -452,7 +551,8 @@ export function generateLayout(
   // anything placed on top of the bulb to begin with, so it can keep
   // running plots alongside the last stretch of road, all the way to
   // roadEndCeilingY, exactly as Request N item 3 asks for.
-  const roadEndCeilingY = Math.min(maxBoundaryY, roadRestrictionCeilingY - PROBE_STEP_M);
+  // (A road placed by hand has its end fixed already, checked above.)
+  const roadEndCeilingY = userRoadLengthM ?? Math.min(maxBoundaryY, roadRestrictionCeilingY - PROBE_STEP_M);
   let headY = 0;
   let headOffset: number | null = null;
   for (let y = roadEndCeilingY - turningHeadSide; y >= 0; y -= PROBE_STEP_M) {
@@ -800,6 +900,7 @@ export function generateLayout(
 
     for (let yStart = startCursor; yStart < sideCeiling; yStart += PROBE_STEP_M) {
       for (const houseType of typeOrder) {
+        if (!fitsBlockAt(side, houseType, 1, yStart).fits) continue; // no room for one, so none for a run
         for (let blockSize = rules.MAX_BLOCK_UNITS[houseType]; blockSize >= 1; blockSize--) {
           const check = fitsBlockAt(side, houseType, blockSize, yStart);
           if (check.fits) {
@@ -822,11 +923,10 @@ export function generateLayout(
 
   function runPlacement(sides: Side[]): PlacementState {
     const state = freshState();
-    let progress = true;
-    while (progress) {
-      const results = sides.map((side) => tryPlaceOnSide(state, side));
-      progress = results.some(Boolean);
-    }
+    // A side that finds no room was searched to its end with every chosen
+    // type, so it stays full: don't search it again.
+    let open = sides;
+    while (open.length > 0) open = open.filter((side) => tryPlaceOnSide(state, side));
     return state;
   }
 
@@ -906,7 +1006,7 @@ export function generateLayout(
   // when nothing else worked at all. That's a real correctness
   // regression, not an acceptable trade for a synthetic fixture's unit
   // count, so it's reverted here — out of scope for this change.
-  const ribbon = topology === "none" ? tryFrontageRibbon() : null;
+  const ribbon = topology === "none" && userRoadLengthM === null ? tryFrontageRibbon() : null;
 
   // --- Branching spurs: tried ALONGSIDE every topology above (not just
   // as a last-resort fallback), since a site wide enough can fit more
@@ -931,7 +1031,7 @@ export function generateLayout(
   // SUBSET of what full would (fewer units, same hard-rule correctness),
   // and the one-final-full-recalculation-on-release pattern this field
   // exists for already expects draft to under-report during a drag.
-  const branching = draftMode ? null : tryBranchingSpurs();
+  const branching = draftMode || userRoadLengthM !== null ? null : tryBranchingSpurs();
 
   const stateUnits = state.plots.length;
   const ribbonUnits = ribbon?.plots.length ?? 0;
@@ -955,7 +1055,7 @@ export function generateLayout(
   // Math.max(..., headY + turningHeadSide) mirrors roadLengthWithHead
   // below exactly, so this candidate is judged against its OWN true
   // road length, not an inflated one.
-  const stateRoadEndY = Math.max(state.cursorLeft, state.cursorRight, headY + turningHeadSide, 0);
+  const stateRoadEndY = userRoadLengthM ?? Math.max(state.cursorLeft, state.cursorRight, headY + turningHeadSide, 0);
   const stateRoadPolygonLocal: BNGPolygon = [
     [-roadHalfWidth, 0],
     [roadHalfWidth, 0],
@@ -2030,6 +2130,8 @@ export function generateLayout(
   if (topology === "none") {
     if (mixNote) {
       zeroHomesInfo = { cause: "mix-does-not-fit", reason: mixNote };
+    } else if (userRoadLengthM !== null) {
+      zeroHomesInfo = { cause: "no-homes-along-road", reason: "The road fits here, but there's no room for homes along it." };
     } else if (maxPlotFrontageYLeft <= 0 && maxPlotFrontageYRight <= 0) {
       zeroHomesInfo = {
         cause: "turning-head-no-fit",
@@ -2066,13 +2168,13 @@ export function generateLayout(
   // BOTH sides happened to stop short of it (ran out of mix demand
   // before reaching their ceiling) — the head is still required there
   // regardless of how much frontage got used.
-  const roadLengthWithHead = Math.max(roadEndY, headY + turningHeadSide);
+  const roadLengthWithHead = userRoadLengthM ?? Math.max(roadEndY, headY + turningHeadSide);
 
   const roadCenterlineLocal: BNGPoint[] = [[0, 0], [0, roadLengthWithHead]];
   const roads: RoadSegment[] = [
     {
       id: "road-1",
-      centerlineBng: roadCenterlineLocal.map(toWorld),
+      centerlineBng: inputs.roadEnd ? [entrance, inputs.roadEnd] : roadCenterlineLocal.map(toWorld),
       widthM: rules.ROAD_WIDTH_M,
     },
   ];
@@ -2262,7 +2364,13 @@ export function generateLayout(
     for (let i = 0; i < sideBlocks.length - 1; i++) {
       const gap = sideBlocks[i + 1].yStart - sideBlocks[i].yEnd;
       const maxReasonableGap = sideGapM + smallestFrontageWidthM + PROBE_STEP_M;
-      if (gap > maxReasonableGap) {
+      // A long gap is only wasted if a chosen home would really fit in it
+      // — a boundary corner or keep-clear zone can pinch one shut.
+      const couldFit = (y: number) =>
+        chosenTypes.some((t) => y + computePlotSpec(t).frontageWidthM + sideGapM <= sideBlocks[i + 1].yStart && fitsBlockAt(side, t, 1, y).fits);
+      let wasted = false;
+      for (let y = sideBlocks[i].yEnd + sideGapM; gap > maxReasonableGap && !wasted && y < sideBlocks[i + 1].yStart; y += PROBE_STEP_M) wasted = couldFit(y);
+      if (wasted) {
         wastedGapFound = true;
         wastedGapDetail = `${side} side, between ${sideBlocks[i].blockId} and ${sideBlocks[i + 1].blockId}: ${gap.toFixed(1)}m gap — room for another ${smallestFrontageWidthM.toFixed(1)}m-wide unit plus its side gap.`;
       }
@@ -2416,6 +2524,14 @@ export function generateLayout(
     plots,
     roads: roadsWorld,
     parkingSpacesBng: parkingSpacesLocal.map(toWorld),
+    ...(headOffset !== null && {
+      turningHeadBng: [
+        [bulbLeftX, headY],
+        [bulbRightX, headY],
+        [bulbRightX, headEndY],
+        [bulbLeftX, headEndY],
+      ].map((p) => toWorld(p as BNGPoint)),
+    }),
   };
 
   return finalize(

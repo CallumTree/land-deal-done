@@ -13,7 +13,7 @@ import { floodRestrictions } from "@/lib/siteLayers/floodPolicy";
 export const FIXED_SIDE_GAP_TIER = "tighter" as const;
 
 export function siteEngineInputs(
-  state: Pick<SiteState, "mixMode" | "sizeMix" | "includeBungalows" | "restrictions" | "floodOverrides">,
+  state: Pick<SiteState, "mixMode" | "sizeMix" | "includeBungalows" | "restrictions" | "floodOverrides" | "roadEnd">,
   floodZones: FloodZoneLayer[],
   marketBand: MarketBand
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
@@ -25,5 +25,6 @@ export function siteEngineInputs(
     marketBand,
     sideGapTier: FIXED_SIDE_GAP_TIER,
     restrictions: [...state.restrictions, ...floodRestrictions(floodZones, state.floodOverrides)],
+    ...(state.roadEnd && { roadEnd: state.roadEnd }),
   };
 }

@@ -203,6 +203,15 @@ export interface EngineInputs {
    * all — identical behaviour to before this field existed.
    */
   restrictions?: Restriction[];
+  /**
+   * The far end of a road the user has placed by hand: one straight road
+   * from the entrance to exactly this point, turning circle included.
+   * The engine never moves it. If the position breaks a rule, the result
+   * has no homes, the road as placed, and a plain reason
+   * (Metrics.zeroHomesCause "road-breaks-rule"). Omit to let the engine
+   * choose the road.
+   */
+  roadEnd?: BNGPoint;
 }
 
 export interface PlacedPlot {
@@ -234,6 +243,8 @@ export interface LayoutResult {
   plots: PlacedPlot[];
   roads: RoadSegment[];
   parkingSpacesBng: BNGPoint[];
+  /** The turning circle's square at the end of a single straight road. Absent for other road shapes. */
+  turningHeadBng?: BNGPolygon;
 }
 
 export interface Metrics {
@@ -294,7 +305,7 @@ export interface Metrics {
    * (see scripts/fuzz-shapes.ts) rather than string-matching the prose.
    * Null whenever zeroHomesReason is null.
    */
-  zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | null;
+  zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | "road-breaks-rule" | "no-homes-along-road" | null;
   /**
    * One plain-English sentence or two whenever the chosen mix doesn't
    * fully fit, e.g. "Only 7 of your bungalows fit." The engine never

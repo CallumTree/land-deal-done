@@ -179,6 +179,7 @@ function erodedBuildableBoundary(boundary: BNGPolygon, inputs: EngineInputs): BN
     const mid = (lo + hi) / 2;
     const candidate = geo.offsetPolygonInward(boundary, rules.BOUNDARY_OFFSET_M + mid);
     const valid =
+      geo.signedArea(candidate) > 0 && // not turned inside out
       geo.isValidOffsetResult(boundary, candidate) &&
       geo.isSimplePolygon(candidate) &&
       candidate.every((p) => geo.pointInPolygon(p, boundary));
@@ -203,6 +204,85 @@ function roadRect(centerline: BNGPoint[], widthM: number): BNGPolygon {
   return [geo.add(p0, offset), geo.add(p1, offset), geo.sub(p1, offset), geo.sub(p0, offset)];
 }
 
+/**
+ * A road placed by hand is never moved, and "it breaks a rule" is only
+ * said when it does. Works from the road's two ends alone, by walking
+ * along it (a different method from the engine's own polygon tests).
+ */
+function checkUserRoad(output: EngineOutput, boundary: BNGPolygon, entrance: BNGPoint, end: BNGPoint, inputs: EngineInputs): InvariantResult {
+  const done = (pass: boolean, detail: string): InvariantResult => ({ id: "user-road", label: "Hand-placed road kept exactly, and judged fairly", pass, detail });
+  const roads = output.layout.roads;
+  const line = roads[0]?.centerlineBng;
+  const same = (a: BNGPoint, b: BNGPoint) => geo.length(geo.sub(a, b)) < 1e-6;
+  if (output.metrics.zeroHomesCause !== "boundary-too-complex" && (roads.length !== 1 || !same(line[0], entrance) || !same(line[line.length - 1], end))) {
+    return done(false, "The returned road is not the one that was placed.");
+  }
+
+  const lengthM = geo.length(geo.sub(end, entrance));
+  const dir = geo.normalize(geo.sub(end, entrance));
+  const right: BNGPoint = [dir[1], -dir[0]];
+  const at = (x: number, y: number): BNGPoint => geo.add(entrance, geo.add(geo.scale(right, x), geo.scale(dir, y)));
+  const half = rules.ROAD_WIDTH_M / 2;
+  const head = rules.TURNING_HEAD_DIAMETER_M;
+  const nothingHere = everythingRestrictionPolygons(inputs);
+  const onEdge = Math.min(...boundary.map((a, i) => geo.distancePointToSegment(entrance, a, boundary[(i + 1) % boundary.length])));
+
+  // Where a skewed road meets the edge it starts from, a kerb may still be
+  // on the far side of that edge's line, for up to one road width. Anywhere
+  // else it must be on site.
+  const ccw = geo.ensureCCW(boundary);
+  const startEdges = ccw
+    .map((a, i): [BNGPoint, BNGPoint] => [a, ccw[(i + 1) % ccw.length]])
+    .filter(([a, b]) => geo.distancePointToSegment(entrance, a, b) <= 0.5);
+  const STEP = 0.1;
+  const leavesBy = Math.min(
+    ...startEdges.map(([a, b]) => {
+      const t = geo.normalize(geo.sub(b, a));
+      let worst = 0;
+      for (const x of [-half, 0, half]) {
+        let run = 0;
+        let entered = false;
+        const steps = Math.ceil(lengthM / STEP);
+        for (let i = 1; i <= steps; i++) {
+          const p = at(x, Math.min(i * STEP, lengthM)); // the very end included
+          const rel = geo.sub(p, a);
+          const pastEdge = t[0] * rel[1] - t[1] * rel[0] > 0.05;
+          entered ||= pastEdge;
+          run = !pastEdge ? (entered || i * STEP > rules.ROAD_WIDTH_M ? run + STEP : 0) : geo.pointInPolygon(p, boundary) ? 0 : run + STEP;
+          worst = Math.max(worst, run);
+        }
+        if (!entered) worst = Infinity;
+      }
+      return worst;
+    }),
+    Infinity
+  );
+  const crosses = nothingHere.some((r) => geo.convexPolygonsOverlap([at(-half, 0), at(half, 0), at(half, lengthM), at(-half, lengthM)], r));
+  let headFits = false;
+  let headClearOfPlots = false;
+  for (let x = -head / 2; x <= head / 2 && !headClearOfPlots; x += 0.5) {
+    const sq = [at(x - head / 2, lengthM - head), at(x + head / 2, lengthM - head), at(x + head / 2, lengthM), at(x - head / 2, lengthM)];
+    if (lengthM < head || !geo.convexPolygonFullyInside(sq, boundary) || nothingHere.some((r) => geo.convexPolygonsOverlap(sq, r))) continue;
+    headFits = true;
+    headClearOfPlots = !output.layout.plots.some((p) => geo.convexPolygonsOverlap(sq, p.plotBng));
+  }
+
+  if (output.metrics.zeroHomesCause === "road-breaks-rule") {
+    // The engine tries turning circles every 2m sideways, this check every
+    // 0.5m, so a circle only this check can find is a near miss, not a lie.
+    const headReason = /turning circle/.test(output.metrics.zeroHomesReason ?? "");
+    const real = onEdge > 0.5 || leavesBy > 0 || crosses || !headFits || headReason;
+    return done(real && output.layout.plots.length === 0, real ? "The road breaks a rule, and no homes were placed." : `No broken rule found for: "${output.metrics.zeroHomesReason}"`);
+  }
+  if (output.metrics.zeroHomesCause === "boundary-too-complex") return done(true, "No buildable area on this boundary.");
+  if (onEdge > 0.5) return done(false, "Road doesn't start on the boundary, and that wasn't reported.");
+  if (leavesBy > 0.31) return done(false, `Road leaves the site for about ${leavesBy.toFixed(2)}m, and that wasn't reported.`);
+  if (crosses) return done(false, "Road crosses 'Nothing here' land, and that wasn't reported.");
+  if (!headFits) return done(false, "No turning circle fits at the road's end, and that wasn't reported.");
+  if (!headClearOfPlots) return done(false, "Every turning circle position at the road's end is blocked by a home.");
+  return done(true, "Road kept exactly as placed; it stays on site and its turning circle fits clear of every home.");
+}
+
 export function checkInvariants(
   output: EngineOutput,
   boundary: BNGPolygon,
@@ -212,6 +292,8 @@ export function checkInvariants(
   boundary = geo.stripClosingDuplicate(boundary);
   const results: InvariantResult[] = [];
   const { plots, roads } = output.layout;
+
+  if (inputs.roadEnd) results.push(checkUserRoad(output, boundary, entrance, inputs.roadEnd, inputs));
 
   if (plots.length === 0) {
     // A zero-plot result is only a genuine invariant failure if the
@@ -558,7 +640,23 @@ export function checkInvariants(
           corner(depthMax, sideBlocks[i + 1].yStart),
           corner(depthMax, sideBlocks[i].yEnd),
         ];
-        if (!overlapsAnyHardRestrictionPoly(gapRect, hardPolys)) {
+        // Only wasted if a chosen home, with a probe step to spare, would
+        // really fit: a boundary corner can pinch a long gap shut.
+        const buildable = erodedBuildableBoundary(boundary, inputs);
+        const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).some((t) => {
+          const width = Math.max(
+            effectiveNdssMinGiaM2(inputs, t) / rules.STOREYS[t] / rules.ASSUMED_FOOTPRINT_DEPTH_M[t],
+            (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
+          );
+          const depth = rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + gardenDepthRequired;
+          const front = sideSign > 0 ? depthMin : depthMax;
+          for (let y = sideBlocks[i].yEnd + rules.SIDE_GAP_M; y + width + probeStepM + rules.SIDE_GAP_M <= sideBlocks[i + 1].yStart; y += probeStepM) {
+            const home = [corner(front, y), corner(front, y + width + probeStepM), corner(front + sideSign * depth, y + width + probeStepM), corner(front + sideSign * depth, y)];
+            if (geo.convexPolygonFullyInside(home, buildable)) return true;
+          }
+          return false;
+        });
+        if (roomForAHome && !overlapsAnyHardRestrictionPoly(gapRect, hardPolys)) {
           wastedGapFound = true;
           wastedGapDetail = `Between ${sideBlocks[i].blockId} and ${sideBlocks[i + 1].blockId}: ${gap.toFixed(1)}m gap.`;
         }

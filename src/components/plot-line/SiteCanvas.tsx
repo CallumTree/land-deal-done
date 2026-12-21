@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OsMapBasemap } from "./OsMapBasemap";
-import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, ROAD_GREY_BLUE } from "./gridColors";
+import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, ROAD_GREY_BLUE } from "./gridColors";
 import { bufferStraightRoad } from "./bufferRoad";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
 
@@ -157,6 +157,12 @@ interface SiteCanvasProps {
   onBoundaryChange?: (boundary: BNGPolygon) => void;
   /** Called with the new entrance position (already snapped onto the boundary edge) whenever the user drags the entrance marker, mode "done" only. */
   onEntranceChange?: (entrance: BNGPoint) => void;
+  /** Far end of the site's one straight road. Set = the road can be dragged by both ends; null = only the entrance can. */
+  roadEnd?: BNGPoint | null;
+  /** Called with the road's new far end while the user drags it. */
+  onRoadEndChange?: (end: BNGPoint) => void;
+  /** Plain reason the road can't be where it is — turns the road and this map's hint red. */
+  roadProblem?: string | null;
   /** true for the whole span of a drag gesture (vertex pointerdown through pointerup/release) — lets the parent run the engine at draft quality while dragging and one final full-quality pass on release. */
   onDragStateChange?: (dragging: boolean) => void;
   /**
@@ -182,6 +188,11 @@ interface SiteCanvasProps {
 const EMPTY_TIGHT_IDS: ReadonlySet<string> = new Set();
 const EMPTY_RESTRICTIONS: BNGPolygon[] = [];
 const EMPTY_DRAFT_RESTRICTION: BNGPolygon = [];
+/** Touch target around each road handle, px from its centre: a 56px circle, comfortably a thumb. */
+const HANDLE_HIT_PX = 28;
+/** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
+const CORNER_HIT_PX = 10;
+
 const EMPTY_FLOOD_ZONES: MapFloodZone[] = [];
 
 export function SiteCanvas({
@@ -196,6 +207,9 @@ export function SiteCanvas({
   onAddRestrictionPoint,
   onBoundaryChange,
   onEntranceChange,
+  roadEnd = null,
+  onRoadEndChange,
+  roadProblem = null,
   onDragStateChange,
   flyTo,
   tightPlotIds = EMPTY_TIGHT_IDS,
@@ -230,6 +244,9 @@ export function SiteCanvas({
     onAddRestrictionPoint,
     onBoundaryChange,
     onEntranceChange,
+    roadEnd,
+    onRoadEndChange,
+    roadProblem,
     onDragStateChange,
     onMapInteraction,
   });
@@ -248,6 +265,9 @@ export function SiteCanvas({
       onAddRestrictionPoint,
       onBoundaryChange,
       onEntranceChange,
+      roadEnd,
+      onRoadEndChange,
+      roadProblem,
       onDragStateChange,
       onMapInteraction,
     };
@@ -264,10 +284,9 @@ export function SiteCanvas({
     let cancelled = false;
     let layer: OlVectorLayer | undefined;
     let boundaryEditLayer: OlVectorLayer | undefined;
-    let entranceEditLayer: OlVectorLayer | undefined;
     let clickKey: import("ol/events").EventsKey | undefined;
     let modify: import("ol/interaction/Modify").default | undefined;
-    let translate: import("ol/interaction/Translate").default | undefined;
+    let roadHandles: import("ol/interaction/Pointer").default | undefined;
     let boundaryFeatureChangeKey: import("ol/events").EventsKey | undefined;
 
     (async () => {
@@ -282,8 +301,7 @@ export function SiteCanvas({
         { default: Stroke },
         { default: CircleStyle },
         { default: Modify },
-        { default: Translate },
-        { default: Collection },
+        { default: PointerInteraction },
       ] = await Promise.all([
         import("ol/source/Vector"),
         import("ol/layer/Vector"),
@@ -295,8 +313,7 @@ export function SiteCanvas({
         import("ol/style/Stroke"),
         import("ol/style/Circle"),
         import("ol/interaction/Modify"),
-        import("ol/interaction/Translate"),
-        import("ol/Collection"),
+        import("ol/interaction/Pointer"),
       ]);
       if (cancelled) return;
 
@@ -320,12 +337,6 @@ export function SiteCanvas({
       boundaryEditFeature.setStyle(invisibleStyle);
       boundaryEditSource.addFeature(boundaryEditFeature);
 
-      const entranceEditSource = new VectorSource();
-      const entranceEditFeature = new Feature();
-      entranceEditFeature.setStyle(invisibleStyle);
-      entranceEditSource.addFeature(entranceEditFeature);
-      entranceEditLayer = new VectorLayer({ source: entranceEditSource, zIndex: 11 });
-      map.addLayer(entranceEditLayer);
       boundaryEditLayer = new VectorLayer({ source: boundaryEditSource, zIndex: 11 });
       map.addLayer(boundaryEditLayer);
 
@@ -334,11 +345,8 @@ export function SiteCanvas({
         style: invisibleStyle,
         insertVertexCondition: () => false, // only drag EXISTING corners — no inserting new ones mid-edge
       });
-      translate = new Translate({ features: new Collection([entranceEditFeature]) });
       modify.setActive(false);
-      translate.setActive(false);
       map.addInteraction(modify);
-      map.addInteraction(translate);
 
       // rAF-coalesced live updates while dragging — OL fires a geometry
       // change on every pointermove, which is far more often than a
@@ -382,45 +390,85 @@ export function SiteCanvas({
         propsRef.current.onDragStateChange?.(false);
       });
 
-      let entranceRafId: number | null = null;
-      function snapEntranceToBoundary() {
-        const geom = entranceEditFeature.getGeometry() as InstanceType<typeof Point> | undefined;
-        if (!geom) return;
-        const raw = geom.getCoordinates() as BNGPoint;
-        const b = propsRef.current.boundary;
-        if (b.length < 3) return;
-        const snapped = nearestPointOnPolygon(raw, b);
-        // Pull the marker back onto the boundary edge as the user drags
-        // away from it, rather than letting it float freely.
-        geom.setCoordinates(snapped);
-        return snapped;
+      // --- Road handles: the entrance and, for a single straight road,
+      // its far end. Our own pointer interaction rather than Translate so
+      // the press area is thumb-sized, and because claiming the press
+      // here is what stops the map panning underneath it.
+      type Handle = "entrance" | "end";
+      let held: { handle: Handle; grabOffset: BNGPoint } | null = null;
+      let latest: BNGPoint | null = null;
+      let handleRafId: number | null = null;
+
+      function handleAt(pixel: number[]): { handle: Handle; pos: BNGPoint } | null {
+        const { mode: m, entrance: e, roadEnd: end, boundary: b } = propsRef.current;
+        if (m !== "done") return null;
+        const pxTo = (p: BNGPoint) => {
+          const q = map!.getPixelFromCoordinate(p);
+          return q ? Math.hypot(q[0] - pixel[0], q[1] - pixel[1]) : Infinity;
+        };
+        const nearest = ([["entrance", e], ["end", end]] as [Handle, BNGPoint | null][])
+          .flatMap(([handle, pos]) => (pos ? [{ handle, pos, px: pxTo(pos) }] : []))
+          .sort((p, q) => p.px - q.px)[0];
+        if (!nearest || nearest.px > HANDLE_HIT_PX) return null;
+        const corner = Math.min(...b.map(pxTo));
+        if (corner <= CORNER_HIT_PX && corner < nearest.px) return null; // a boundary corner is nearer the finger
+        return nearest;
       }
-      translate.on("translatestart", () => {
-        isDraggingRef.current = true;
-        propsRef.current.onDragStateChange?.(true);
+      function sendHandle() {
+        if (!held || !latest) return;
+        const { boundary: b, onEntranceChange: moveEntrance, onRoadEndChange: moveEnd } = propsRef.current;
+        if (held.handle === "end") moveEnd?.(latest);
+        else if (b.length >= 3) moveEntrance?.(nearestPointOnPolygon(latest, b));
+      }
+      roadHandles = new PointerInteraction({
+        handleDownEvent: (evt) => {
+          const hit = handleAt(evt.pixel);
+          if (!hit) return false;
+          // Keep the gap between finger and handle, so it doesn't jump on touch.
+          held = { handle: hit.handle, grabOffset: [hit.pos[0] - evt.coordinate[0], hit.pos[1] - evt.coordinate[1]] };
+          latest = null;
+          return true;
+        },
+        handleDragEvent: (evt) => {
+          if (!held) return;
+          if (!isDraggingRef.current) {
+            isDraggingRef.current = true;
+            propsRef.current.onDragStateChange?.(true);
+          }
+          latest = [evt.coordinate[0] + held.grabOffset[0], evt.coordinate[1] + held.grabOffset[1]];
+          if (handleRafId !== null) return;
+          handleRafId = requestAnimationFrame(() => {
+            handleRafId = null;
+            sendHandle();
+          });
+        },
+        handleUpEvent: () => {
+          if (handleRafId !== null) {
+            cancelAnimationFrame(handleRafId);
+            handleRafId = null;
+          }
+          sendHandle();
+          held = null;
+          if (isDraggingRef.current) {
+            isDraggingRef.current = false;
+            propsRef.current.onDragStateChange?.(false);
+          }
+          return false;
+        },
+        handleMoveEvent: (evt) => {
+          const target = map?.getTargetElement();
+          if (target) target.style.cursor = handleAt(evt.pixel) ? "grab" : "";
+        },
       });
-      translate.on("translating", () => {
-        if (entranceRafId !== null) return;
-        entranceRafId = requestAnimationFrame(() => {
-          entranceRafId = null;
-          const snapped = snapEntranceToBoundary();
-          if (snapped) propsRef.current.onEntranceChange?.(snapped);
-        });
-      });
-      translate.on("translateend", () => {
-        if (entranceRafId !== null) {
-          cancelAnimationFrame(entranceRafId);
-          entranceRafId = null;
-        }
-        const snapped = snapEntranceToBoundary();
-        if (snapped) propsRef.current.onEntranceChange?.(snapped);
-        isDraggingRef.current = false;
-        propsRef.current.onDragStateChange?.(false);
-      });
+      map.addInteraction(roadHandles);
+
+      // OpenLayers needs the first point repeated at the end; without it
+      // the last corner is dropped and a rectangle fills as a triangle.
+      const closed = (ring: BNGPolygon) => [[...ring, ring[0]]];
 
       function redraw() {
         source.clear();
-        const { boundary: b, entrance: e, layout: l, mode: m, tightPlotIds: tight, restrictions: zones, draftRestriction: draftZone, floodZones: floods } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, mode: m, tightPlotIds: tight, restrictions: zones, draftRestriction: draftZone, floodZones: floods, roadEnd: end, roadProblem: problem } = propsRef.current;
 
         // Draggable corners/entrance only make sense once a boundary and
         // entrance already exist. Skip syncing their geometry while a
@@ -429,10 +477,8 @@ export function SiteCanvas({
         // (momentarily stale) prop position would yank the vertex out
         // from under the user's cursor.
         modify?.setActive(m === "done");
-        translate?.setActive(m === "done");
         if (m === "done" && !isDraggingRef.current) {
           boundaryEditFeature.setGeometry(b.length >= 3 ? new Polygon([[...b, b[0]]]) : undefined);
-          entranceEditFeature.setGeometry(e ? new Point(e) : undefined);
         }
 
         // Flood zones first, so roads/plots/homes draw on top and the
@@ -452,28 +498,34 @@ export function SiteCanvas({
           }
         }
 
-        for (const road of l?.roads ?? []) {
-          const rect = bufferStraightRoad(road.centerlineBng, road.widthM);
+        const roadColor = problem ? GRID_RED : ROAD_GREY_BLUE;
+        const roadShapes = (l?.roads ?? []).map((road) =>
+          // Drawn from the handles when there are any, so the road stays
+          // under the finger while the homes catch up a moment later.
+          bufferStraightRoad(e && end ? [e, end] : road.centerlineBng, road.widthM)
+        );
+        if (l?.turningHeadBng && !problem) roadShapes.push(l.turningHeadBng);
+        for (const rect of roadShapes) {
           if (!rect) continue;
-          const f = new Feature(new Polygon([rect]));
-          f.setStyle(new Style({ fill: new Fill({ color: ROAD_GREY_BLUE }) }));
+          const f = new Feature(new Polygon(closed(rect)));
+          f.setStyle(new Style({ fill: new Fill({ color: roadColor }) }));
           source.addFeature(f);
         }
 
         for (const plot of l?.plots ?? []) {
           if (plot.gardenBng) {
-            const f = new Feature(new Polygon([plot.gardenBng]));
+            const f = new Feature(new Polygon(closed(plot.gardenBng)));
             f.setStyle(new Style({ fill: new Fill({ color: "rgba(39,255,138,0.10)" }) }));
             source.addFeature(f);
           }
           const isTight = tight.has(plot.id);
-          const outline = new Feature(new Polygon([plot.plotBng]));
+          const outline = new Feature(new Polygon(closed(plot.plotBng)));
           outline.setStyle(
             new Style({ stroke: new Stroke({ color: "rgba(166,176,200,0.45)", width: 1, lineDash: [3, 3] }) })
           );
           source.addFeature(outline);
 
-          const footprint = new Feature(new Polygon([plot.footprintBng]));
+          const footprint = new Feature(new Polygon(closed(plot.footprintBng)));
           footprint.setStyle(
             new Style({
               fill: new Fill({ color: HOUSE_TYPE_COLOR[plot.houseType] }),
@@ -512,15 +564,15 @@ export function SiteCanvas({
         // kind of thing being drawn, not a second site boundary.
         if (m === "restriction" && draftZone.length > 0) {
           if (draftZone.length >= 3) {
-            const closed = new Feature(new Polygon([[...draftZone, draftZone[0]]]));
-            closed.setStyle([
+            const outline = new Feature(new Polygon([[...draftZone, draftZone[0]]]));
+            outline.setStyle([
               new Style({ stroke: new Stroke({ color: "rgba(111,168,184,0.35)", width: 8 }) }),
               new Style({
                 fill: new Fill({ color: hatch ?? "rgba(111,168,184,0.18)" }),
                 stroke: new Stroke({ color: GRID_KEEPCLEAR, width: 2, lineDash: [6, 5] }),
               }),
             ]);
-            source.addFeature(closed);
+            source.addFeature(outline);
           }
           for (const p of draftZone) {
             const f = new Feature(new Point(p));
@@ -538,15 +590,15 @@ export function SiteCanvas({
             // crisp dashed line — OL's canvas renderer has no CSS-filter-
             // style blur per feature, so this stacks two strokes on the
             // same geometry instead.
-            const closed = new Feature(new Polygon([[...b, b[0]]]));
-            closed.setStyle([
+            const outline = new Feature(new Polygon([[...b, b[0]]]));
+            outline.setStyle([
               new Style({ stroke: new Stroke({ color: "rgba(25,246,255,0.35)", width: 8 }) }),
               new Style({
                 fill: new Fill({ color: "rgba(25,246,255,0.07)" }),
                 stroke: new Stroke({ color: GRID_CYAN, width: 2, lineDash: [6, 5] }),
               }),
             ]);
-            source.addFeature(closed);
+            source.addFeature(outline);
           }
           for (const p of b) {
             const f = new Feature(new Point(p));
@@ -558,12 +610,24 @@ export function SiteCanvas({
           }
         }
 
-        if (e) {
+        if (e && !end) {
           const f = new Feature(new Point(e));
           f.setStyle([
             new Style({ image: new CircleStyle({ radius: 11, fill: new Fill({ color: "rgba(39,255,138,0.3)" }) }) }),
             new Style({
               image: new CircleStyle({ radius: 5, fill: new Fill({ color: GRID_GREEN }), stroke: new Stroke({ color: "#05060d", width: 1.5 }) }),
+            }),
+          ]);
+          source.addFeature(f);
+        }
+        // Both ends of a road that can be dragged: big enough to see
+        // around a thumb, green for the entrance, white for the far end.
+        for (const [p, color] of e && end ? ([[e, GRID_GREEN], [end, "#ffffff"]] as [BNGPoint, string][]) : []) {
+          const f = new Feature(new Point(p));
+          f.setStyle([
+            new Style({ image: new CircleStyle({ radius: 20, fill: new Fill({ color: problem ? "rgba(255,59,92,0.35)" : "rgba(232,236,255,0.28)" }) }) }),
+            new Style({
+              image: new CircleStyle({ radius: 10, fill: new Fill({ color: problem ? GRID_RED : color }), stroke: new Stroke({ color: "#05060d", width: 2.5 }) }),
             }),
           ]);
           source.addFeature(f);
@@ -603,9 +667,8 @@ export function SiteCanvas({
       }
       if (layer) map.removeLayer(layer);
       if (boundaryEditLayer) map.removeLayer(boundaryEditLayer);
-      if (entranceEditLayer) map.removeLayer(entranceEditLayer);
       if (modify) map.removeInteraction(modify);
-      if (translate) map.removeInteraction(translate);
+      if (roadHandles) map.removeInteraction(roadHandles);
       redrawRef.current = null;
     };
   }, [map]);
@@ -625,7 +688,7 @@ export function SiteCanvas({
   // toggles the drag interactions' active state — see redraw()).
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, mode, restrictions, draftRestriction, floodZones]);
+  }, [boundary, entrance, layout, mode, restrictions, draftRestriction, floodZones, roadEnd, roadProblem]);
 
   // Animate to a new location (e.g. from a postcode search) whenever
   // `flyTo` changes. Guarded on `map` existing; `flyTo.key` (not just
@@ -666,7 +729,12 @@ export function SiteCanvas({
         rendered right underneath it. The pill is centred and narrower
         from md: up, where top-2 is fine again.
       */}
-      <div className="pointer-events-none absolute left-2 top-16 rounded-md border border-grid-border bg-sheet px-2 py-1 text-xs text-grid-muted shadow-sm md:top-2">
+      <div
+        role={roadProblem ? "alert" : undefined}
+        className={`pointer-events-none absolute left-2 top-16 mr-28 rounded-md border bg-sheet px-2 py-1 text-xs shadow-sm md:top-2 ${
+          roadProblem ? "border-[#ff3b5c] font-semibold text-[#ff8095]" : "border-grid-border text-grid-muted"
+        }`}
+      >
         {mode === "boundary" &&
           (canFinishHint
             ? "Click to add more boundary points, or tap “Finish boundary”"
@@ -676,7 +744,11 @@ export function SiteCanvas({
           (draftRestriction.length >= 3
             ? "Click to add more points, or choose “No homes here” / “Nothing here”"
             : "Click to mark land to keep clear — sewer, trees, buffers (3+ points)")}
-        {mode === "done" && "Layout live — drag a corner or the entrance to adjust, or edit inputs on the right"}
+        {mode === "done" &&
+          (roadProblem ??
+            (roadEnd
+              ? "Layout live — drag either end of the road, or a corner, to adjust"
+              : "Layout live — drag a corner or the entrance to adjust"))}
       </div>
     </div>
   );

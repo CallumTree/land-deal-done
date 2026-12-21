@@ -31,7 +31,7 @@ import { resolveJurisdiction } from "@/rules/jurisdictions";
 import { appraisalProvenance, planningProvenance } from "@/rules/jurisdictions/provenance";
 import { schemeSizeBandForUnits, type MarketBand } from "@/rules/jurisdictions/types";
 import type { BNGPoint, BNGPolygon, EngineInputs, ComplianceCheck, Restriction, RestrictionBars } from "@/engine/types";
-import { geo } from "@/engine";
+import { geo, straightRoadEnd } from "@/engine";
 import { GRID_KEEPCLEAR } from "@/components/plot-line/gridColors";
 import { SiteLayersCard } from "@/components/plot-line/SiteLayersCard";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
@@ -105,6 +105,10 @@ function unionAffectedPlotIds(compliance: ComplianceCheck[]): Set<string> {
 export default function Home() {
   const [boundary, setBoundary] = useState<BNGPolygon>([]);
   const [entrance, setEntrance] = useState<BNGPoint | null>(null);
+  // Far end of the road once the user has dragged either end of it. From
+  // then on the road is theirs: nothing but another drag or "Reset road"
+  // changes it. null = the engine chooses the road.
+  const [roadEnd, setRoadEnd] = useState<BNGPoint | null>(null);
   const [mode, setMode] = useState<DrawMode>("boundary");
   const [isDragging, setIsDragging] = useState(false);
   const [view3D, setView3D] = useState(false);
@@ -198,6 +202,7 @@ export default function Home() {
       mix.setIncludeBungalows(state.includeBungalows);
       setRestrictions(state.restrictions);
       setFloodOverrides(state.floodOverrides);
+      setRoadEnd(state.roadEnd);
       if (hashState) storeSiteState(state); // a shared link becomes the new auto-save going forward
       // Show the restored site, not the default map position — a shared
       // link that opens somewhere else entirely reads as "it's empty".
@@ -226,8 +231,8 @@ export default function Home() {
   // transition itself re-running it.
   useEffect(() => {
     if (!restored || isDragging) return;
-    storeSiteState({ boundary, entrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides });
-  }, [restored, boundary, entrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, isDragging]);
+    storeSiteState({ boundary, entrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd });
+  }, [restored, boundary, entrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd, isDragging]);
 
   // Site Layers (slope + flood, Wales only for v0) — fetched once the
   // boundary is finished and not mid-drag. Flood zones switched to "No
@@ -248,11 +253,11 @@ export default function Home() {
   const liveInputs = useMemo(
     () =>
       siteEngineInputs(
-        { mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides },
+        { mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd },
         floodZones,
         marketBand
       ),
-    [mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, floodZones, marketBand]
+    [mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd, floodZones, marketBand]
   );
   const engineRestrictions = liveInputs.restrictions;
 
@@ -372,7 +377,7 @@ export default function Home() {
   );
   const zeroHomesMessage = useMemo(() => {
     if (!metrics || metrics.totalUnits !== 0) return null;
-    if (blockedFloodPct >= FLOOD_BLOCKS_SITE_THRESHOLD_PCT) {
+    if (metrics.zeroHomesCause !== "road-breaks-rule" && blockedFloodPct >= FLOOD_BLOCKS_SITE_THRESHOLD_PCT) {
       return "All of this site is in a flood zone where we block new homes by default. Different rules can apply to previously developed land (TAN 15 §10.23), which this tool doesn't model yet. Switch the flood zones off to see a layout anyway.";
     }
     return metrics.zeroHomesReason;
@@ -380,6 +385,21 @@ export default function Home() {
 
   const boundaryAreaHectares = useMemo(() => (boundary.length >= 3 ? geo.area(boundary) / 10000 : 0), [boundary]);
   const isLargeSite = boundaryAreaHectares > LARGE_SITE_THRESHOLD_HA;
+
+  // The road can be dragged by both ends when it's one straight road on a
+  // small site. Until the user does, the far handle sits at the end of
+  // the engine's own road: the far side of its turning circle, 0.1m in so
+  // that snapping it to the 0.1m grid can't push the circle off the site.
+  const shownRoadEnd = useMemo((): BNGPoint | null => {
+    if (roadEnd) return roadEnd;
+    const road = output?.layout.roads.length === 1 ? output.layout.roads[0].centerlineBng : null;
+    const head = output?.layout.turningHeadBng;
+    if (!road || !head || isLargeSite || output!.metrics.totalUnits === 0 || !effectiveEntrance) return null;
+    const dir = geo.normalize(geo.sub(road[1], road[0]));
+    const lengthM = Math.max(...head.map((p) => geo.dot(geo.sub(p, effectiveEntrance), dir))) - 0.1;
+    return quantizePoint(geo.add(effectiveEntrance, geo.scale(dir, lengthM)));
+  }, [roadEnd, output, isLargeSite, effectiveEntrance]);
+  const roadProblem = roadEnd && metrics?.zeroHomesCause === "road-breaks-rule" ? metrics.zeroHomesReason : null;
 
   const jurisdiction = useMemo(() => resolveJurisdiction("pembrokeshire"), []);
   const schemeSizeBand = metrics ? schemeSizeBandForUnits(metrics.totalUnits) : "1";
@@ -396,11 +416,27 @@ export default function Home() {
   // or dragged (see quantizePoint) — so what the sender sees is exactly
   // what a recipient of their link decodes.
   const handleBoundaryChange = useCallback((b: BNGPolygon) => setBoundary(b.map(quantizePoint)), []);
-  const handleEntranceDrag = useCallback((p: BNGPoint) => setEntrance(quantizePoint(p)), []);
+  // Dragging either end of the road fixes both: the end that isn't being
+  // held must stay exactly where the user can see it.
+  const handleEntranceDrag = useCallback(
+    (p: BNGPoint) => {
+      setEntrance(quantizePoint(p));
+      if (shownRoadEnd) setRoadEnd(shownRoadEnd);
+    },
+    [shownRoadEnd]
+  );
+  const handleRoadEndDrag = useCallback(
+    (p: BNGPoint) => {
+      setRoadEnd(quantizePoint(p));
+      if (effectiveEntrance) setEntrance(effectiveEntrance);
+    },
+    [effectiveEntrance]
+  );
 
   const handleReset = useCallback(() => {
     setBoundary([]);
     setEntrance(null);
+    setRoadEnd(null);
     setMode("boundary");
     setRestrictions([]);
     setDraftRestriction([]);
@@ -437,7 +473,7 @@ export default function Home() {
   const handleShare = useCallback(() => {
     // effectiveEntrance, not entrance: pins a suggested entrance into the
     // link so the recipient doesn't re-run the time-budgeted search.
-    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides };
+    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd };
     // Always sync the address bar to the current state — a visible,
     // copy-able fallback if the clipboard write below fails (no
     // permission, insecure context) or isn't available at all.
@@ -450,7 +486,7 @@ export default function Home() {
         shareCopiedTimeoutRef.current = setTimeout(() => setShareCopied(false), 1500);
       })
       .catch(() => {});
-  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides]);
+  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd]);
 
   const handlePostcodeFound = useCallback(
     (center: BNGPoint) => {
@@ -462,9 +498,19 @@ export default function Home() {
 
   const handleRunOptimizer = useCallback(() => {
     if (!effectiveEntrance || boundary.length < 3) return;
-    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions };
+    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions, ...(roadEnd && { roadEnd }) };
     optimizer.run(boundary, effectiveEntrance, inputs);
-  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions]);
+  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions, roadEnd]);
+
+  // The "best mix" card's numbers belong to one road, so search again when
+  // the user lets go of a moved road (or resets it).
+  const roadKey = roadEnd && entrance ? [...entrance, ...roadEnd].join() : "";
+  const optimizedRoadKeyRef = useRef("");
+  useEffect(() => {
+    if (isDragging || optimizedRoadKeyRef.current === roadKey) return;
+    optimizedRoadKeyRef.current = roadKey;
+    if (mix.mode === "auto" && optimizer.result) handleRunOptimizer();
+  }, [isDragging, roadKey, mix.mode, optimizer.result, handleRunOptimizer]);
 
   const handleToggleAuto = useCallback(() => {
     const turningOn = mix.mode !== "auto";
@@ -510,6 +556,9 @@ export default function Home() {
           onAddRestrictionPoint={(p) => setDraftRestriction((d) => [...d, quantizePoint(p)])}
           onBoundaryChange={handleBoundaryChange}
           onEntranceChange={handleEntranceDrag}
+          roadEnd={mode === "done" ? shownRoadEnd : null}
+          onRoadEndChange={handleRoadEndDrag}
+          roadProblem={roadProblem}
           onDragStateChange={handleDragStateChange}
           onMapInteraction={handleMapInteraction}
           flyTo={flyTo}
@@ -549,12 +598,12 @@ export default function Home() {
         {/*
           Site Layers loading chip — visible on the map itself, since the
           sheet usually sits at "peek" where the card is half off-screen.
-          Top-left, clear of the right-hand button column.
+          Left, under the map hint and clear of the right-hand button column.
         */}
         {siteLayers.status === "loading" && (
           <div
             role="status"
-            className="pointer-events-none absolute left-3 top-16 z-20 flex items-center gap-2 rounded-full border border-[#3d8bff]/60 bg-sheet px-3 py-1.5 text-xs text-grid-text"
+            className="pointer-events-none absolute left-3 top-28 z-20 flex items-center gap-2 rounded-full border border-[#3d8bff]/60 bg-sheet px-3 py-1.5 text-xs text-grid-text"
           >
             <span className="grid-live-dot h-2 w-2 shrink-0 rounded-full" style={{ background: "#3d8bff" }} aria-hidden />
             Checking slope &amp; flood…
@@ -581,6 +630,29 @@ export default function Home() {
           >
             Map: {mapDark ? "Dark" : "Light"}
           </button>
+          {mode === "done" && !shownRoadEnd && !isLargeSite && effectiveEntrance && output && (
+            <button
+              type="button"
+              onClick={() => {
+                setEntrance(effectiveEntrance);
+                setRoadEnd(quantizePoint(straightRoadEnd(boundary, effectiveEntrance, liveInputs)));
+              }}
+              className="rounded-full border border-grid-border bg-sheet px-3 py-1.5 text-xs font-medium text-grid-text"
+              title="Swap to one straight road you can drag by both ends"
+            >
+              Straight road
+            </button>
+          )}
+          {mode === "done" && roadEnd && (
+            <button
+              type="button"
+              onClick={() => setRoadEnd(null)}
+              className="rounded-full border border-grid-cyan bg-sheet px-3 py-1.5 text-xs font-semibold text-grid-cyan"
+              title="Let Plot Line choose the road again, from the same entrance"
+            >
+              Reset road
+            </button>
+          )}
           {canFinishBoundary && (
             <button
               type="button"
@@ -679,7 +751,7 @@ export default function Home() {
           </div>
 
           {metrics?.totalUnits === 0 && zeroHomesMessage && (
-            <p className="mt-1.5 text-[11px] leading-snug text-grid-amber">{zeroHomesMessage}</p>
+            <p className={`mt-1.5 text-[11px] leading-snug ${roadProblem ? "text-[#ff8095]" : "text-grid-amber"}`}>{zeroHomesMessage}</p>
           )}
 
           {metrics && metrics.totalUnits > 0 && metrics.mixNote && (
@@ -772,7 +844,7 @@ export default function Home() {
               {optimizer.result?.failureExplanation && (
                 <p className="text-[11px] text-grid-amber">{optimizer.result.failureExplanation}</p>
               )}
-              {optimizer.result?.best && (
+              {optimizer.result?.best && !(isDragging && roadEnd) && (
                 <button
                   type="button"
                   onClick={() => mix.applyMixCandidate(optimizer.result!.best!.candidate)}
