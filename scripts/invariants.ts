@@ -95,6 +95,55 @@ function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
 const AUTO_TYPES: HouseTypeId[] = ["2-bed-terrace", "2-bed-semi", "2-bed-detached", "3-bed-terrace", "3-bed-semi", "3-bed-detached", "4-bed-terrace", "4-bed-semi", "4-bed-detached"];
 const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"];
 
+/** Each part of the mix and the share of homes it should get, worked out from the inputs alone. Sizes picked as sizes are one part each, with bungalows apart. */
+function wantedShares(inputs: EngineInputs): { types: HouseTypeId[]; share: number }[] {
+  const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
+  const parts: { types: HouseTypeId[]; share: number }[] = [];
+  if (some(inputs.mix)) for (const [t, w] of Object.entries(inputs.mix!)) parts.push({ types: [t as HouseTypeId], share: w ?? 0 });
+  else {
+    const council = resolveJurisdiction(inputs.localAuthority).localAppraisal?.defaultAutoSizeMixPercent;
+    for (const tier of ["Small", "Medium", "Large", "XL"] as SizeTier[]) {
+      const w = some(inputs.sizeMix) ? (inputs.sizeMix![tier] ?? 0) : council ? council[tier].value : tier === "XL" ? 0 : 1;
+      const bungalows = inputs.includeBungalows === true && tier === "Medium";
+      parts.push({ types: SIZE_TIER_DEFINITIONS[tier].forms, share: bungalows ? w * 0.75 : w });
+      if (bungalows) parts.push({ types: ["3-bed-bungalow"], share: w * 0.25 });
+    }
+  }
+  const total = parts.reduce((s, p) => s + Math.max(0, p.share), 0);
+  return parts.filter((p) => p.share > 0).map((p) => ({ ...p, share: p.share / total }));
+}
+
+const built = (plots: PlacedPlot[], types: HouseTypeId[]) => plots.filter((p) => types.includes(p.houseType)).length;
+
+/**
+ * Types still behind their share, so a gap one of them fits is a real
+ * waste. Homes given up for open space shift the shares afterwards, so
+ * each one given up allows a type to be one home behind.
+ */
+function behindShare(output: EngineOutput, inputs: EngineInputs): HouseTypeId[] {
+  const { plots, greensBng = [] } = output.layout;
+  const parts = wantedShares(inputs);
+  if (parts.length === 1) return parts[0].types;
+  return parts.filter((p) => p.share * (plots.length + 1) - built(plots, p.types) >= greensBng.length).flatMap((p) => p.types);
+}
+
+/** The homes come out in the mix asked for, give or take one terrace. Parts of the mix that don't fit the site at all are left out of the sum. */
+function checkMixKept(output: EngineOutput, inputs: EngineInputs): InvariantResult {
+  const { plots, greensBng = [] } = output.layout;
+  const parts = wantedShares(inputs).filter((p) => built(plots, p.types) > 0);
+  const whole = parts.reduce((s, p) => s + p.share, 0);
+  // One block may be started when its type is a home ahead; homes given up for open space take their share with them.
+  const most = ({ types, share }: { types: HouseTypeId[]; share: number }) =>
+    Math.ceil((share / whole) * (plots.length + greensBng.length)) + 1 + Math.max(...types.map((t) => rules.MAX_BLOCK_UNITS[t]));
+  const over = parts.find((p) => built(plots, p.types) > most(p));
+  return {
+    id: "mix-kept",
+    label: "Homes in the mix asked for",
+    pass: !over,
+    detail: over ? `${built(plots, over.types)} of ${plots.length} homes are ${over.types.join("/")}, which should be about ${Math.round((over.share / whole) * 100)}%.` : "Every part of the mix is within one terrace of its share.",
+  };
+}
+
 /** Every home is a type the mix asked for; a zero-home "mix" excuse needs a mix picked by hand. */
 function checkChosenTypes(plots: PlacedPlot[], inputs: EngineInputs): InvariantResult {
   const chosen = requestedTypes(inputs);
@@ -169,16 +218,18 @@ export function checkInvariants(
   boundary = geo.stripClosingDuplicate(boundary);
   const results: InvariantResult[] = [];
   const { plots, roads } = output.layout;
+  const due = behindShare(output, inputs);
 
   // Layouts on new roads, designed or placed by hand: judged against the roads the engine says it built on.
   if (inputs.roadEnd || output.plan) {
-    return checkRoadLayout(output, boundary, entrance, { ...inputs, ...(inputs.roadEnd ? {} : output.plan) }, {
+    return [checkMixKept(output, inputs), ...checkRoadLayout(output, boundary, entrance, { ...inputs, ...(inputs.roadEnd ? {} : output.plan) }, {
       buildable: erodedBuildableBoundary(boundary),
       openShare: openShare(boundary, inputs),
       nothingHere: everythingRestrictionPolygons(inputs),
       noHomes: hardRestrictionPolygons(inputs),
+      due,
       types: (requestedTypes(inputs) ?? AUTO_TYPES).map((type) => ({ type, giaM2: effectiveNdssMinGiaM2(inputs, type) })),
-    });
+    })];
   }
 
   if (plots.length === 0) {
@@ -512,7 +563,7 @@ export function checkInvariants(
         // really fit: a boundary corner can pinch a long gap shut.
         const buildable = erodedBuildableBoundary(boundary);
         if (output.layout.greensBng?.some((g) => geo.convexPolygonsOverlap(g, gapRect))) continue;
-        const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).some((t) => {
+        const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).filter((t) => due.includes(t)).some((t) => {
           const width = Math.max(
             rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM,
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
@@ -556,7 +607,7 @@ export function checkInvariants(
   // already uses for its own exported segments.
   const restrictionsResult = checkRestrictions(plots, roadPoly ? [roadPoly] : [], inputs);
   results.push(restrictionsResult);
-  results.push(checkChosenTypes(plots, inputs));
+  results.push(checkChosenTypes(plots, inputs), checkMixKept(output, inputs));
   results.push(checkOpenSpace(output, boundary, openShare(boundary, inputs), everythingRestrictionPolygons(inputs)));
 
   // 8. No compliance "green" on a rule violation — cross-check the subset

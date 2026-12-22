@@ -24,6 +24,7 @@ New ideas go on the parked list. This section changes only when Callum agrees an
 `src/engine/generateLayout.ts` is the way in. Read its header first.
 - `designer.ts` tries thousands of complete road patterns, fills each with homes and keeps improving the best. It must never go back to growing one road network step by step: that failed (`claude/network-generator-topology`).
 - `userRoads.ts` fills any set of roads with homes. Designed and hand-dragged roads go through exactly the same code.
+- `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
 - `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
 - The app shows a quick design in a couple of seconds, then swaps in better ones from a longer search in the background.
 
@@ -34,20 +35,21 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 
 | Scheme | Site | Real | Old engine | Arnor | Reading |
 |---|---|---|---|---|---|
-| Pond Bridge | 4.55 ha | 123 | 88 | 122 | Within 1% |
-| Slade Lane | 4.23 ha | 105 | 55 | 104 | Within 1%. Test site corrected first (hedge traced across the only way through) |
+| Pond Bridge | 4.55 ha | 123 | 88 | 124 | Within 1% |
+| Slade Lane | 4.23 ha | 105 | 55 | 103 | Within 2%. Test site corrected first (hedge traced across the only way through) |
 | Sageston | 0.65 ha | 12 | 11 | 13 | One more |
 | Fern Rise | 0.51 ha | 9 | 7 | 8 | One short |
-| Gibbas Way | 2.70 ha | 50 | 49 | 71 | Far above: audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 112 | **Failed the blind test: 38% over.** 39 of the real homes are bungalows, our default mix has none. Given the real mix: 83 |
-| Meads | 2.93 ha | 59 | 62 | 91 | Not comparable: the real scheme includes 30 flats |
+| Gibbas Way | 2.70 ha | 50 | 49 | 68 | Far above: audit before believing it |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 109 | **Failed the blind test: 112, 38% over.** 39 of the real homes are bungalows, our default mix has none. Given the real mix: 77 |
+| Meads | 2.93 ha | 59 | 62 | 87 | Not comparable: the real scheme includes 30 flats |
 
-- **Beaconing Fields was the only blind test, and it failed.** Rules, run and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md`. The other six were in front of us while the engine was built. No sealed site is left in this repo: the next blind test needs new ones.
+- **Beaconing Fields was the only blind test, and it failed.** Rules, run and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md`. The other six were in front of us while the engine was built. **Nant y Dderwen (Drive) is sealed for the next one: don't open it.** Rules: `test-sites/BLIND-TEST-nant-y-dderwen.md`.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
 - **The default count is a ceiling, not a likely number.** It packs in the most homes the rules allow, using a mix with no bungalows and no garages. Don't show it to users as what they'd get.
-- A chosen mix drifts: asked for 4 two-bed terraces in 81, it drew 16.
+- The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
+- No garages.
 - Only one entrance is possible.
 - Roads can't loop round and rejoin yet: every road is a dead end.
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.

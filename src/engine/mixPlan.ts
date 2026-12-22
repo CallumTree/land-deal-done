@@ -1,7 +1,7 @@
 // Which house types the engine may place, and in what order it tries them.
 
 import type { ResolvedJurisdiction } from "../rules/jurisdictions";
-import { expandSizeMixToHouseMix, SIZE_TIERS } from "./sizeTiers";
+import { BUNGALOW_HOUSE_TYPE, expandSizeMixToHouseMix, SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "./sizeTiers";
 import type { EngineInputs, HouseTypeId } from "./types";
 
 export const HOUSE_TYPES: HouseTypeId[] = [
@@ -50,15 +50,36 @@ export function resolveEffectiveHouseMix(
 
 const DEFAULT_HOUSE_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached"];
 
-export interface MixPlan {
-  cycle: HouseTypeId[];
-  /** Raw (non-ceiled) target weight per type, 0 for anything not requested. Used to compute each type's TARGET share for the mix-tolerance ordering below — not itself a placement order. */
-  weights: Partial<Record<HouseTypeId, number>>;
-  /** Sum of `weights` — 0 only when the mix fell all the way back to DEFAULT_HOUSE_TYPES (an unweighted 1/1/1 fallback is used for target-share purposes in that case). */
-  totalWeight: number;
+/** House types that share one target: a single type when types were hand-picked, a whole size when sizes were. */
+export interface MixShare {
+  types: HouseTypeId[];
+  /** 0 to 1; all shares add up to 1. */
+  share: number;
 }
 
-export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefined): MixPlan {
+export interface MixPlan {
+  cycle: HouseTypeId[];
+  /** Target weight per type, missing for anything not requested. */
+  weights: Partial<Record<HouseTypeId, number>>;
+  shares: MixShare[];
+}
+
+/**
+ * `byType`: the user picked exact types, so each is held to its own share.
+ * Otherwise sizes were picked (or came from the council's evidence), and
+ * how a 2-bed is attached stays the engine's choice: only the size is held.
+ */
+function sharesOf(weights: Partial<Record<HouseTypeId, number>>, byType: boolean): MixShare[] {
+  const groups: HouseTypeId[][] = byType
+    ? HOUSE_TYPES.map((t) => [t])
+    : [...SIZE_TIERS.map((tier) => SIZE_TIER_DEFINITIONS[tier].forms), [BUNGALOW_HOUSE_TYPE]];
+  const total = Object.values(weights).reduce((sum, w) => sum + w, 0);
+  return groups
+    .map((types) => ({ types, share: types.reduce((sum, t) => sum + (weights[t] ?? 0), 0) / total }))
+    .filter((g) => g.share > 0);
+}
+
+export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefined, byType: boolean): MixPlan {
   // EngineInputs.mix's own doc comment says "missing types default to 0"
   // — the code used to default them to 1 instead, which would have
   // silently pulled bungalows into every unlabelled mix the moment a 4th
@@ -87,15 +108,11 @@ export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefin
   }
   if (cycle.length > 0) {
     const weights: Partial<Record<HouseTypeId, number>> = {};
-    let totalWeight = 0;
     for (const t of HOUSE_TYPES) {
       const w = mix?.[t] ?? 0;
-      if (w > 0) {
-        weights[t] = w;
-        totalWeight += w;
-      }
+      if (w > 0) weights[t] = w;
     }
-    return { cycle, weights, totalWeight };
+    return { cycle, weights, shares: sharesOf(weights, byType) };
   }
   // Nothing requested at all (mix omitted, or every weight came out 0) —
   // fall back to the original three-type equal mix. Bungalow stays
@@ -103,59 +120,43 @@ export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefin
   // (see rules.ts) and scheme-specific, not a general-purpose house type yet.
   const weights: Partial<Record<HouseTypeId, number>> = {};
   for (const t of DEFAULT_HOUSE_TYPES) weights[t] = 1;
-  return { cycle: [...DEFAULT_HOUSE_TYPES], weights, totalWeight: DEFAULT_HOUSE_TYPES.length };
+  return { cycle: [...DEFAULT_HOUSE_TYPES], weights, shares: sharesOf(weights, true) };
 }
 
-/**
- * How far a type's running share may run ahead of its target share
- * (from the active mix's own weights) before the placement search
- * stops preferring it over an under-represented type that also
- * physically fits. 0.10 = 10 percentage points — a deliberate BAND,
- * not an exact match requirement: small positions-vs-geometry noise
- * (e.g. a run of terraces that happens to fit three in a row) is
- * expected and fine; what this stops is the mix collapsing entirely
- * onto whichever single type is easiest to pack (see the comment on
- * orderTypesForMixTolerance below for the failure mode this fixes).
- */
-const MIX_TOLERANCE_BAND = 0.1;
+/** Homes a share may run ahead of its target while a site is being filled, before it has to wait its turn. */
+const AHEAD = 1;
+
+const countOf = (g: MixShare, homes: { houseType: HouseTypeId }[]) => homes.reduce((n, h) => (g.types.includes(h.houseType) ? n + 1 : n), 0);
 
 /**
- * The placement loops below try a list of house types at each
- * candidate position, in order, and build the first one that fits.
- * Before this existed, that order was always [preferred-by-cycle,
- * ...everything else by ascending frontage] — and because the
- * smallest-frontage type (2-bed-terrace) fits in almost any gap a
- * larger preferred type doesn't, every position where the cycle's
- * current "turn" didn't physically fit fell through to 2-bed-terrace
- * as the universal filler. Over a whole site that starves the larger
- * types the mix evidence actually calls for — confirmed directly on
- * the Milford Haven fixture (102/102 placed units were 2-bed-terrace,
- * despite an Auto mix targeting roughly a third Small/under half
- * Medium/a fifth Large).
+ * The types that may be built next, in the order to try them: the cycle's
+ * turn first, then whichever is furthest behind. A type that has had its
+ * share is not in the list at all, however well it would fit. Small homes
+ * fit almost anywhere, so letting them fill in used to turn a mix that
+ * asked for 4 two-bed terraces into one with 16.
  *
- * Fix: reorder the *in-mix* types (weight > 0) by how far UNDER their
- * own target share they currently are, each time a position is
- * probed — the cycle's nominal preferred type still goes first as
- * long as it isn't running more than MIX_TOLERANCE_BAND ahead of its
- * target, but once a type has run that far ahead, a still-behind type
- * gets first refusal instead, even if the cycle "says" otherwise.
- * Out-of-mix types are never placed: a gap nothing chosen can fill
- * stays empty and is reported in Metrics.mixNote, rather than being
- * silently filled with a home the user didn't ask for.
+ * `leftOut`: shares that turned out not to fit this site anywhere. The
+ * rest are then held to their proportions of each other.
  */
-export function orderTypesForMixTolerance(mixPlan: MixPlan, preferredType: HouseTypeId, placedSoFar: { houseType: HouseTypeId }[]): HouseTypeId[] {
-  const { weights, totalWeight } = mixPlan;
-  const totalPlaced = placedSoFar.length;
-  const deficit = (t: HouseTypeId): number => {
-    const target = (weights[t] ?? 0) / totalWeight;
-    const current = totalPlaced > 0 ? placedSoFar.filter((p) => p.houseType === t).length / totalPlaced : 0;
-    return target - current; // positive = under-represented vs its target share
-  };
+export function dueTypes(plan: MixPlan, preferred: HouseTypeId, homes: { houseType: HouseTypeId }[], leftOut: MixShare[] = []): HouseTypeId[] {
+  const shares = plan.shares.filter((g) => !leftOut.includes(g));
+  const whole = shares.reduce((sum, g) => sum + g.share, 0);
+  const behind = shares
+    .map((g) => ({ g, by: (g.share / whole) * (homes.length + 1) - countOf(g, homes) }))
+    .filter(({ by }) => by >= -AHEAD)
+    .sort((a, b) => b.by - a.by)
+    .flatMap(({ g }) => {
+      const forms = g.types.filter((t) => (plan.weights[t] ?? 0) > 0);
+      const built = new Map(forms.map((t) => [t, homes.filter((h) => h.houseType === t).length / plan.weights[t]!]));
+      return forms.sort((a, b) => built.get(a)! - built.get(b)!);
+    });
+  return behind.includes(preferred) ? [preferred, ...behind.filter((t) => t !== preferred)] : behind;
+}
 
-  const inMixTypes = HOUSE_TYPES.filter((t) => (weights[t] ?? 0) > 0);
-  const rankedByDeficit = [...inMixTypes].sort((a, b) => deficit(b) - deficit(a));
+/** Shares with no home at all: they don't fit this site. */
+export const sharesWithNone = (plan: MixPlan, homes: { houseType: HouseTypeId }[]): MixShare[] => plan.shares.filter((g) => countOf(g, homes) === 0);
 
-  return (weights[preferredType] ?? 0) > 0 && deficit(preferredType) >= -MIX_TOLERANCE_BAND
-    ? [preferredType, ...rankedByDeficit.filter((t) => t !== preferredType)]
-    : rankedByDeficit;
+/** Homes over and above their share, beyond rounding. The search counts these as worth nothing. */
+export function homesOffMix(plan: MixPlan, homes: { houseType: HouseTypeId }[]): number {
+  return plan.shares.reduce((sum, g) => sum + Math.max(0, countOf(g, homes) - Math.ceil(g.share * homes.length)), 0);
 }

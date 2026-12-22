@@ -4,7 +4,8 @@
 // Run with: npm run test:mix
 
 import { generateLayout, SIZE_TIERS, SIZE_TIER_DEFINITIONS, type EngineInputs, type SizeTier } from "../src/engine";
-import type { BNGPolygon } from "../src/engine/types";
+import type { BNGPolygon, HouseTypeId } from "../src/engine/types";
+import { readFileSync } from "node:fs";
 import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
@@ -32,6 +33,35 @@ const rect = (w: number, d: number): BNGPolygon => [[200000, 200000], [200000 + 
 {
   const out = generateLayout(rect(80, 160), [200040, 200000], { sizeMix: { Small: 1, Medium: 1 }, effort: QUICK });
   check("a mix that fits gives no note", out.metrics.totalUnits > 0 && out.metrics.mixNote === null, String(out.metrics.mixNote));
+}
+
+// What was asked for is what gets built: no type may run past its share by
+// more than one short terrace. (Beaconing Fields, asked for 4 two-bed
+// terraces in 81 homes, used to come back with 16.)
+const OVER = 3;
+const overshoot = (got: Partial<Record<string, number>>, asked: Record<string, number>): string[] => {
+  const homes = Object.values(got).reduce<number>((a, b) => a + (b ?? 0), 0);
+  const weight = Object.values(asked).reduce((a, b) => a + b, 0);
+  return Object.entries(asked).filter(([k, w]) => (got[k] ?? 0) > Math.ceil((w / weight) * homes) + OVER).map(([k, w]) => `${got[k]} ${k}, asked for ${((w / weight) * homes).toFixed(1)}`);
+};
+for (const [id, mix] of [
+  ["beaconing-fields-milford-haven", { "3-bed-bungalow": 39, "4-bed-detached": 10, "3-bed-semi": 24, "3-bed-terrace": 4, "2-bed-terrace": 4 }],
+  ["slade-lane-haverfordwest", { "2-bed-semi": 1, "3-bed-detached": 3, "4-bed-detached": 1 }],
+  ["pond-bridge-johnston", { "3-bed-bungalow": 1, "3-bed-semi": 1 }],
+] as [string, Partial<Record<HouseTypeId, number>>][]) {
+  const site = JSON.parse(readFileSync(`test-sites/${id}.json`, "utf8"));
+  const out = generateLayout(site.boundaryBng, site.entranceBng, { ...site.inputs, mix, effort: QUICK });
+  const over = overshoot(out.metrics.mix, mix as Record<string, number>);
+  check(`${id} keeps to a hand-picked mix (${out.metrics.totalUnits} homes)`, out.metrics.totalUnits > 0 && over.length === 0, over.join("; "));
+}
+{
+  // Sizes count as sizes: how a 2-bed is attached is the engine's choice.
+  const site = JSON.parse(readFileSync("test-sites/beaconing-fields-milford-haven.json", "utf8"));
+  const sizeMix = { Small: 1, Medium: 2, Large: 2 };
+  const out = generateLayout(site.boundaryBng, site.entranceBng, { ...site.inputs, sizeMix, effort: QUICK });
+  const got = Object.fromEntries(SIZE_TIERS.map((t) => [t, out.layout.plots.filter((p) => Number(p.houseType[0]) === SIZE_TIER_DEFINITIONS[t].bedrooms).length]));
+  const over = overshoot(got, sizeMix);
+  check(`sizes are kept to as well (${JSON.stringify(got)})`, over.length === 0, over.join("; "));
 }
 
 // Random hand-picked mixes on random shapes, through the independent checker.

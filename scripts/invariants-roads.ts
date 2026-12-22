@@ -17,6 +17,8 @@ export interface CheckContext {
   noHomes: BNGPolygon[];
   /** Types the mix allows, each at the floor area it is really built at. */
   types: { type: HouseTypeId; giaM2: number }[];
+  /** Of those, the ones still behind their share of the mix. */
+  due: HouseTypeId[];
 }
 
 const HALF = rules.ROAD_WIDTH_M / 2;
@@ -370,7 +372,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   }
   report("blocks", "Attached homes share walls, within the block limit", blocks);
 
-  // 5. Nowhere left where a home, with a quarter of a metre to spare each
+  // 5. Nowhere left where a home still due under the mix, with a quarter of a metre to spare each
   // side, would fit anywhere along half a metre of road. (The engine tries
   // every half metre, and on a bend each step also turns the home a little.)
   let wasted: string | null = null;
@@ -403,7 +405,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   if (inputs.quality !== "draft") {
     walks.forEach((w, r) => {
       for (const s of [1, -1] as const) {
-        for (const { type, giaM2 } of ctx.types) {
+        for (const { type, giaM2 } of ctx.types.filter((t) => ctx.due.includes(t.type))) {
           let fromM: number | null = null;
           for (const step of wasted ? [] : w) {
             if (!wouldFit(step, lengths[r], s, type, giaM2)) fromM = null;

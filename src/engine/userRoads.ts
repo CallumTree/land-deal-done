@@ -9,6 +9,7 @@ import * as geo from "./geometry";
 import * as rules from "./rules";
 import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutline, tightestRadius } from "./roadPath";
 import type { Clearance } from "./clearance";
+import type { MixShare } from "./mixPlan";
 import { leaveOpenSpace, type OpenSpaceRule } from "./openSpace";
 import type { BNGPoint, BNGPolygon, HouseTypeId, SideRoad } from "./types";
 
@@ -251,7 +252,14 @@ export interface PlacementRules {
   probeStepM: number;
   shapeOf: (t: HouseTypeId) => HomeShape;
   mixCycle: HouseTypeId[];
-  orderTypes: (preferred: HouseTypeId, placed: { houseType: HouseTypeId }[]) => HouseTypeId[];
+  /** Types still due under the chosen mix, in the order to try them. */
+  dueTypes: (preferred: HouseTypeId, homes: PlacedHome[], leftOut: MixShare[]) => HouseTypeId[];
+  /** Parts of the mix with no home placed. */
+  sharesWithNone: (homes: PlacedHome[]) => MixShare[];
+  /** Longest run of joined homes of this type: its block limit, or less when the mix only wants a few of them. */
+  longestRun: (t: HouseTypeId) => number;
+  /** Homes beyond their share of the mix. They count for nothing when layouts are compared. */
+  offMix: (homes: PlacedHome[]) => number;
   /** Types the user left out — only tested, to say when they would have fitted. */
   unchosenTypes: HouseTypeId[];
   /** Quick preview: one arrangement instead of trying several. */
@@ -259,7 +267,7 @@ export interface PlacementRules {
   openSpace: OpenSpaceRule;
   /** The one road given is already there, outside the site: homes on its near side only, no new road or pavement. */
   existingRoad?: boolean;
-  /** Stop once a layout can't beat this many homes. */
+  /** Stop once a layout can't beat this many homes in the mix. */
   mustBeat?: number;
   /** Speeds up the "is it on the buildable land" tests when many layouts are tried. */
   clearance?: Clearance;
@@ -271,6 +279,8 @@ export interface Placement {
   /** Land kept as open space, including any plots given up for it. */
   greens: BNGPolygon[];
   roomForOtherTypes: boolean;
+  /** A type in the mix would have fitted somewhere, but had already had its share. */
+  heldBack: boolean;
 }
 
 /** A rectangle at any angle: centre, the direction of its width, and half its width and depth. */
@@ -384,7 +394,7 @@ const corners = (b: Box): BNGPolygon => {
   );
 };
 
-/** Fill both sides of every road, trying a few arrangements and keeping the one with most homes. */
+/** Fill both sides of every road, trying a few arrangements and keeping the one with most homes in the mix. */
 export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | null)[], rule: PlacementRules): Placement {
   const mainFirst = paths.map((_, i) => i);
   const orders = paths.length > 1 && !rule.draft ? [mainFirst, [...mainFirst.slice(1), 0]] : [mainFirst];
@@ -396,32 +406,34 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     })
   );
 
+  const worth = (p: Placement) => p.homes.length - rule.offMix(p.homes);
   let best: Placement | null = null;
   for (const order of orders) {
     let heads = headChoices.map((c) => c?.[0] ?? null);
-    let result = solve(order, heads, Math.max(rule.mustBeat ?? -1, best?.homes.length ?? -1));
+    let result = solve(order, heads, Math.max(rule.mustBeat ?? -1, best ? worth(best) : -1));
     // Each turning circle in turn: is there a better side for it to bulge?
     if (!rule.draft) {
       headChoices.forEach((choices, i) => {
         // Hard over to each side, where that fits, leaves the other side free for homes.
         for (const head of (choices ?? []).slice(1, 3)) {
           const tryHeads = heads.map((h, k) => (k === i ? head : h));
-          const other = solve(order, tryHeads, result.homes.length);
-          if (other.homes.length > result.homes.length) [result, heads] = [other, tryHeads];
+          const other = solve(order, tryHeads, worth(result));
+          if (worth(other) > worth(result)) [result, heads] = [other, tryHeads];
         }
       });
     }
-    if (!best || result.homes.length > best.homes.length) best = result;
+    if (!best || worth(result) > worth(best)) best = result;
   }
   return best!;
 
-  /** Gives up early, with no homes, once it can't place more than `beat`. */
+  /** Gives up early, with no homes, once it can't place more than `beat` homes. */
   function solve(order: number[], headList: (BNGPolygon | null)[], beat: number): Placement {
     const heads = headList.filter((h): h is BNGPolygon => h !== null);
     const headBoxes = heads.map((h) => box(geo.scale(geo.add(h[0], h[2]), 0.5), geo.normalize(geo.sub(h[1], h[0])), HEAD / 2, HEAD / 2));
     const homes: PlacedHome[] = [];
     const blocks: Block[] = [];
     let roomForOtherTypes = false;
+    let heldBack = false;
 
     const fits = (r: Row, shape: HomeShape, count: number, startM: number): Block | null => {
       const widthM = shape.frontageWidthM * count;
@@ -480,44 +492,60 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       blocks.push(b);
     };
 
-    for (const pair of [...order.map((i) => rows[i]), ...heads.map(headRows)]) {
-      const cursor = pair.map(() => 0);
-      const turn = pair.map(() => 0);
-      const step = (s: number): boolean => {
-        const r = pair[s];
-        const types = rule.orderTypes(rule.mixCycle[turn[s] % rule.mixCycle.length], homes);
-        // Types with the same bedrooms share a shape, so one test covers them all.
-        for (let startM = cursor[s]; startM < r.lengthM; startM += rule.probeStepM) {
-          const single = new Map<number, Block | null>();
-          const one = (shape: HomeShape) => {
-            const key = shape.frontageWidthM * 1000 + shape.totalDepthM;
-            if (!single.has(key)) single.set(key, fits(r, shape, 1, startM));
-            return single.get(key)!;
-          };
-          for (const t of types) {
-            const shape = rule.shapeOf(t);
-            const alone = one(shape);
-            if (!alone) continue;
-            for (let count = rules.MAX_BLOCK_UNITS[t]; count >= 1; count--) {
-              const block = count === 1 ? alone : fits(r, shape, count, startM);
-              if (!block) continue;
-              place(block, shape, count);
-              cursor[s] = startM + shape.frontageWidthM * count + rule.sideGapM;
-              turn[s] += 1;
-              return true;
+    const fill = (leftOut: MixShare[]) => {
+      for (const pair of [...order.map((i) => rows[i]), ...heads.map(headRows)]) {
+        const cursor = pair.map(() => 0);
+        const turn = pair.map(() => 0);
+        const step = (s: number): boolean => {
+          const r = pair[s];
+          const types = rule.dueTypes(rule.mixCycle[turn[s] % rule.mixCycle.length], homes, leftOut);
+          // Types with the same bedrooms share a shape, so one test covers them all.
+          for (let startM = cursor[s]; startM < r.lengthM; startM += rule.probeStepM) {
+            const single = new Map<number, Block | null>();
+            const one = (shape: HomeShape) => {
+              const key = shape.frontageWidthM * 1000 + shape.totalDepthM;
+              if (!single.has(key)) single.set(key, fits(r, shape, 1, startM));
+              return single.get(key)!;
+            };
+            for (const t of types) {
+              const shape = rule.shapeOf(t);
+              const alone = one(shape);
+              if (!alone) continue;
+              for (let count = rule.longestRun(t); count >= 1; count--) {
+                const block = count === 1 ? alone : fits(r, shape, count, startM);
+                if (!block) continue;
+                place(block, shape, count);
+                cursor[s] = startM + shape.frontageWidthM * count + rule.sideGapM;
+                turn[s] += 1;
+                return true;
+              }
             }
+            heldBack ||= !rule.draft && rule.mixCycle.some((t) => !types.includes(t) && one(rule.shapeOf(t)) !== null);
+            roomForOtherTypes ||= rule.unchosenTypes.some((t) => one(rule.shapeOf(t)) !== null);
           }
-          roomForOtherTypes ||= rule.unchosenTypes.some((t) => one(rule.shapeOf(t)) !== null);
+          cursor[s] = r.lengthM;
+          return false;
+        };
+        for (let more = true; more; ) {
+          more = false;
+          for (let s = 0; s < pair.length; s++) if (step(s)) more = true;
         }
-        cursor[s] = r.lengthM;
-        return false;
-      };
-      for (let more = true; more; ) {
-        more = false;
-        for (let s = 0; s < pair.length; s++) if (step(s)) more = true;
       }
-    }
-    if (homes.length <= beat) return { homes: [], heads, greens: [], roomForOtherTypes };
+    };
+    // Go round again while it helps: a gap passed over because nothing due
+    // fitted may suit a type that has since fallen behind. (Once is enough
+    // for a rough layout: over 12 runs on four sites it found no better designs.)
+    const fillUp = (leftOut: MixShare[]) => {
+      for (let before = -1; homes.length > before && !(rule.draft && before >= 0); ) {
+        before = homes.length;
+        fill(leftOut);
+      }
+    };
+    fillUp([]);
+    // Part of the mix fits nowhere on this site: don't hold the rest of it back.
+    const none = rule.sharesWithNone(homes);
+    if (none.length > 0 && homes.length > 0) fillUp(none);
+    if (homes.length <= beat) return { homes: [], heads, greens: [], roomForOtherTypes, heldBack };
     // Laid over each other at junctions, so this counts a little more road than there is.
     const roadM = (rule.existingRoad ? [] : paths).reduce((sum, p) => sum + pathLength(p), 0);
     const kept = leaveOpenSpace(
@@ -528,6 +556,6 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       rule.openSpace,
       rule.draft ? 4 : 2
     );
-    return { homes: kept.homes, heads, greens: kept.greens, roomForOtherTypes };
+    return { homes: kept.homes, heads, greens: kept.greens, roomForOtherTypes, heldBack };
   }
 }

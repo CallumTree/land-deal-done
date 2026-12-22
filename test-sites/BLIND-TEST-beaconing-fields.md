@@ -43,3 +43,7 @@ Written before any file for this site was opened.
 1. Which homes get built moves the count more than the road pattern does. The mix has to be a question the user sees, not a hidden default.
 2. "Most homes the rules allow" is a ceiling, not what a scheme will get. The app must not show it as the likely number.
 3. One entrance isn't enough: real sites this size can have two.
+
+## Afterwards
+
+22 Dec 2026: the engine was changed to keep to the mix it's given. With the real mix it now gives 77 homes in close to the real proportions (37 bungalows, 22 semis, 9 four-beds, 4 and 5 terraces), and 109 on the default mix. This site is no longer blind, so neither number is a test result.

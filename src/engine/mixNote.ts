@@ -27,7 +27,9 @@ export function buildMixNote(
   inputs: EngineInputs,
   weights: Partial<Record<HouseTypeId, number>>,
   plots: PlacedPlot[],
-  roomForOtherTypes: boolean
+  roomForOtherTypes: boolean,
+  /** Homes in the mix were left out because their type had had its share. */
+  heldBack: boolean
 ): string | null {
   const count = (types: HouseTypeId[]) => plots.filter((p) => types.includes(p.houseType)).length;
   const weigh = (types: HouseTypeId[]) => types.reduce((s, t) => s + (weights[t] ?? 0), 0);
@@ -66,5 +68,7 @@ export function buildMixNote(
     }
   }
   if (roomForOtherTypes) parts.push(total === 0 ? "A smaller type would." : "A smaller type would fit in the space left.");
+  // Only worth saying next to a shortfall: it explains the empty land.
+  else if (heldBack && parts.length > 0) parts.push("More would fit with a different mix.");
   return parts.length > 0 ? parts.join(" ") : null;
 }

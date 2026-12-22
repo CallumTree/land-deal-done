@@ -13,7 +13,7 @@ import { clearanceMap } from "./clearance";
 import { designRoads, type RoadDesign } from "./designer";
 import * as geo from "./geometry";
 import { buildMixNote } from "./mixNote";
-import { buildMixPlan, HOUSE_TYPES, orderTypesForMixTolerance, resolveEffectiveHouseMix } from "./mixPlan";
+import { buildMixPlan, dueTypes, homesOffMix, HOUSE_TYPES, resolveEffectiveHouseMix, sharesWithNone } from "./mixPlan";
 import { greenNeededM2, worksAsGreen, type OpenSpaceRule } from "./openSpace";
 import { layRoads } from "./roadPath";
 import * as rules from "./rules";
@@ -85,8 +85,16 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       }];
     })
   );
-  const mixPlan = buildMixPlan(resolveEffectiveHouseMix(inputs, jurisdiction));
+  const mixPlan = buildMixPlan(resolveEffectiveHouseMix(inputs, jurisdiction), Object.values(inputs.mix ?? {}).some((w) => (w ?? 0) > 0));
   const handPicked = [inputs.mix, inputs.sizeMix].some((m) => Object.values(m ?? {}).some((w) => (w ?? 0) > 0));
+
+  // Roughly how many homes to expect, only so a mix wanting a few terraces
+  // doesn't get one long run of them. About half the land goes to plots.
+  const meanPlotM2 = mixPlan.shares.reduce((sum, g) => {
+    const shape = shapes.get(g.types[0])!;
+    return sum + g.share * shape.frontageWidthM * shape.totalDepthM;
+  }, 0);
+  const roughHomes = (siteM2 * 0.5) / meanPlotM2;
 
   const placing: PlacementRules = {
     buildable,
@@ -98,7 +106,10 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     probeStepM: draft ? rules.DRAFT_PROBE_STEP_M : rules.PROBE_STEP_M,
     shapeOf: (t) => shapes.get(t)!,
     mixCycle: mixPlan.cycle,
-    orderTypes: (preferred, placed) => orderTypesForMixTolerance(mixPlan, preferred, placed),
+    dueTypes: (preferred, homes, leftOut) => dueTypes(mixPlan, preferred, homes, leftOut),
+    sharesWithNone: (homes) => sharesWithNone(mixPlan, homes),
+    longestRun: (t) => Math.min(rules.MAX_BLOCK_UNITS[t], Math.max(2, Math.ceil(mixPlan.shares.find((g) => g.types.includes(t))!.share * roughHomes))),
+    offMix: (homes) => homesOffMix(mixPlan, homes),
     // Types left out of a hand-picked mix are never placed, only tested, to say when one would have fitted.
     unchosenTypes: handPicked && !draft ? HOUSE_TYPES.filter((t) => !((mixPlan.weights[t] ?? 0) > 0)) : [],
     draft,
@@ -128,7 +139,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   // Homes straight onto the road that's already there: no new road to pay for.
   const front = placeHomes([existingRoadPath(site)], [null], { ...placing, existingRoad: true });
-  if (front.homes.length > 0 && front.homes.length >= (designs[0]?.homes ?? 0)) return finish(front, [], "frontage-ribbon");
+  if (front.homes.length > 0 && front.homes.length - placing.offMix(front.homes) >= (designs[0] ? designs[0].homes - designs[0].offMix : 0)) return finish(front, [], "frontage-ribbon");
 
   if (designs.length === 0) return noRoom();
   const best = build(toPlan(designs[0].design), false);
@@ -178,7 +189,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       const intoPlot = geo.scale(geo.normalize(geo.sub(d, a)), rules.PARKING_SPACE_DEPTH_M / 2);
       return Array.from({ length: spaces }, (_, s) => toWorld(geo.add(geo.add(a, geo.scale(geo.sub(b, a), (s + 0.5) / spaces)), intoPlot)));
     });
-    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, plots, placed.roomForOtherTypes);
+    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, plots, placed.roomForOtherTypes, placed.heldBack);
 
     // Every home was tested against each of these before it was placed;
     // scripts/invariants.ts checks them again from the finished shapes alone.
@@ -194,7 +205,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       pass("no-overlaps", "No overlaps between plots, road and parking", "Brief requirement — geometric non-overlap", "No plot overlaps another plot, a road, a pavement or a turning circle.");
       pass("block-length", "Attached block length cap", "rules.ts MAX_BLOCK_UNITS", "Every block is within its house type's cap.");
       pass("attached-share-wall", "Attached units genuinely share a wall", "Brief requirement — terrace/semi units must be structurally adjacent", "Attached homes share walls.");
-      pass("no-wasted-gaps", "No gap large enough for a smaller unit to fit", "Brief requirement — backtrack to a smaller type before leaving a gap empty", "Every position along every road was tried.");
+      pass("no-wasted-gaps", "No gap a home in the mix would fit", "Brief requirement — try every type still due before leaving a gap empty", "Every position along every road was tried.");
       pass("ndss-gia", "NDSS minimum GIA", "DCLG, NDSS, March 2015, Table 1", "Every home meets its minimum floor area.");
       pass("garden-depth", "Minimum garden depth", `Brief default ${gardenDepthM}m`, `Every garden is ${gardenDepthM}m deep.`);
       pass("back-to-back", `${backToBackM}m back-to-back distance`, `Brief default ${backToBackM}m (Essex Design Guide, 1973, convention)`, `No two homes back onto each other closer than ${backToBackM}m, house to house.`);
@@ -217,7 +228,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   /** Nothing worked anywhere: say why in plain English. */
   function noRoom(): EngineOutput {
-    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, [], front.roomForOtherTypes);
+    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, [], front.roomForOtherTypes, false);
     if (front.roomForOtherTypes && mixNote) {
       return finalize({ plots: [], roads: [], parkingSpacesBng: [] }, compliance, siteM2, inputs, jurisdiction, "none", { cause: "mix-does-not-fit", reason: mixNote }, reserve, mixNote);
     }

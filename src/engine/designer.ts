@@ -26,6 +26,8 @@ export interface Designed {
   label: "Most homes" | "Least road" | "Most green";
   design: RoadDesign;
   homes: number;
+  /** Of those, how many are over their share of the mix. */
+  offMix: number;
   roadM: number;
   openPercent: number;
 }
@@ -45,7 +47,7 @@ export interface DesignerInput {
 /** Most side roads one site can have. Matches what dragging and share links allow. */
 export const MAX_SIDE_ROADS = 10;
 const ORIGIN: BNGPoint = [0, 0];
-/** Homes given up per metre of road saved: breaks ties towards less road. */
+/** Layouts are compared on homes in the mix asked for. Homes given up per metre of road saved: breaks ties towards less road. */
 const ROAD_COST = 0.01;
 
 /** Repeatable random numbers, so the same site always gets the same design. */
@@ -101,12 +103,12 @@ export function designRoads(input: DesignerInput): Designed[] {
   const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads);
   const score = (homes: number, roadM: number) => homes - ROAD_COST * roadM;
 
-  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; roadM: number; placed: Placement } | null => {
+  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; placed: Placement } | null => {
     const paths = lay(d);
     const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, onSite);
     if (fault) return null;
     const placed = placeHomes(paths, headChoices, how);
-    return { homes: placed.homes.length, roadM: paths.reduce((s, p) => s + pathLength(p), 0), placed };
+    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), placed };
   };
 
   interface Entry {
@@ -123,10 +125,10 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (known !== undefined) return known;
     tried++;
     const got = attempt(d, pool.length < POOL ? rough : { ...rough, mustBeat: Math.floor(pool[POOL - 1].value) });
-    const value = got ? score(got.homes, got.roadM) : -Infinity;
+    const value = got ? score(got.homes - got.offMix, got.roadM) : -Infinity;
     seen.set(key, value);
     if (got && got.homes > 0 && !rule.draft) {
-      const leanValue = got.homes - got.roadM * 0.07;
+      const leanValue = got.homes - got.offMix - got.roadM * 0.07;
       if (lean.length < 4 || leanValue > lean[lean.length - 1].value) {
         lean.push({ design: d, value: leanValue });
         lean.sort((a, b) => b.value - a.value);
@@ -285,10 +287,10 @@ export function designRoads(input: DesignerInput): Designed[] {
         if (!got || got.homes === 0) return null;
         const paved = got.roadM * 2 * front + got.placed.heads.length * rules.TURNING_HEAD_DIAMETER_M * (rules.TURNING_HEAD_DIAMETER_M - 2 * front);
         const plots = got.placed.homes.reduce((sum, h) => sum + geo.area(h.plot), 0);
-        return { design, homes: got.homes, roadM: got.roadM, openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 };
+        return { design, homes: got.homes, offMix: got.offMix, roadM: got.roadM, openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 };
       })
       .filter((d) => d !== null);
-  const done = finish([...pool.slice(0, input.finalists), ...lean.slice(0, Math.floor(input.finalists / 2))]).sort((a, b) => score(b.homes, b.roadM) - score(a.homes, a.roadM));
+  const done = finish([...pool.slice(0, input.finalists), ...lean.slice(0, Math.floor(input.finalists / 2))]).sort((a, b) => score(b.homes - b.offMix, b.roadM) - score(a.homes - a.offMix, a.roadM));
   if (done.length === 0) return [];
   const best: Designed = { label: "Most homes", ...done[0] };
   // The others only earn a place by being clearly different, without giving up more than a fifth of the homes.
