@@ -83,6 +83,8 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
     ],
     floodOverrides,
     roadEnd: null,
+    roadBend: null,
+    sideRoads: [],
   };
   const inputs = siteEngineInputs(base, zones, MARKET_BAND);
   const suggested = suggestEntrance(base.boundary, { ...inputs, quality: "full" });
@@ -164,6 +166,48 @@ test("a v5-era auto-save decodes with no road", () => {
 
 test("a cut-off v6 road is rejected, not misread", () => {
   assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 6, ...V1_PAYLOAD, 0, 0, 1, 500]))), null);
+});
+
+// --- v7: bends and side roads ---
+
+test("a bend and side roads survive the link and the auto-save, and give the same homes", () => {
+  const sender: SiteState = {
+    ...senderState(OVERRIDES),
+    entrance: [195280, 215840],
+    roadEnd: [195280, 215925],
+    roadBend: [195285.3, 215880.1],
+    sideRoads: [
+      { from: 0, at: 0.612, end: [195335, 215892.4] },
+      { from: 0, at: 0.6, end: [195225.1, 215890], bend: [195255, 215893.2] },
+    ],
+  };
+  const recipient = decodeHashToSiteState(encodeSiteStateToHash(sender));
+  assert.deepStrictEqual(recipient, sender);
+  assert.deepStrictEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
+  const a = homes(sender);
+  assert.equal(a.layout.roads.length, 3);
+  assert.ok(a.metrics.totalUnits > 0, a.metrics.zeroHomesReason ?? "");
+  assert.equal(JSON.stringify(homes(recipient!).layout), JSON.stringify(a.layout));
+});
+
+test("a real v6 link, copied from the live version, gives the same one straight road", () => {
+  const s = decodeHashToSiteState("Wy0xLDYsMSwxLDAsMSwxLDEsMCw0LDE5NTIyMDAsMjE1ODQwMCwxMjAwLDAsMCw5MDAsLTEyMDAsMCw4MDAsMCwwLDAsMSw3MDEsODEwXQ");
+  assert.ok(s);
+  assert.deepStrictEqual([s.entrance, s.roadEnd, s.roadBend, s.sideRoads], [[195300, 215840], [195290.1, 215921], null, []]);
+  assert.deepStrictEqual(homes(s).layout.roads.map((r) => r.centerlineBng), [[s.entrance, s.roadEnd]]);
+});
+
+test("a v6-era auto-save keeps its road", () => {
+  const s = decodeStoredSiteState(JSON.stringify([...V1_PAYLOAD, 0, 0, 1, 700, 810]));
+  assert.ok(s?.roadEnd);
+  assert.deepStrictEqual([s.roadBend, s.sideRoads], [null, []]);
+});
+
+test("a damaged v7 link is rejected, not misread", () => {
+  const road = [...V1_PAYLOAD, 0, 0, 1, 700, 810];
+  for (const tail of [[1, 5], [0, 1, 0, 500, 100], [0, 1, 1, 500, 100, 100, 0], [0, 1, 0, 1500, 100, 100, 0], [0, 99], [2, 0]]) {
+    assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 7, ...road, ...tail]))), null, JSON.stringify(tail));
+  }
 });
 
 // --- Older formats still decode, with every flood zone on its default ---

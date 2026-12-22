@@ -14,7 +14,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OsMapBasemap } from "./OsMapBasemap";
 import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "./gridColors";
-import { bufferStraightRoad } from "./bufferRoad";
+import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
+import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "@/lib/handRoads";
 import { ScaleBar } from "./ScaleBar";
 import { pavementPolygons } from "@/engine/pavements";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
@@ -159,10 +160,19 @@ interface SiteCanvasProps {
   onBoundaryChange?: (boundary: BNGPolygon) => void;
   /** Called with the new entrance position (already snapped onto the boundary edge) whenever the user drags the entrance marker, mode "done" only. */
   onEntranceChange?: (entrance: BNGPoint) => void;
-  /** Far end of the site's one straight road. Set = the road can be dragged by both ends; null = only the entrance can. */
-  roadEnd?: BNGPoint | null;
-  /** Called with the road's new far end while the user drags it. */
-  onRoadEndChange?: (end: BNGPoint) => void;
+  /** The site's roads, when they can be edited by hand: each can be dragged by its ends and middle. null = only the entrance can move. */
+  roads?: HandRoads | null;
+  /** Called with every road while the user drags any part of one. */
+  onRoadsChange?: (roads: HandRoads) => void;
+  /** The highlighted side road (1 = the first), or null. */
+  selectedRoad?: number | null;
+  onSelectRoad?: (road: number | null) => void;
+  /** true: the next press on a road starts a side road there. */
+  addingSideRoad?: boolean;
+  /** A new side road was dragged out and let go. */
+  onSideRoadAdded?: (roads: HandRoads) => void;
+  /** A road was tapped, not dragged, while adding: the parent picks where the side road goes. */
+  onSideRoadTap?: (roads: HandRoads, from: number, at: number) => void;
   /** Plain reason the road can't be where it is — turns the road and this map's hint red. */
   roadProblem?: string | null;
   /** true for the whole span of a drag gesture (vertex pointerdown through pointerup/release) — lets the parent run the engine at draft quality while dragging and one final full-quality pass on release. */
@@ -195,6 +205,21 @@ const HANDLE_HIT_PX = 28;
 /** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
 const CORNER_HIT_PX = 10;
 
+/** The handles to show and grab at this zoom. A short road drops its middle, then its start, so handles never sit on top of each other. */
+function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandle; pos: BNGPoint }[] {
+  return handRoadPaths(roads).flatMap((path, road) => {
+    const lengthPx = pathLength(path) / resolution;
+    return [
+      ...(road === 0 || lengthPx > 2 * HANDLE_HIT_PX ? [{ handle: { road, part: "start" as const }, pos: path[0] }] : []),
+      ...(lengthPx > 3.5 * HANDLE_HIT_PX
+        ? [{ handle: { road, part: "middle" as const }, pos: path.length > 2 ? bendPoint(roads, road) : pathAt(path, pathLength(path) / 2).point }]
+        : []),
+      { handle: { road, part: "end" as const }, pos: path[path.length - 1] },
+    ];
+  });
+}
+const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
+
 const EMPTY_FLOOD_ZONES: MapFloodZone[] = [];
 
 export function SiteCanvas({
@@ -209,8 +234,13 @@ export function SiteCanvas({
   onAddRestrictionPoint,
   onBoundaryChange,
   onEntranceChange,
-  roadEnd = null,
-  onRoadEndChange,
+  roads = null,
+  onRoadsChange,
+  selectedRoad = null,
+  onSelectRoad,
+  addingSideRoad = false,
+  onSideRoadAdded,
+  onSideRoadTap,
   roadProblem = null,
   onDragStateChange,
   flyTo,
@@ -246,8 +276,13 @@ export function SiteCanvas({
     onAddRestrictionPoint,
     onBoundaryChange,
     onEntranceChange,
-    roadEnd,
-    onRoadEndChange,
+    roads,
+    onRoadsChange,
+    selectedRoad,
+    onSelectRoad,
+    addingSideRoad,
+    onSideRoadAdded,
+    onSideRoadTap,
     roadProblem,
     onDragStateChange,
     onMapInteraction,
@@ -267,8 +302,13 @@ export function SiteCanvas({
       onAddRestrictionPoint,
       onBoundaryChange,
       onEntranceChange,
-      roadEnd,
-      onRoadEndChange,
+      roads,
+      onRoadsChange,
+      selectedRoad,
+      onSelectRoad,
+      addingSideRoad,
+      onSideRoadAdded,
+      onSideRoadTap,
       roadProblem,
       onDragStateChange,
       onMapInteraction,
@@ -392,43 +432,91 @@ export function SiteCanvas({
         propsRef.current.onDragStateChange?.(false);
       });
 
-      // --- Road handles: the entrance and, for a single straight road,
-      // its far end. Our own pointer interaction rather than Translate so
+      // --- Road handles: the entrance alone, or every part of roads that
+      // can be edited by hand, plus dragging out a new side road. Our own pointer interaction rather than Translate so
       // the press area is thumb-sized, and because claiming the press
       // here is what stops the map panning underneath it.
-      type Handle = "entrance" | "end";
-      let held: { handle: Handle; grabOffset: BNGPoint } | null = null;
+      type Held =
+        | { kind: "entrance"; grabOffset: BNGPoint }
+        | { kind: "road"; handle: RoadHandle; base: HandRoads; grabOffset: BNGPoint }
+        | { kind: "new"; from: number; at: number; base: HandRoads; pressedPx: number[] };
+      let held: Held | null = null;
       let latest: BNGPoint | null = null;
       let handleRafId: number | null = null;
+      // A press on a handle also ends in a click, which must not then be
+      // read as a tap on the road underneath.
+      let ignoreNextClick = false;
 
-      function handleAt(pixel: number[]): { handle: Handle; pos: BNGPoint } | null {
-        const { mode: m, entrance: e, roadEnd: end, boundary: b } = propsRef.current;
+      const pxBetween = (p: BNGPoint, pixel: number[]) => {
+        const q = map!.getPixelFromCoordinate(p);
+        return q ? Math.hypot(q[0] - pixel[0], q[1] - pixel[1]) : Infinity;
+      };
+      /** What a press at `pixel` would take hold of, if anything. */
+      function holdAt(pixel: number[]): (Exclude<Held, { kind: "new" }> & { pos: BNGPoint }) | null {
+        const { mode: m, entrance: e, roads, boundary: b, selectedRoad: selected } = propsRef.current;
         if (m !== "done") return null;
-        const pxTo = (p: BNGPoint) => {
-          const q = map!.getPixelFromCoordinate(p);
-          return q ? Math.hypot(q[0] - pixel[0], q[1] - pixel[1]) : Infinity;
-        };
-        const nearest = ([["entrance", e], ["end", end]] as [Handle, BNGPoint | null][])
-          .flatMap(([handle, pos]) => (pos ? [{ handle, pos, px: pxTo(pos) }] : []))
-          .sort((p, q) => p.px - q.px)[0];
-        if (!nearest || nearest.px > HANDLE_HIT_PX) return null;
-        const corner = Math.min(...b.map(pxTo));
+        const resolution = map!.getView().getResolution() ?? 1;
+        const options = roads
+          ? shownHandles(roads, resolution).map(({ handle, pos }) => ({ kind: "road" as const, handle, base: roads, pos }))
+          : e
+            ? [{ kind: "entrance" as const, pos: e }]
+            : [];
+        const nearest = options
+          .map((o) => ({ ...o, grabOffset: [0, 0] as BNGPoint, px: pxBetween(o.pos, pixel) }))
+          .filter((o) => o.px <= HANDLE_HIT_PX)
+          // Where two handles sit close together, the highlighted road's wins.
+          .sort((p, q) => rank(p) - rank(q))[0];
+        if (!nearest) return null;
+        const corner = Math.min(...b.map((p) => pxBetween(p, pixel)));
         if (corner <= CORNER_HIT_PX && corner < nearest.px) return null; // a boundary corner is nearer the finger
         return nearest;
+        function rank(o: { kind: string; px: number; handle?: RoadHandle }) {
+          return o.px - (o.handle && o.handle.road === selected ? 12 : 0);
+        }
+      }
+      /** The road under a press, and how far along it. */
+      function roadAt(pixel: number[]): { from: number; at: number } | null {
+        const { roads } = propsRef.current;
+        const p = map!.getCoordinateFromPixel(pixel);
+        if (!roads || !p) return null;
+        const reachM = HANDLE_HIT_PX * (map!.getView().getResolution() ?? 1);
+        const nearest = handRoadPaths(roads)
+          .map((path, from) => ({ from, ...nearestOnPath(path, p as BNGPoint) }))
+          .sort((a, b) => a.distanceM - b.distanceM)[0];
+        return nearest.distanceM <= reachM ? nearest : null;
       }
       function sendHandle() {
         if (!held || !latest) return;
-        const { boundary: b, onEntranceChange: moveEntrance, onRoadEndChange: moveEnd } = propsRef.current;
-        if (held.handle === "end") moveEnd?.(latest);
-        else if (b.length >= 3) moveEntrance?.(nearestPointOnPolygon(latest, b));
+        const { boundary: b, onEntranceChange: moveEntrance, onRoadsChange: moveRoads } = propsRef.current;
+        if (held.kind === "entrance") {
+          if (b.length >= 3) moveEntrance?.(nearestPointOnPolygon(latest, b));
+        } else if (held.kind === "new") {
+          moveRoads?.(addSideRoad(held.base, held.from, held.at, latest));
+        } else {
+          const isEntrance = held.handle.road === 0 && held.handle.part === "start";
+          moveRoads?.(moveHandle(held.base, held.handle, isEntrance ? nearestPointOnPolygon(latest, b) : latest));
+        }
       }
       roadHandles = new PointerInteraction({
         handleDownEvent: (evt) => {
-          const hit = handleAt(evt.pixel);
+          latest = null;
+          ignoreNextClick = false;
+          const { addingSideRoad: adding, roads } = propsRef.current;
+          if (adding) {
+            const hit = roadAt(evt.pixel);
+            if (!hit || !roads) return false;
+            held = { kind: "new", from: hit.from, at: hit.at, base: roads, pressedPx: evt.pixel };
+            ignoreNextClick = true;
+            return true;
+          }
+          const hit = holdAt(evt.pixel);
           if (!hit) return false;
           // Keep the gap between finger and handle, so it doesn't jump on touch.
-          held = { handle: hit.handle, grabOffset: [hit.pos[0] - evt.coordinate[0], hit.pos[1] - evt.coordinate[1]] };
-          latest = null;
+          held = { ...hit, grabOffset: [hit.pos[0] - evt.coordinate[0], hit.pos[1] - evt.coordinate[1]] };
+          if (hit.kind === "road") {
+            propsRef.current.onSelectRoad?.(hit.handle.road || null);
+            ignoreNextClick = true;
+          }
           return true;
         },
         handleDragEvent: (evt) => {
@@ -437,19 +525,25 @@ export function SiteCanvas({
             isDraggingRef.current = true;
             propsRef.current.onDragStateChange?.(true);
           }
-          latest = [evt.coordinate[0] + held.grabOffset[0], evt.coordinate[1] + held.grabOffset[1]];
+          const grab = held.kind === "new" ? [0, 0] : held.grabOffset;
+          latest = [evt.coordinate[0] + grab[0], evt.coordinate[1] + grab[1]];
           if (handleRafId !== null) return;
           handleRafId = requestAnimationFrame(() => {
             handleRafId = null;
             sendHandle();
           });
         },
-        handleUpEvent: () => {
+        handleUpEvent: (evt) => {
           if (handleRafId !== null) {
             cancelAnimationFrame(handleRafId);
             handleRafId = null;
           }
-          sendHandle();
+          if (held?.kind === "new") {
+            const { onSideRoadAdded: added, onSideRoadTap: tapped } = propsRef.current;
+            const movedPx = Math.hypot(evt.pixel[0] - held.pressedPx[0], evt.pixel[1] - held.pressedPx[1]);
+            if (!latest || movedPx < HANDLE_HIT_PX) tapped?.(held.base, held.from, held.at);
+            else added?.(addSideRoad(held.base, held.from, held.at, latest));
+          } else sendHandle();
           held = null;
           if (isDraggingRef.current) {
             isDraggingRef.current = false;
@@ -459,7 +553,9 @@ export function SiteCanvas({
         },
         handleMoveEvent: (evt) => {
           const target = map?.getTargetElement();
-          if (target) target.style.cursor = handleAt(evt.pixel) ? "grab" : "";
+          if (!target) return;
+          if (propsRef.current.addingSideRoad) target.style.cursor = roadAt(evt.pixel) ? "crosshair" : "";
+          else target.style.cursor = holdAt(evt.pixel) ? "grab" : "";
         },
       });
       map.addInteraction(roadHandles);
@@ -470,7 +566,12 @@ export function SiteCanvas({
 
       function redraw() {
         source.clear();
-        const { boundary: b, entrance: e, layout: l, mode: m, tightPlotIds: tight, restrictions: zones, draftRestriction: draftZone, floodZones: floods, roadEnd: end, roadProblem: problem } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, mode: m, tightPlotIds: tight, restrictions: zones, draftRestriction: draftZone, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem } = propsRef.current;
+        // Drawn from the handles when there are any, so a road stays under
+        // the finger while the homes catch up a moment later.
+        const lines = roads ? handRoadPaths(roads) : (l?.roads ?? []).map((r) => r.centerlineBng);
+        const like = l?.roads[0];
+        const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
         // Draggable corners/entrance only make sense once a boundary and
         // entrance already exist. Skip syncing their geometry while a
@@ -501,7 +602,7 @@ export function SiteCanvas({
         }
 
         if (l && !problem) {
-          const drawn = e && end ? { ...l, roads: l.roads.map((r) => ({ ...r, centerlineBng: [e, end] })) } : l;
+          const drawn = roads && like ? { ...l, roads: lines.map((centerlineBng) => ({ ...like, centerlineBng })) } : l;
           for (const rings of pavementPolygons(drawn, b, zones)) {
             const f = new Feature(new Polygon(rings));
             f.setStyle(new Style({ fill: new Fill({ color: PAVEMENT_GREY_BLUE }) }));
@@ -509,19 +610,22 @@ export function SiteCanvas({
           }
         }
 
-        const roadColor = problem ? GRID_RED : ROAD_GREY_BLUE;
-        const roadShapes = (l?.roads ?? []).map((road) =>
-          // Drawn from the handles when there are any, so the road stays
-          // under the finger while the homes catch up a moment later.
-          bufferStraightRoad(e && end ? [e, end] : road.centerlineBng, road.widthM)
-        );
-        if (l?.turningHeadBng && !problem) roadShapes.push(l.turningHeadBng);
-        for (const rect of roadShapes) {
-          if (!rect) continue;
-          const f = new Feature(new Polygon(closed(rect)));
-          f.setStyle(new Style({ fill: new Fill({ color: roadColor }) }));
+        const paint = (ring: BNGPolygon | null, style: InstanceType<typeof Style>) => {
+          if (!ring) return;
+          const f = new Feature(new Polygon(closed(ring)));
+          f.setStyle(style);
           source.addFeature(f);
+        };
+        const plainRoad = new Style({ fill: new Fill({ color: ROAD_GREY_BLUE }) });
+        if (like) {
+          lines.forEach((line, i) => {
+            const outline = roadOutline(line, like.widthM);
+            if (i === broken) paint(outline, new Style({ fill: new Fill({ color: GRID_RED }), zIndex: 1 }));
+            else if (i === selected || adding) paint(outline, new Style({ fill: new Fill({ color: ROAD_GREY_BLUE }), stroke: new Stroke({ color: GRID_CYAN, width: 2 }) }));
+            else paint(outline, plainRoad);
+          });
         }
+        if (!problem) for (const head of l?.turningHeadsBng ?? []) paint(head, plainRoad);
 
         for (const plot of l?.plots ?? []) {
           if (plot.gardenBng) {
@@ -621,7 +725,7 @@ export function SiteCanvas({
           }
         }
 
-        if (e && !end) {
+        if (e && !roads) {
           const f = new Feature(new Point(e));
           f.setStyle([
             new Style({ image: new CircleStyle({ radius: 11, fill: new Fill({ color: "rgba(39,255,138,0.3)" }) }) }),
@@ -631,17 +735,31 @@ export function SiteCanvas({
           ]);
           source.addFeature(f);
         }
-        // Both ends of a road that can be dragged: big enough to see
-        // around a thumb, green for the entrance, white for the far end.
-        for (const [p, color] of e && end ? ([[e, GRID_GREEN], [end, "#ffffff"]] as [BNGPoint, string][]) : []) {
-          const f = new Feature(new Point(p));
-          f.setStyle([
-            new Style({ image: new CircleStyle({ radius: 20, fill: new Fill({ color: problem ? "rgba(255,59,92,0.35)" : "rgba(232,236,255,0.28)" }) }) }),
-            new Style({
-              image: new CircleStyle({ radius: 10, fill: new Fill({ color: problem ? GRID_RED : color }), stroke: new Stroke({ color: "#05060d", width: 2.5 }) }),
-            }),
-          ]);
-          source.addFeature(f);
+        // Road handles, big enough to see around a thumb: green for the
+        // entrance, white for the other ends, a hollow ring for the middle.
+        // Re-styled on zoom, as a road too short on screen hides some.
+        if (roads && !adding) {
+          for (const { handle, pos } of shownHandles(roads, 1e-9)) {
+            const { road, part } = handle;
+            const bad = road === broken;
+            const small = part !== "end" && !(road === 0 && part === "start");
+            const color = bad ? GRID_RED : road === 0 && part === "start" ? GRID_GREEN : road === selected ? GRID_CYAN : "#ffffff";
+            const styles = [
+              new Style({ image: new CircleStyle({ radius: small ? 15 : 20, fill: new Fill({ color: bad ? "rgba(255,59,92,0.35)" : "rgba(232,236,255,0.28)" }) }), zIndex: 2 }),
+              new Style({
+                image:
+                  part === "middle"
+                    ? new CircleStyle({ radius: 7, fill: new Fill({ color: "#05060d" }), stroke: new Stroke({ color, width: 3 }) })
+                    : new CircleStyle({ radius: small ? 7 : 10, fill: new Fill({ color }), stroke: new Stroke({ color: "#05060d", width: 2.5 }) }),
+                zIndex: 3,
+              }),
+            ];
+            const f = new Feature(new Point(pos));
+            f.setStyle((_, resolution) =>
+              shownHandles(roads, resolution).some((h) => h.handle.road === road && h.handle.part === part) ? styles : []
+            );
+            source.addFeature(f);
+          }
         }
       }
       redrawRef.current = redraw;
@@ -664,7 +782,11 @@ export function SiteCanvas({
           setEnt(nearestPointOnPolygon([x, y], b));
         } else if (m === "restriction") {
           addRestriction?.([x, y]);
+        } else if (m === "done" && !ignoreNextClick) {
+          // Tap a side road to highlight it; anywhere else to let go.
+          propsRef.current.onSelectRoad?.(roadAt(evt.pixel)?.from || null);
         }
+        ignoreNextClick = false;
       });
     })();
 
@@ -699,7 +821,7 @@ export function SiteCanvas({
   // toggles the drag interactions' active state — see redraw()).
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, mode, restrictions, draftRestriction, floodZones, roadEnd, roadProblem]);
+  }, [boundary, entrance, layout, mode, restrictions, draftRestriction, floodZones, roads, selectedRoad, addingSideRoad, roadProblem]);
 
   // Animate to a new location (e.g. from a postcode search) whenever
   // `flyTo` changes. Guarded on `map` existing; `flyTo.key` (not just
@@ -758,8 +880,10 @@ export function SiteCanvas({
             : "Click to mark land to keep clear — sewer, trees, buffers (3+ points)")}
         {mode === "done" &&
           (roadProblem ??
-            (roadEnd
-              ? "Layout live — drag either end of the road, or a corner, to adjust"
+            (addingSideRoad
+              ? "Tap a road, then drag out a side road"
+              : roads
+              ? "Layout live — drag a road's ends to move it, its middle to bend it"
               : "Layout live — drag a corner or the entrance to adjust"))}
       </div>
     </div>

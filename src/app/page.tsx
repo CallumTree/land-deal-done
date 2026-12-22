@@ -31,13 +31,15 @@ import { resolveJurisdiction } from "@/rules/jurisdictions";
 import { appraisalProvenance, planningProvenance } from "@/rules/jurisdictions/provenance";
 import { schemeSizeBandForUnits, type MarketBand } from "@/rules/jurisdictions/types";
 import type { BNGPoint, BNGPolygon, EngineInputs, ComplianceCheck, Restriction, RestrictionBars } from "@/engine/types";
-import { geo, straightRoadEnd } from "@/engine";
+import { geo, straightRoadEnd, unusedLandPercent } from "@/engine";
+import { checkRoads } from "@/engine/userRoads";
+import { addSideRoad, handRoadPaths, removeSideRoad, squareEnds, takeOverRoad, MAX_SIDE_ROADS, type HandRoads } from "@/lib/handRoads";
 import { GRID_KEEPCLEAR } from "@/components/plot-line/gridColors";
 import { SiteLayersCard } from "@/components/plot-line/SiteLayersCard";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import { isNoHomes, type FloodOverrides } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
-import { siteEngineInputs, FIXED_SIDE_GAP_TIER } from "@/lib/siteEngineInputs";
+import { handRoadInputs, siteEngineInputs, FIXED_SIDE_GAP_TIER } from "@/lib/siteEngineInputs";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 
 const gbp = (n: number) => `£${Math.round(n).toLocaleString()}`;
@@ -102,13 +104,20 @@ function unionAffectedPlotIds(compliance: ComplianceCheck[]): Set<string> {
 // removed.
 // (FIXED_SIDE_GAP_TIER now lives in lib/siteEngineInputs.ts, shared with the share-link test.)
 
+type RoadState = Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads">;
+const NO_ROAD: RoadState = { roadEnd: null, roadBend: null, sideRoads: [] };
+
 export default function Home() {
   const [boundary, setBoundary] = useState<BNGPolygon>([]);
   const [entrance, setEntrance] = useState<BNGPoint | null>(null);
-  // Far end of the road once the user has dragged either end of it. From
-  // then on the road is theirs: nothing but another drag or "Reset road"
-  // changes it. null = the engine chooses the road.
-  const [roadEnd, setRoadEnd] = useState<BNGPoint | null>(null);
+  // The roads once the user has moved, bent or added one. From then on
+  // they are theirs: nothing but another edit or "Reset road" changes
+  // them. No roadEnd = the engine chooses the road.
+  const [road, setRoad] = useState<RoadState>(NO_ROAD);
+  const { roadEnd } = road;
+  // The side road last touched (1 = the first), so it can be removed.
+  const [selectedRoad, setSelectedRoad] = useState<number | null>(null);
+  const [addingSideRoad, setAddingSideRoad] = useState(false);
   const [mode, setMode] = useState<DrawMode>("boundary");
   const [isDragging, setIsDragging] = useState(false);
   const [view3D, setView3D] = useState(false);
@@ -202,7 +211,7 @@ export default function Home() {
       mix.setIncludeBungalows(state.includeBungalows);
       setRestrictions(state.restrictions);
       setFloodOverrides(state.floodOverrides);
-      setRoadEnd(state.roadEnd);
+      setRoad({ roadEnd: state.roadEnd, roadBend: state.roadBend, sideRoads: state.sideRoads });
       if (hashState) storeSiteState(state); // a shared link becomes the new auto-save going forward
       // Show the restored site, not the default map position — a shared
       // link that opens somewhere else entirely reads as "it's empty".
@@ -231,8 +240,8 @@ export default function Home() {
   // transition itself re-running it.
   useEffect(() => {
     if (!restored || isDragging) return;
-    storeSiteState({ boundary, entrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd });
-  }, [restored, boundary, entrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd, isDragging]);
+    storeSiteState({ boundary, entrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...road });
+  }, [restored, boundary, entrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road, isDragging]);
 
   // Site Layers (slope + flood, Wales only for v0) — fetched once the
   // boundary is finished and not mid-drag. Flood zones switched to "No
@@ -253,11 +262,11 @@ export default function Home() {
   const liveInputs = useMemo(
     () =>
       siteEngineInputs(
-        { mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd },
+        { mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...road },
         floodZones,
         marketBand
       ),
-    [mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd, floodZones, marketBand]
+    [mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road, floodZones, marketBand]
   );
   const engineRestrictions = liveInputs.restrictions;
 
@@ -386,19 +395,22 @@ export default function Home() {
   const boundaryAreaHectares = useMemo(() => (boundary.length >= 3 ? geo.area(boundary) / 10000 : 0), [boundary]);
   const isLargeSite = boundaryAreaHectares > LARGE_SITE_THRESHOLD_HA;
 
-  // The road can be dragged by both ends when it's one straight road on a
-  // small site. Until the user does, the far handle sits at the end of
-  // the engine's own road: the far side of its turning circle, 0.1m in so
-  // that snapping it to the 0.1m grid can't push the circle off the site.
-  const shownRoadEnd = useMemo((): BNGPoint | null => {
-    if (roadEnd) return roadEnd;
-    const road = output?.layout.roads.length === 1 ? output.layout.roads[0].centerlineBng : null;
-    const head = output?.layout.turningHeadBng;
-    if (!road || !head || isLargeSite || output!.metrics.totalUnits === 0 || !effectiveEntrance) return null;
-    const dir = geo.normalize(geo.sub(road[1], road[0]));
-    const lengthM = Math.max(...head.map((p) => geo.dot(geo.sub(p, effectiveEntrance), dir))) - 0.1;
-    return quantizePoint(geo.add(effectiveEntrance, geo.scale(dir, lengthM)));
-  }, [roadEnd, output, isLargeSite, effectiveEntrance]);
+  // Roads can be edited by hand when there's one straight road on a small
+  // site. Until the user edits it, the handles sit on the engine's road.
+  const nothingHere = useMemo(
+    () => engineRestrictions.filter((r) => r.hardness === "hard" && r.bars !== "buildings").map((r) => r.polygon),
+    [engineRestrictions]
+  );
+  const shownRoads = useMemo((): HandRoads | null => {
+    if (!effectiveEntrance) return null;
+    if (roadEnd) return { entrance: effectiveEntrance, end: roadEnd, bend: road.roadBend, sideRoads: road.sideRoads };
+    if (!output || isLargeSite || output.metrics.totalUnits === 0) return null;
+    return takeOverRoad(output.layout, effectiveEntrance, boundary, nothingHere);
+  }, [effectiveEntrance, roadEnd, road, output, isLargeSite, boundary, nothingHere]);
+  const unusedPercent = useMemo(
+    () => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null),
+    [output, boundary]
+  );
   const roadProblem = roadEnd && metrics?.zeroHomesCause === "road-breaks-rule" ? metrics.zeroHomesReason : null;
 
   const jurisdiction = useMemo(() => resolveJurisdiction("pembrokeshire"), []);
@@ -416,32 +428,47 @@ export default function Home() {
   // or dragged (see quantizePoint) — so what the sender sees is exactly
   // what a recipient of their link decodes.
   const handleBoundaryChange = useCallback((b: BNGPolygon) => setBoundary(b.map(quantizePoint)), []);
-  // Dragging either end of the road fixes both: the end that isn't being
-  // held must stay exactly where the user can see it.
-  const handleEntranceDrag = useCallback(
-    (p: BNGPoint) => {
-      setEntrance(quantizePoint(p));
-      if (shownRoadEnd) setRoadEnd(shownRoadEnd);
+  const handleEntranceDrag = useCallback((p: BNGPoint) => setEntrance(quantizePoint(p)), []);
+  // Any edit fixes every road: the parts that aren't being held must stay
+  // exactly where the user can see them.
+  const handleRoadsChange = useCallback((r: HandRoads) => {
+    setEntrance(r.entrance);
+    setRoad({ roadEnd: r.end, roadBend: r.bend, sideRoads: r.sideRoads });
+  }, []);
+  const handleSideRoadAdded = useCallback((roads: HandRoads) => {
+    handleRoadsChange(roads);
+    setSelectedRoad(roads.sideRoads.length);
+    setAddingSideRoad(false);
+  }, [handleRoadsChange]);
+  // A tap, not a drag: the longest side road that fits, square to its road.
+  const handleSideRoadTap = useCallback(
+    (roads: HandRoads, from: number, at: number) => {
+      const options = squareEnds(roads, from, at).map((end) => addSideRoad(roads, from, at, end));
+      const fits = options.find((r) => !checkRoads(handRoadPaths(r), r.sideRoads, boundary, nothingHere).fault);
+      handleSideRoadAdded(fits ?? options[options.length - 4]);
     },
-    [shownRoadEnd]
+    [boundary, nothingHere, handleSideRoadAdded]
   );
-  const handleRoadEndDrag = useCallback(
-    (p: BNGPoint) => {
-      setRoadEnd(quantizePoint(p));
-      if (effectiveEntrance) setEntrance(effectiveEntrance);
-    },
-    [effectiveEntrance]
-  );
+  const makeStraightRoad = () => {
+    if (!effectiveEntrance) return;
+    setEntrance(effectiveEntrance);
+    setRoad({ ...NO_ROAD, roadEnd: quantizePoint(straightRoadEnd(boundary, effectiveEntrance, liveInputs)) });
+  };
+  const clearRoads = useCallback(() => {
+    setRoad(NO_ROAD);
+    setSelectedRoad(null);
+    setAddingSideRoad(false);
+  }, []);
 
   const handleReset = useCallback(() => {
     setBoundary([]);
     setEntrance(null);
-    setRoadEnd(null);
+    clearRoads();
     setMode("boundary");
     setRestrictions([]);
     setDraftRestriction([]);
     setFloodOverrides({});
-  }, []);
+  }, [clearRoads]);
 
   const handleStartRestrictionZone = useCallback(() => {
     setDraftRestriction([]);
@@ -473,7 +500,7 @@ export default function Home() {
   const handleShare = useCallback(() => {
     // effectiveEntrance, not entrance: pins a suggested entrance into the
     // link so the recipient doesn't re-run the time-budgeted search.
-    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, roadEnd };
+    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...road };
     // Always sync the address bar to the current state — a visible,
     // copy-able fallback if the clipboard write below fails (no
     // permission, insecure context) or isn't available at all.
@@ -486,7 +513,7 @@ export default function Home() {
         shareCopiedTimeoutRef.current = setTimeout(() => setShareCopied(false), 1500);
       })
       .catch(() => {});
-  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, roadEnd]);
+  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road]);
 
   const handlePostcodeFound = useCallback(
     (center: BNGPoint) => {
@@ -498,13 +525,13 @@ export default function Home() {
 
   const handleRunOptimizer = useCallback(() => {
     if (!effectiveEntrance || boundary.length < 3) return;
-    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions, ...(roadEnd && { roadEnd }) };
+    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions, ...handRoadInputs(road) };
     optimizer.run(boundary, effectiveEntrance, inputs);
-  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions, roadEnd]);
+  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions, road]);
 
   // The "best mix" card's numbers belong to one road, so search again when
   // the user lets go of a moved road (or resets it).
-  const roadKey = roadEnd && entrance ? [...entrance, ...roadEnd].join() : "";
+  const roadKey = roadEnd && entrance ? JSON.stringify([entrance, road]) : "";
   const optimizedRoadKeyRef = useRef("");
   useEffect(() => {
     if (isDragging || optimizedRoadKeyRef.current === roadKey) return;
@@ -556,8 +583,13 @@ export default function Home() {
           onAddRestrictionPoint={(p) => setDraftRestriction((d) => [...d, quantizePoint(p)])}
           onBoundaryChange={handleBoundaryChange}
           onEntranceChange={handleEntranceDrag}
-          roadEnd={mode === "done" ? shownRoadEnd : null}
-          onRoadEndChange={handleRoadEndDrag}
+          roads={mode === "done" ? shownRoads : null}
+          onRoadsChange={handleRoadsChange}
+          selectedRoad={selectedRoad}
+          onSelectRoad={setSelectedRoad}
+          addingSideRoad={addingSideRoad}
+          onSideRoadAdded={handleSideRoadAdded}
+          onSideRoadTap={handleSideRoadTap}
           roadProblem={roadProblem}
           onDragStateChange={handleDragStateChange}
           onMapInteraction={handleMapInteraction}
@@ -630,15 +662,12 @@ export default function Home() {
           >
             Map: {mapDark ? "Dark" : "Light"}
           </button>
-          {mode === "done" && !shownRoadEnd && !isLargeSite && effectiveEntrance && output && (
+          {mode === "done" && !shownRoads && !isLargeSite && effectiveEntrance && output && (
             <button
               type="button"
-              onClick={() => {
-                setEntrance(effectiveEntrance);
-                setRoadEnd(quantizePoint(straightRoadEnd(boundary, effectiveEntrance, liveInputs)));
-              }}
+              onClick={makeStraightRoad}
               className="rounded-full border border-grid-border bg-sheet px-3 py-1.5 text-xs font-medium text-grid-text"
-              title="Swap to one straight road you can drag by both ends"
+              title="Swap to one straight road you can drag and bend"
             >
               Straight road
             </button>
@@ -646,11 +675,41 @@ export default function Home() {
           {mode === "done" && roadEnd && (
             <button
               type="button"
-              onClick={() => setRoadEnd(null)}
+              onClick={clearRoads}
               className="rounded-full border border-grid-cyan bg-sheet px-3 py-1.5 text-xs font-semibold text-grid-cyan"
               title="Let Plot Line choose the road again, from the same entrance"
             >
               Reset road
+            </button>
+          )}
+          {mode === "done" && !view3D && output && (shownRoads || !isLargeSite) && road.sideRoads.length < MAX_SIDE_ROADS && (
+            <button
+              type="button"
+              aria-pressed={addingSideRoad}
+              onClick={() => {
+                if (!shownRoads) makeStraightRoad();
+                setSelectedRoad(null);
+                setAddingSideRoad((v) => !v);
+              }}
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium ${
+                addingSideRoad ? "border-grid-cyan bg-grid-cyan text-ink" : "border-grid-border bg-sheet text-grid-text"
+              }`}
+              title="Add a side road: tap a road, then drag it out"
+            >
+              {addingSideRoad ? "Cancel" : "+ Side road"}
+            </button>
+          )}
+          {mode === "done" && !view3D && selectedRoad !== null && shownRoads?.sideRoads[selectedRoad - 1] && (
+            <button
+              type="button"
+              onClick={() => {
+                handleRoadsChange(removeSideRoad(shownRoads, selectedRoad));
+                setSelectedRoad(null);
+              }}
+              className="rounded-full border border-[#ff3b5c] bg-sheet px-3 py-1.5 text-xs font-semibold text-[#ff8095]"
+              title="Remove the highlighted side road, and any that leave it"
+            >
+              Remove side road
             </button>
           )}
           {canFinishBoundary && (
@@ -749,6 +808,12 @@ export default function Home() {
               explain="The gross development value: the total open-market sales value of every home in this layout."
             />
           </div>
+
+          {unusedPercent !== null && (
+            <p className="mt-1.5 text-[11px] leading-snug text-grid-muted" title="Land with no plot, road, pavement or turning circle on it, including land kept clear and the open-space strip round the edge.">
+              Site not used: <span className="font-semibold text-grid-text">{Math.round(unusedPercent)}%</span>
+            </p>
+          )}
 
           {metrics?.totalUnits === 0 && zeroHomesMessage && (
             <p className={`mt-1.5 text-[11px] leading-snug ${roadProblem ? "text-[#ff8095]" : "text-grid-amber"}`}>{zeroHomesMessage}</p>

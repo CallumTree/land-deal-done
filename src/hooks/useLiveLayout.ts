@@ -76,9 +76,9 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
 
     const fullInputs: EngineInputs = {
       ...inputs,
-      // A road placed by hand is a single quick solve (see
+      // One straight road placed by hand is a single quick solve (see
       // scripts/road-test.ts), so it never needs the rough preview.
-      quality: isDragging && !inputs.roadEnd ? "draft" : "full",
+      quality: isDragging && (!inputs.roadEnd || inputs.roadBend || inputs.sideRoads) ? "draft" : "full",
       previousTopologyHint: topologyHintRef.current,
     };
 

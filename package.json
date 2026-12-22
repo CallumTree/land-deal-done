@@ -17,6 +17,7 @@
     "report:perf": "tsx scripts/perf-stability.ts",
     "test:mix": "tsx scripts/mix-test.ts",
     "test:road": "tsx scripts/road-test.ts",
+    "test:hand-roads": "tsx scripts/hand-roads-test.ts",
     "test:share-link": "tsx scripts/share-link-test.ts",
     "report:flood-cover": "tsx scripts/report-flood-cover.ts"
   },

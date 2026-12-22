@@ -33,6 +33,7 @@ jobs:
       # Roads placed by hand: random positions on random sites, never
       # moved, always checked.
       - run: npm run test:road
+      - run: npm run test:hand-roads
       # Always prints the full % with homes / cause breakdown (an
       # informational report, never gates CI on its own) — exits non-
       # zero ONLY if a returned layout breaks an independently-checked

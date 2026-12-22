@@ -6,4 +6,6 @@ export * from "./sizeTiers";
 export * from "./optimizer";
 export * from "./autoEntrance";
 export * from "./straightRoad";
+export * from "./roadPath";
+export { unusedLandPercent } from "./landUse";
 export { pavementPolygons } from "./pavements";
