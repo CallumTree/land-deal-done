@@ -1,5 +1,5 @@
-// Homes along roads the user placed by hand when there is more than one
-// straight road: bends and side roads. Works from the road shapes alone,
+// Homes along any set of roads, designed by the engine or placed by hand:
+// a main road and side roads, straight or bent. Works from the road shapes alone,
 // so every home is tested against every road, turning circle, keep-clear
 // zone and other home, whatever angle they meet at.
 //
@@ -8,6 +8,8 @@
 import * as geo from "./geometry";
 import * as rules from "./rules";
 import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutline, tightestRadius } from "./roadPath";
+import type { Clearance } from "./clearance";
+import { leaveOpenSpace, type OpenSpaceRule } from "./openSpace";
 import type { BNGPoint, BNGPolygon, HouseTypeId, SideRoad } from "./types";
 
 const HALF_ROAD = rules.ROAD_WIDTH_M / 2;
@@ -42,7 +44,8 @@ export function checkRoads(
   paths: BNGPoint[][],
   sideRoads: SideRoad[],
   boundary: BNGPolygon,
-  nothingHere: BNGPolygon[]
+  nothingHere: BNGPolygon[],
+  clearance?: Clearance
 ): CheckedRoads {
   const headChoices: (BNGPolygon[] | null)[] = [];
   for (let i = 0; i < paths.length; i++) {
@@ -65,7 +68,7 @@ export function checkRoads(
     if (side && lengthM < MIN_SIDE_ROAD_M) return "This side road is too short. Drag it out further.";
     if (!side && lengthM < HEAD) return `This road is too short. It needs at least ${HEAD}m to fit a turning circle.`;
 
-    const inside = staysOnSite(path, boundary);
+    const inside = staysOnSite(path, boundary, !side, clearance);
     if (!inside.ok) {
       return inside.hugsEdge && geo.pointInPolygon(end, boundary)
         ? `${The} runs along the edge of the site here. Turn it further in.`
@@ -90,7 +93,7 @@ export function checkRoads(
     else {
       const choices = headPositions(path).filter(
         (sq) =>
-          geo.convexPolygonFullyInside(sq, boundary) &&
+          ((clearance?.atLeast(geo.scale(geo.add(sq[0], sq[2]), 0.5)) ?? 0) > HEAD * 0.71 || geo.convexPolygonFullyInside(sq, boundary)) &&
           !nothingHere.some((z) => geo.convexPolygonsOverlap(sq, z)) &&
           // It may merge into the road it leaves or its own side roads, not into any other.
           paths.every((other, j) => j === i || related(i, j) || !pathTouches(other, sq))
@@ -146,21 +149,22 @@ function pathTouches(path: BNGPoint[], polygon: BNGPolygon): boolean {
  * from, one kerb may enter later than the other, within one road width —
  * but only across that edge, never round a corner onto the land next door.
  */
-function staysOnSite(path: BNGPoint[], boundary: BNGPolygon): { ok: boolean; hugsEdge: boolean } {
-  const edges = boundary
+function staysOnSite(path: BNGPoint[], boundary: BNGPolygon, isAccess: boolean, clearance?: Clearance): { ok: boolean; hugsEdge: boolean } {
+  // Only the main road may come in across the boundary.
+  const edges = (isAccess ? boundary : [])
     .map((a, i) => [a, boundary[(i + 1) % boundary.length]] as const)
     .filter(([a, b]) => geo.distancePointToSegment(path[0], a, b) <= 0.5);
-  // A start right on a corner may use either edge; a side road starts on site and uses none.
+  // A start right on a corner may use either edge.
   let worst = { ok: false, hugsEdge: false };
   for (const edge of edges.length > 0 ? edges : [null]) {
-    const result = staysOnSiteFrom(path, boundary, edge);
+    const result = staysOnSiteFrom(path, boundary, edge, clearance);
     if (result.ok) return result;
     if (result.hugsEdge) worst = result;
   }
   return worst;
 }
 
-function staysOnSiteFrom(path: BNGPoint[], boundary: BNGPolygon, edge: readonly [BNGPoint, BNGPoint] | null): { ok: boolean; hugsEdge: boolean } {
+function staysOnSiteFrom(path: BNGPoint[], boundary: BNGPolygon, edge: readonly [BNGPoint, BNGPoint] | null, clearance?: Clearance): { ok: boolean; hugsEdge: boolean } {
   const turn = boundary.reduce((sum, a, i) => {
     const b = boundary[(i + 1) % boundary.length];
     return sum + a[0] * b[1] - b[0] * a[1];
@@ -179,13 +183,16 @@ function staysOnSiteFrom(path: BNGPoint[], boundary: BNGPolygon, edge: readonly 
     for (let d = STEP; ; d += STEP) {
       const at = Math.min(d, lengthM);
       const p = pathAt(kerb, at).point;
-      const inside = geo.pointInPolygon(p, boundary);
+      const clearM = clearance?.atLeast(p) ?? 0;
+      const inside = clearM > 0 || geo.pointInPolygon(p, boundary);
       if (inside) entered = true;
       else if (entered) return { ok: false, hugsEdge: false };
       else if (at > rules.ROAD_WIDTH_M) return { ok: false, hugsEdge: true };
-      // Quarter of a metre of slack: a sliver of kerb clipping a corner at the mouth is not a rule broken.
-      else if (at > 2 * STEP && beyondEdgeM(p) < -0.25) return { ok: false, hugsEdge: false };
+      // Off site round a corner is the land next door, however short the stretch. (A quarter of a metre sideways is within drawing accuracy.)
+      else if (beyondEdgeM(p) < -0.25) return { ok: false, hugsEdge: false };
       if (d >= lengthM) break;
+      // Nothing can leave the site sooner than its distance from the edge.
+      if (clearM > 2 * STEP) d = Math.min(d + clearM - STEP, lengthM - STEP);
     }
     if (!entered) return { ok: false, hugsEdge: false };
   }
@@ -249,11 +256,20 @@ export interface PlacementRules {
   unchosenTypes: HouseTypeId[];
   /** Quick preview: one arrangement instead of trying several. */
   draft: boolean;
+  openSpace: OpenSpaceRule;
+  /** The one road given is already there, outside the site: homes on its near side only, no new road or pavement. */
+  existingRoad?: boolean;
+  /** Stop once a layout can't beat this many homes. */
+  mustBeat?: number;
+  /** Speeds up the "is it on the buildable land" tests when many layouts are tried. */
+  clearance?: Clearance;
 }
 
 export interface Placement {
   homes: PlacedHome[];
   heads: BNGPolygon[];
+  /** Land kept as open space, including any plots given up for it. */
+  greens: BNGPolygon[];
   roomForOtherTypes: boolean;
 }
 
@@ -313,6 +329,27 @@ function row(path: BNGPoint[], side: 1 | -1): Row {
   return { line, along, lengthM: along[along.length - 1], side };
 }
 
+/** The road outside the edge the entrance is on, placed so homes along it start just inside the boundary offset. Local frame: that edge lies along Y = 0. */
+export function existingRoadPath(site: BNGPolygon): BNGPoint[] {
+  const ccw = geo.ensureCCW(site);
+  const i = geo.nearestEdgeIndex(ccw, [0, 0]);
+  const [a, b] = [ccw[i], ccw[(i + 1) % ccw.length]];
+  const dir = geo.normalize(geo.sub(b, a));
+  const out = geo.scale([dir[1], -dir[0]], PLOT_FRONT - rules.BOUNDARY_OFFSET_M);
+  return [geo.add(a, out), geo.add(b, out)];
+}
+
+/** The three sides of a turning circle that homes can face: all but the one the road comes in on. */
+function headRows(head: BNGPolygon): Row[] {
+  const centre = geo.scale(geo.add(head[0], head[2]), 0.5);
+  return ([[1, 2], [2, 3], [3, 0]] as const).map(([i, j]) => {
+    const out = geo.scale(geo.normalize(geo.sub(geo.scale(geo.add(head[i], head[j]), 0.5), centre)), rules.PAVEMENT_WIDTH_M);
+    const line = [geo.add(head[i], out), geo.add(head[j], out)];
+    const d = geo.sub(line[1], line[0]);
+    return { line, along: [0, HEAD], lengthM: HEAD, side: d[0] * out[1] - d[1] * out[0] > 0 ? 1 : -1 };
+  });
+}
+
 /** Where a straight block `widthM` long sits with its first corner about `startM` along the row, or null if the bend would leave a home too far back. */
 function seat(r: Row, startM: number, widthM: number): { front: BNGPoint; u: BNGPoint; back: BNGPoint } | null {
   if (startM + widthM > r.lengthM + 1e-6) return null;
@@ -351,8 +388,8 @@ const corners = (b: Box): BNGPolygon => {
 export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | null)[], rule: PlacementRules): Placement {
   const mainFirst = paths.map((_, i) => i);
   const orders = paths.length > 1 && !rule.draft ? [mainFirst, [...mainFirst.slice(1), 0]] : [mainFirst];
-  const rows = paths.map((p) => [row(p, 1), row(p, -1)] as const);
-  const roadBoxes = paths.flatMap((p) =>
+  const rows = paths.map((p) => (rule.existingRoad ? [row(p, 1)] : [row(p, 1), row(p, -1)]));
+  const roadBoxes = (rule.existingRoad ? [] : paths).flatMap((p) =>
     p.slice(1).map((b, i) => {
       const step = geo.sub(b, p[i]);
       return box(geo.scale(geo.add(p[i], b), 0.5), geo.normalize(step), geo.length(step) / 2, PLOT_FRONT);
@@ -362,14 +399,14 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   let best: Placement | null = null;
   for (const order of orders) {
     let heads = headChoices.map((c) => c?.[0] ?? null);
-    let result = solve(order, heads);
+    let result = solve(order, heads, Math.max(rule.mustBeat ?? -1, best?.homes.length ?? -1));
     // Each turning circle in turn: is there a better side for it to bulge?
     if (!rule.draft) {
       headChoices.forEach((choices, i) => {
         // Hard over to each side, where that fits, leaves the other side free for homes.
         for (const head of (choices ?? []).slice(1, 3)) {
           const tryHeads = heads.map((h, k) => (k === i ? head : h));
-          const other = solve(order, tryHeads);
+          const other = solve(order, tryHeads, result.homes.length);
           if (other.homes.length > result.homes.length) [result, heads] = [other, tryHeads];
         }
       });
@@ -378,7 +415,8 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   }
   return best!;
 
-  function solve(order: number[], headList: (BNGPolygon | null)[]): Placement {
+  /** Gives up early, with no homes, once it can't place more than `beat`. */
+  function solve(order: number[], headList: (BNGPolygon | null)[], beat: number): Placement {
     const heads = headList.filter((h): h is BNGPolygon => h !== null);
     const headBoxes = heads.map((h) => box(geo.scale(geo.add(h[0], h[2]), 0.5), geo.normalize(geo.sub(h[1], h[0])), HEAD / 2, HEAD / 2));
     const homes: PlacedHome[] = [];
@@ -391,12 +429,13 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       if (!s) return null;
       const at = (depth: number) => geo.add(s.front, geo.scale(s.back, depth));
       const whole = box(at(shape.totalDepthM / 2), s.u, widthM / 2, shape.totalDepthM / 2);
+      if (rule.clearance && rule.clearance.atMost(whole.c) < Math.min(whole.hw, whole.hd) - 0.01) return null;
       if (headBoxes.some((h) => closer(whole, h, 0))) return null;
       if (blocks.some((b) => closer(whole, b.whole, rule.sideGapM - 1e-6))) return null;
       // 5mm: its own road touches it along the whole front.
       if (roadBoxes.some((b) => closer(whole, b, -0.005))) return null;
       const outline = corners(whole);
-      if (!geo.convexPolygonFullyInside(outline, rule.buildable)) return null;
+      if ((rule.clearance?.atLeast(whole.c) ?? 0) < whole.r && !geo.convexPolygonFullyInside(outline, rule.buildable)) return null;
       if (rule.nothingHere.some((z) => geo.convexPolygonsOverlap(outline, z))) return null;
 
       const house = box(at(shape.drivewayDepthM + shape.footprintDepthM / 2), s.u, widthM / 2, shape.footprintDepthM / 2);
@@ -409,8 +448,10 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       for (const b of blocks) {
         if (geo.dot(b.back, s.back) < -0.5 && (closer(view, b.house, -1e-6) || closer(b.view, house, -1e-6))) return null;
       }
+      if (rule.existingRoad) return { whole, house, back: s.back, view };
       const pavement = box(at(-rules.PAVEMENT_WIDTH_M / 2), s.u, widthM / 2, rules.PAVEMENT_WIDTH_M / 2);
-      if (headBoxes.some((h) => closer(pavement, h, 0))) return null;
+      // A home facing a turning circle has its pavement right against it, so touching is fine.
+      if (headBoxes.some((h) => closer(pavement, h, -1e-7))) return null;
       const strip = corners(pavement);
       if (!geo.convexPolygonFullyInside(strip, rule.boundary) || rule.nothingHere.some((z) => geo.convexPolygonsOverlap(strip, z))) return null;
       return { whole, house, back: s.back, view };
@@ -439,11 +480,11 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       blocks.push(b);
     };
 
-    for (const i of order) {
-      const cursor = [0, 0];
-      const turn = [0, 0];
-      const step = (s: 0 | 1): boolean => {
-        const r = rows[i][s];
+    for (const pair of [...order.map((i) => rows[i]), ...heads.map(headRows)]) {
+      const cursor = pair.map(() => 0);
+      const turn = pair.map(() => 0);
+      const step = (s: number): boolean => {
+        const r = pair[s];
         const types = rule.orderTypes(rule.mixCycle[turn[s] % rule.mixCycle.length], homes);
         // Types with the same bedrooms share a shape, so one test covers them all.
         for (let startM = cursor[s]; startM < r.lengthM; startM += rule.probeStepM) {
@@ -472,11 +513,21 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
         return false;
       };
       for (let more = true; more; ) {
-        const left = step(0);
-        const right = step(1);
-        more = left || right;
+        more = false;
+        for (let s = 0; s < pair.length; s++) if (step(s)) more = true;
       }
     }
-    return { homes, heads, roomForOtherTypes };
+    if (homes.length <= beat) return { homes: [], heads, greens: [], roomForOtherTypes };
+    // Laid over each other at junctions, so this counts a little more road than there is.
+    const roadM = (rule.existingRoad ? [] : paths).reduce((sum, p) => sum + pathLength(p), 0);
+    const kept = leaveOpenSpace(
+      homes,
+      { shapes: [...roadBoxes.map(corners), ...heads], areaM2: roadM * 2 * PLOT_FRONT + heads.length * HEAD * (HEAD - 2 * PLOT_FRONT) },
+      rule.boundary,
+      rule.nothingHere,
+      rule.openSpace,
+      rule.draft ? 4 : 2
+    );
+    return { homes: kept.homes, heads, greens: kept.greens, roomForOtherTypes };
   }
 }

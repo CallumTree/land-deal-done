@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OsMapBasemap } from "./OsMapBasemap";
-import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "./gridColors";
+import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, GREEN_SPACE, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "./gridColors";
 import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
 import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "@/lib/handRoads";
 import { ScaleBar } from "./ScaleBar";
@@ -625,6 +625,7 @@ export function SiteCanvas({
             else paint(outline, plainRoad);
           });
         }
+        if (!problem) for (const green of l?.greensBng ?? []) paint(green, new Style({ fill: new Fill({ color: `${GREEN_SPACE}aa` }) }));
         if (!problem) for (const head of l?.turningHeadsBng ?? []) paint(head, plainRoad);
 
         for (const plot of l?.plots ?? []) {

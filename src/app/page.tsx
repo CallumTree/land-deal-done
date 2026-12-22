@@ -30,10 +30,10 @@ import { getComplianceCopy, describeSizeMix, MIX_CARD_COPY, BUNGALOW_TOGGLE_HELP
 import { resolveJurisdiction } from "@/rules/jurisdictions";
 import { appraisalProvenance, planningProvenance } from "@/rules/jurisdictions/provenance";
 import { schemeSizeBandForUnits, type MarketBand } from "@/rules/jurisdictions/types";
-import type { BNGPoint, BNGPolygon, EngineInputs, ComplianceCheck, Restriction, RestrictionBars } from "@/engine/types";
-import { geo, straightRoadEnd, unusedLandPercent } from "@/engine";
+import type { BNGPoint, BNGPolygon, EngineInputs, ComplianceCheck, DesignOption, Restriction, RestrictionBars } from "@/engine/types";
+import { geo, unusedLandPercent } from "@/engine";
 import { checkRoads } from "@/engine/userRoads";
-import { addSideRoad, handRoadPaths, removeSideRoad, squareEnds, takeOverRoad, MAX_SIDE_ROADS, type HandRoads } from "@/lib/handRoads";
+import { addSideRoad, handRoadPaths, removeSideRoad, squareEnds, fromPlan, MAX_SIDE_ROADS, type HandRoads } from "@/lib/handRoads";
 import { GRID_KEEPCLEAR } from "@/components/plot-line/gridColors";
 import { SiteLayersCard } from "@/components/plot-line/SiteLayersCard";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
@@ -44,22 +44,8 @@ import type { FloodZoneId } from "@/lib/siteLayers/types";
 
 const gbp = (n: number) => `£${Math.round(n).toLocaleString()}`;
 
-/**
- * Tentative, not a derived/validated cutoff — a placeholder pending more
- * fixture data. Evidence for "large sites are less reliable" comes from
- * the committed scorecard (scripts/scorecard-baseline.json /
- * test-sites/README.md): pond-bridge-johnston (12.3ha, 123 real units)
- * is the engine's worst miss among approved-unit-count fixtures even
- * after the "fix the endpoint first, fit the bulb after" turning-head
- * change (engine gives 92, 25.2% short — a multi-spur site this v0
- * topology set can't yet discover reliably), while every fixture under
- * ~3ha (sageston-hays-lane 0.65ha, frontage-ribbon-* well under 0.2ha,
- * fern-rise-neyland, rectangle-infill, cul-de-sac) is within a much
- * tighter band or matches outright. 3ha is a round number inside that
- * gap, not a fitted threshold — revisit once more mid-size approved
- * fixtures exist to locate the real knee of the curve, if there is one.
- */
-const LARGE_SITE_THRESHOLD_HA = 3;
+/** The biggest real scheme the engine has been compared with is 4.55ha (Pond Bridge, see test-sites/README.md). Beyond that it is untested. */
+const LARGE_SITE_THRESHOLD_HA = 5;
 
 /**
  * How much of a site a blocked flood zone has to cover before a "zero
@@ -395,8 +381,8 @@ export default function Home() {
   const boundaryAreaHectares = useMemo(() => (boundary.length >= 3 ? geo.area(boundary) / 10000 : 0), [boundary]);
   const isLargeSite = boundaryAreaHectares > LARGE_SITE_THRESHOLD_HA;
 
-  // Roads can be edited by hand when there's one straight road on a small
-  // site. Until the user edits it, the handles sit on the engine's road.
+  // Any design can be edited by hand. Until the user does, the handles sit
+  // on the engine's own roads.
   const nothingHere = useMemo(
     () => engineRestrictions.filter((r) => r.hardness === "hard" && r.bars !== "buildings").map((r) => r.polygon),
     [engineRestrictions]
@@ -404,9 +390,20 @@ export default function Home() {
   const shownRoads = useMemo((): HandRoads | null => {
     if (!effectiveEntrance) return null;
     if (roadEnd) return { entrance: effectiveEntrance, end: roadEnd, bend: road.roadBend, sideRoads: road.sideRoads };
-    if (!output || isLargeSite || output.metrics.totalUnits === 0) return null;
-    return takeOverRoad(output.layout, effectiveEntrance, boundary, nothingHere);
-  }, [effectiveEntrance, roadEnd, road, output, isLargeSite, boundary, nothingHere]);
+    return output?.plan && output.metrics.totalUnits > 0 ? fromPlan(effectiveEntrance, output.plan) : null;
+  }, [effectiveEntrance, roadEnd, road, output]);
+
+  // The engine's designs for this land, kept while the user tries them out or drags one about.
+  const landKey = useMemo(() => {
+    const land: EngineInputs = { ...liveInputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined };
+    return JSON.stringify([boundary, effectiveEntrance, land]);
+  }, [boundary, effectiveEntrance, liveInputs]);
+  const [designs, setDesigns] = useState<{ key: string; options: DesignOption[] } | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (output?.options && !liveLayout.isComputing && !isDragging) setDesigns({ key: landKey, options: output.options });
+  }, [output, landKey, liveLayout.isComputing, isDragging]);
+  const shownDesigns = designs?.key === landKey ? designs.options : [];
   const unusedPercent = useMemo(
     () => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null),
     [output, boundary]
@@ -449,10 +446,9 @@ export default function Home() {
     },
     [boundary, nothingHere, handleSideRoadAdded]
   );
-  const makeStraightRoad = () => {
-    if (!effectiveEntrance) return;
-    setEntrance(effectiveEntrance);
-    setRoad({ ...NO_ROAD, roadEnd: quantizePoint(straightRoadEnd(boundary, effectiveEntrance, liveInputs)) });
+  const chooseDesign = (d: DesignOption) => {
+    if (effectiveEntrance) handleRoadsChange(fromPlan(effectiveEntrance, d.plan));
+    setSelectedRoad(null);
   };
   const clearRoads = useCallback(() => {
     setRoad(NO_ROAD);
@@ -499,8 +495,10 @@ export default function Home() {
   const shareCopiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleShare = useCallback(() => {
     // effectiveEntrance, not entrance: pins a suggested entrance into the
-    // link so the recipient doesn't re-run the time-budgeted search.
-    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...road };
+    // link so the recipient doesn't re-run the time-budgeted search. The
+    // roads go in too, so they see this design and not one of their own.
+    const shown = roadEnd ? road : output?.plan ? { roadEnd: output.plan.roadEnd, roadBend: output.plan.roadBend ?? null, sideRoads: output.plan.sideRoads ?? [] } : NO_ROAD;
+    const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...shown };
     // Always sync the address bar to the current state — a visible,
     // copy-able fallback if the clipboard write below fails (no
     // permission, insecure context) or isn't available at all.
@@ -513,7 +511,7 @@ export default function Home() {
         shareCopiedTimeoutRef.current = setTimeout(() => setShareCopied(false), 1500);
       })
       .catch(() => {});
-  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road]);
+  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road, roadEnd, output]);
 
   const handlePostcodeFound = useCallback(
     (center: BNGPoint) => {
@@ -525,9 +523,9 @@ export default function Home() {
 
   const handleRunOptimizer = useCallback(() => {
     if (!effectiveEntrance || boundary.length < 3) return;
-    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions, ...handRoadInputs(road) };
+    const inputs: EngineInputs = { localAuthority: "pembrokeshire", marketBand, sideGapTier: FIXED_SIDE_GAP_TIER, quality: "full", restrictions: engineRestrictions, ...(roadEnd ? handRoadInputs(road) : output?.plan) };
     optimizer.run(boundary, effectiveEntrance, inputs);
-  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions, road]);
+  }, [boundary, effectiveEntrance, marketBand, optimizer, engineRestrictions, road, roadEnd, output]);
 
   // The "best mix" card's numbers belong to one road, so search again when
   // the user lets go of a moved road (or resets it).
@@ -617,7 +615,7 @@ export default function Home() {
       <div className="pointer-events-none absolute inset-0 z-10">
         {/* Top floating pill */}
         <div className="pointer-events-auto absolute inset-x-3 top-3 z-20 flex items-center gap-2 rounded-full border border-grid-border bg-sheet px-3 py-2 shadow-[0_0_20px_rgba(25,246,255,0.08)] md:left-1/2 md:right-auto md:w-[460px] md:-translate-x-1/2">
-          <span className="shrink-0 text-xs font-bold tracking-[0.2em] text-grid-cyan">PLOT LINE</span>
+          <span className="shrink-0 text-xs font-bold tracking-[0.2em] text-grid-cyan">ARNOR</span>
           <PostcodeSearch
             onFound={handlePostcodeFound}
             className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
@@ -662,32 +660,21 @@ export default function Home() {
           >
             Map: {mapDark ? "Dark" : "Light"}
           </button>
-          {mode === "done" && !shownRoads && !isLargeSite && effectiveEntrance && output && (
-            <button
-              type="button"
-              onClick={makeStraightRoad}
-              className="rounded-full border border-grid-border bg-sheet px-3 py-1.5 text-xs font-medium text-grid-text"
-              title="Swap to one straight road you can drag and bend"
-            >
-              Straight road
-            </button>
-          )}
           {mode === "done" && roadEnd && (
             <button
               type="button"
               onClick={clearRoads}
               className="rounded-full border border-grid-cyan bg-sheet px-3 py-1.5 text-xs font-semibold text-grid-cyan"
-              title="Let Plot Line choose the road again, from the same entrance"
+              title="Design the roads again, from the same entrance"
             >
-              Reset road
+              Redesign
             </button>
           )}
-          {mode === "done" && !view3D && output && (shownRoads || !isLargeSite) && road.sideRoads.length < MAX_SIDE_ROADS && (
+          {mode === "done" && !view3D && shownRoads && road.sideRoads.length < MAX_SIDE_ROADS && (
             <button
               type="button"
               aria-pressed={addingSideRoad}
               onClick={() => {
-                if (!shownRoads) makeStraightRoad();
                 setSelectedRoad(null);
                 setAddingSideRoad((v) => !v);
               }}
@@ -809,9 +796,33 @@ export default function Home() {
             />
           </div>
 
+          {shownDesigns.length > 1 && (
+            <div className="mt-3 flex gap-2" role="group" aria-label="Designs">
+              {shownDesigns.map((d) => {
+                const showing = JSON.stringify(roadEnd ? { roadEnd: road.roadEnd, ...(road.roadBend && { roadBend: road.roadBend }), ...(road.sideRoads.length > 0 && { sideRoads: road.sideRoads }) } : output?.plan) === JSON.stringify(d.plan);
+                return (
+                  <button
+                    key={d.label}
+                    type="button"
+                    aria-pressed={showing}
+                    onClick={() => chooseDesign(d)}
+                    className={`flex-1 rounded-xl border px-2 py-1.5 text-left ${showing ? "border-grid-cyan bg-grid-cyan/15" : "border-grid-border"}`}
+                  >
+                    <span className="block text-[11px] text-grid-muted">{d.label}</span>
+                    <span className="block text-xs font-semibold text-grid-text">{d.homes} homes</span>
+                    <span className="block text-[10px] text-grid-muted">{Math.round(d.roadM)}m road, {Math.round(d.openPercent)}% open</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {liveLayout.isImproving && (
+            <p role="status" className="mt-1.5 text-[11px] leading-snug text-grid-cyan">Trying more layouts to beat this one…</p>
+          )}
+
           {unusedPercent !== null && (
-            <p className="mt-1.5 text-[11px] leading-snug text-grid-muted" title="Land with no plot, road, pavement or turning circle on it, including land kept clear and the open-space strip round the edge.">
-              Site not used: <span className="font-semibold text-grid-text">{Math.round(unusedPercent)}%</span>
+            <p className="mt-1.5 text-[11px] leading-snug text-grid-muted" title="Land with no plot, road, pavement or turning circle on it, including greens and land kept clear.">
+              Open land: <span className="font-semibold text-grid-text">{Math.round(unusedPercent)}%</span>
             </p>
           )}
 
@@ -938,7 +949,7 @@ export default function Home() {
 
           {isLargeSite && (
             <p className="mt-2 text-[11px] leading-snug text-grid-amber">
-              Indicative layout — large sites are not reliable yet.
+              Indicative layout: we haven’t tested sites this big against approved plans yet.
             </p>
           )}
 
@@ -951,9 +962,8 @@ export default function Home() {
 
           {metrics && metrics.nonHousingReservePercent > 0 && (
             <div className="mt-2 rounded-xl border border-grid-border bg-panel/40 px-3 py-2 text-[11px] leading-snug text-grid-muted">
-              <strong className="font-semibold text-grid-text">{metrics.nonHousingReservePercent}% of this site</strong> is set
-              aside before building — open space, drainage and landscape buffers a real scheme like this would need, not just
-              houses and gardens.
+              At least <strong className="font-semibold text-grid-text">{metrics.nonHousingReservePercent}% of this site</strong> stays
+              open for play space, drainage and planting, as a real scheme would need.
             </div>
           )}
 

@@ -3,9 +3,9 @@
 //
 // Run with: npm run test:mix
 
-import { readFileSync } from "node:fs";
 import { generateLayout, SIZE_TIERS, SIZE_TIER_DEFINITIONS, type EngineInputs, type SizeTier } from "../src/engine";
-import type { BNGPoint, BNGPolygon } from "../src/engine/types";
+import type { BNGPolygon } from "../src/engine/types";
+import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
 
@@ -15,23 +15,22 @@ function check(name: string, ok: boolean, detail: string) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : ` — ${detail}`}`);
 }
 
-const fern = JSON.parse(readFileSync("test-sites/fern-rise-neyland.json", "utf8")) as { boundaryBng: BNGPolygon; entranceBng: BNGPoint };
 const rect = (w: number, d: number): BNGPolygon => [[200000, 200000], [200000 + w, 200000], [200000 + w, 200000 + d], [200000, 200000 + d]];
 
 {
-  const out = generateLayout(fern.boundaryBng, fern.entranceBng, { mix: { "3-bed-bungalow": 1 } });
+  const out = generateLayout(rect(38, 27.5), [200019, 200000], { mix: { "3-bed-bungalow": 1 }, effort: QUICK });
   const n = out.metrics.totalUnits;
   check("bungalows only places only bungalows", n > 0 && out.metrics.mix["3-bed-bungalow"] === n, JSON.stringify(out.metrics.mix));
   check("...and says how many fit", out.metrics.mixNote?.startsWith(`Only ${n} of your bungalows fit.`) === true, String(out.metrics.mixNote));
 }
 {
-  // Deep enough for a 2-bed plot, not for a 5-bed one.
-  const out = generateLayout(rect(62, 25), [200031, 200000], { sizeMix: { XL: 1 } });
+  // Deep enough for a 2-bed plot, not for a 5-bed one, and too narrow for a road.
+  const out = generateLayout(rect(14, 27.5), [200007, 200000], { sizeMix: { XL: 1 }, effort: QUICK });
   check("a mix that can't fit at all gives zero homes and a mix reason", out.metrics.totalUnits === 0 && out.metrics.zeroHomesCause === "mix-does-not-fit", `${out.metrics.totalUnits} ${out.metrics.zeroHomesReason}`);
   console.log(`        "${out.metrics.zeroHomesReason}"`);
 }
 {
-  const out = generateLayout(rect(80, 160), [200040, 200000], { sizeMix: { Small: 1, Medium: 1 } });
+  const out = generateLayout(rect(80, 160), [200040, 200000], { sizeMix: { Small: 1, Medium: 1 }, effort: QUICK });
   check("a mix that fits gives no note", out.metrics.totalUnits > 0 && out.metrics.mixNote === null, String(out.metrics.mixNote));
 }
 
@@ -42,7 +41,7 @@ let notes = 0;
 shapes.forEach((shape, i) => {
   const picked = SIZE_TIERS.filter((_, t) => ((i % 15) + 1) & (1 << t));
   const sizeMix = Object.fromEntries(picked.map((t) => [t, 1])) as Partial<Record<SizeTier, number>>;
-  const inputs: EngineInputs = { sizeMix, includeBungalows: i % 2 === 1, restrictions: shape.restrictions };
+  const inputs: EngineInputs = { effort: QUICK, sizeMix, includeBungalows: i % 2 === 1, restrictions: shape.restrictions };
   const out = generateLayout(shape.boundaryBng, shape.entranceBng, inputs);
   if (out.metrics.mixNote) notes++;
   const fails = checkInvariants(out, shape.boundaryBng, shape.entranceBng, inputs).filter((r) => !r.pass);

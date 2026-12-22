@@ -25,13 +25,13 @@ export interface UseLiveLayoutOptions {
   boundary: BNGPolygon;
   entrance: BNGPoint | null;
   /**
-   * Mix/parking/garden/etc inputs — everything EXCEPT `quality` and
-   * `previousTopologyHint`, which this hook manages itself. Must be
+   * Mix/parking/garden/etc inputs — everything EXCEPT `quality`, which
+   * this hook manages itself. Must be
    * referentially stable across renders that shouldn't trigger a
    * recalculation (e.g. via useMemo) — it's used as a raw effect
    * dependency.
    */
-  inputs: Omit<EngineInputs, "quality" | "previousTopologyHint">;
+  inputs: Omit<EngineInputs, "quality">;
   /** true while the user is actively dragging a vertex/entrance — runs at draft quality for responsiveness. Any change while false runs at full quality. */
   isDragging?: boolean;
 }
@@ -39,20 +39,27 @@ export interface UseLiveLayoutOptions {
 export interface UseLiveLayoutResult {
   output: EngineOutput | null;
   isComputing: boolean;
+  /** A good design is showing, and a better one is still being looked for. */
+  isImproving: boolean;
   error: string | null;
 }
+
+/** The long search. Big enough to match approved plans on the largest sites tested; small sites finish in a second or two. */
+const DEEP = { tries: 6000, timeBudgetMs: 25000 };
 
 export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayoutOptions): UseLiveLayoutResult {
   const { boundary, entrance, inputs, isDragging = false } = opts;
   const [output, setOutput] = useState<EngineOutput | null>(null);
   const [isComputing, setIsComputing] = useState(false);
+  const [isImproving, setIsImproving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const latestSeqRef = useRef(0);
-  const topologyHintRef = useRef<EngineInputs["previousTopologyHint"]>(undefined);
   const isValid = boundary.length >= 3 && entrance !== null;
 
   useEffect(() => {
+    worker.cancelDeepLayout();
+    setIsImproving(false);
     if (!isValid) {
       // Nothing to compute — bump the sequence so any in-flight request's
       // result gets discarded as stale, and reset hysteresis. The
@@ -61,7 +68,6 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
       // via setState here, so an invalid input never causes a render-
       // triggered state update inside this effect.
       latestSeqRef.current++;
-      topologyHintRef.current = undefined;
       return;
     }
 
@@ -79,21 +85,28 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
       // One straight road placed by hand is a single quick solve (see
       // scripts/road-test.ts), so it never needs the rough preview.
       quality: isDragging && (!inputs.roadEnd || inputs.roadBend || inputs.sideRoads) ? "draft" : "full",
-      previousTopologyHint: topologyHintRef.current,
     };
 
     worker
       .requestLayout(boundary, entrance, fullInputs)
       .then((result) => {
         if (seq !== latestSeqRef.current) return; // superseded by a newer request — discard
-        // The hint only ever steers the estate-road left/right tie-break
-        // (see generateLayout.ts) — "none" and "frontage-ribbon" are both
-        // not a side to remember.
-        const used = result.metrics.topologyUsed;
-        topologyHintRef.current = used === "double" || used === "single-left" || used === "single-right" ? used : undefined;
         setOutput(result);
         setIsComputing(false);
         setError(null);
+        if (isDragging || !result.options) return;
+        // The first answer is quick. Now look properly, and swap in anything better.
+        setIsImproving(true);
+        worker
+          .requestDeepLayout(boundary, entrance, { ...fullInputs, effort: DEEP })
+          .then((deep) => {
+            if (seq !== latestSeqRef.current) return;
+            if (deep.metrics.totalUnits > result.metrics.totalUnits) setOutput(deep);
+            setIsImproving(false);
+          })
+          .catch(() => {
+            if (seq === latestSeqRef.current) setIsImproving(false);
+          });
       })
       .catch((err: Error) => {
         if (seq !== latestSeqRef.current) return;
@@ -103,7 +116,7 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
   }, [isValid, boundary, entrance, inputs, isDragging, worker]);
 
   if (!isValid) {
-    return { output: null, isComputing: false, error: null };
+    return { output: null, isComputing: false, isImproving: false, error: null };
   }
-  return { output, isComputing, error };
+  return { output, isComputing, isImproving, error };
 }

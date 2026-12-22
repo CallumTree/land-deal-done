@@ -9,7 +9,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Plot Line",
+  title: "Arnor",
   description: "UK generative site-planning & feasibility",
 };
 

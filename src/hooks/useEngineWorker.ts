@@ -26,6 +26,9 @@ interface PendingEntry {
 export interface UseEngineWorkerResult {
   /** Runs a full layout generation on the worker. Rejects if the engine itself throws (e.g. a malformed boundary). */
   requestLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs): Promise<EngineOutput>;
+  /** Keeps searching for a better design on a worker of its own. Starting another, or cancelling, stops it at once. */
+  requestDeepLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs): Promise<EngineOutput>;
+  cancelDeepLayout(): void;
   /** Runs the mix optimiser on the worker. Rejects only on an unexpected engine throw — "no compliant mix found" is a normal OptimizerResult, not a rejection. */
   requestOptimize(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, timeBudgetMs?: number): Promise<OptimizerResult>;
   /** Suggests an entrance point on the worker — see autoEntrance.ts. Rejects only on an unexpected engine throw. */
@@ -86,6 +89,39 @@ export function useEngineWorker(): UseEngineWorkerResult {
     []
   );
 
+  const deepRef = useRef<Worker | null>(null);
+  const cancelDeepLayout = useCallback(() => {
+    deepRef.current?.terminate();
+    deepRef.current = null;
+  }, []);
+  useEffect(() => cancelDeepLayout, [cancelDeepLayout]);
+  const requestDeepLayout = useCallback(
+    (boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs): Promise<EngineOutput> => {
+      cancelDeepLayout();
+      return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL("../engine/worker-entry.ts", import.meta.url));
+        deepRef.current = worker;
+        const done = () => {
+          worker.terminate();
+          if (deepRef.current === worker) deepRef.current = null;
+        };
+        worker.onmessage = (e: MessageEvent<WorkerResponseMessage>) => {
+          const msg = e.data;
+          done();
+          if (msg.kind === "layout" && msg.ok) resolve(msg.output);
+          else reject(new Error("Search failed"));
+        };
+        worker.onerror = (e) => {
+          done();
+          reject(new Error(e.message || "Search failed"));
+        };
+        const msg: WorkerRequestMessage = { kind: "layout", requestId: "deep", boundary, entrance, inputs };
+        worker.postMessage(msg);
+      });
+    },
+    [cancelDeepLayout]
+  );
+
   const requestOptimize = useCallback(
     (boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, timeBudgetMs?: number): Promise<OptimizerResult> => {
       return new Promise((resolve, reject) => {
@@ -129,7 +165,7 @@ export function useEngineWorker(): UseEngineWorkerResult {
   // Found via the same infinite-recompute-loop browser test that caught
   // useMixState's identical issue — this was the OTHER half of it.
   return useMemo(
-    () => ({ requestLayout, requestOptimize, requestSuggestEntrance }),
-    [requestLayout, requestOptimize, requestSuggestEntrance]
+    () => ({ requestLayout, requestDeepLayout, cancelDeepLayout, requestOptimize, requestSuggestEntrance }),
+    [requestLayout, requestDeepLayout, cancelDeepLayout, requestOptimize, requestSuggestEntrance]
   );
 }

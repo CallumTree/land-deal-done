@@ -45,6 +45,12 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
       fail: "The site is too narrow or oddly shaped to keep any buildings clear of the boundary.",
     },
   },
+  "open-space": {
+    title: "Open space",
+    copy: {
+      pass: "Enough land is left open, with a green on bigger schemes.",
+    },
+  },
   topology: {
     title: "Road layout",
     copy: {

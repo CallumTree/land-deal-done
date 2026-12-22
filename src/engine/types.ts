@@ -159,16 +159,8 @@ export interface EngineInputs {
   gdvPerSqm?: number;
   /** £ per m² used to estimate build cost, overriding the resolved jurisdiction's own sourced default for this scheme-size band. */
   buildCostPerSqm?: number;
-  /**
-   * Stability hint for interactive dragging: the previous call's chosen
-   * road-topology side ("double" | "single-left" | "single-right"), if
-   * known. When the current input is ambiguous between equally-valid
-   * topologies, the engine prefers whichever matches this hint, to avoid
-   * the whole layout flipping/reshuffling on a small pointer move. Purely
-   * a preference tie-breaker — a hard rule or a clearly better fit still
-   * wins over matching the hint. See generateLayout.ts's topology search.
-   */
-  previousTopologyHint?: "double" | "single-left" | "single-right";
+  /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
+  effort?: { tries: number; timeBudgetMs: number };
   /**
    * "full" (default): search every candidate position at the normal
    * 0.5m step, trying every house type's fallback cascade at each one —
@@ -229,6 +221,20 @@ export interface SideRoad {
   bend?: BNGPoint;
 }
 
+/** Roads exactly as EngineInputs takes them, so a design can be handed straight back to be dragged or shared. */
+export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInputs, "roadBend" | "sideRoads">;
+
+/** One of the engine's own road designs. */
+export interface DesignOption {
+  label: "Most homes" | "Least road" | "Most green";
+  homes: number;
+  /** Length of new road, m. */
+  roadM: number;
+  /** Share of the site with no plot or road on it, 0 to 100. */
+  openPercent: number;
+  plan: RoadPlan;
+}
+
 export interface PlacedPlot {
   id: string;
   houseType: HouseTypeId;
@@ -264,6 +270,8 @@ export interface LayoutResult {
   parkingSpacesBng: BNGPoint[];
   /** The turning circle's square at each road's dead end. Absent for layouts whose circles aren't drawn (branching spurs). */
   turningHeadsBng?: BNGPolygon[];
+  /** Land kept as open space on purpose: the green first, then any plots given up for it. */
+  greensBng?: BNGPolygon[];
 }
 
 export interface Metrics {
@@ -291,23 +299,8 @@ export interface Metrics {
   affordableValueOverstated: boolean;
   /** residualLandValue is always a simplified, single-point calculation (no real cash-flow model) — present so the UI doesn't need to hardcode that fact; always true in v0. */
   residualLandValueIndicative: true;
-  /**
-   * Which road/plot topology this call actually used. Feed back as the
-   * NEXT call's EngineInputs.previousTopologyHint during interactive
-   * dragging, to reduce flip-flopping between single-left/single-right
-   * when the site is near the double-loaded/single-sided boundary.
-   * "frontage-ribbon": no NEW estate road at all — plots front directly
-   * onto the existing boundary edge the entrance sits on, tried as a
-   * fallback whenever the estate-road topologies (double/single-left/
-   * single-right) place zero homes. See generateLayout.ts's
-   * tryFrontageRibbon for when this applies and why.
-   * "branching-spurs": a central spine road with spur cul-de-sacs
-   * branching off it, each ending in its own turning head — tried
-   * ALONGSIDE the ribbon and frontage-ribbon topologies (not just as a
-   * last-resort fallback), and used whenever it places more homes than
-   * either. See generateLayout.ts's tryBranchingSpurs.
-   */
-  topologyUsed: "hand-placed" | "double" | "single-left" | "single-right" | "frontage-ribbon" | "branching-spurs" | "none";
+  /** "roads": homes along new roads. "frontage-ribbon": homes straight onto the road that's already there, no new road. */
+  topologyUsed: "roads" | "frontage-ribbon" | "none";
   /**
    * Set WHENEVER totalUnits === 0 — a plain-English, one-line reason this
    * boundary/entrance placed nothing, in the exact style "Frontage is 9m:
@@ -369,4 +362,8 @@ export interface EngineOutput {
   layout: LayoutResult;
   metrics: Metrics;
   compliance: ComplianceCheck[];
+  /** The roads this layout was built on, ready to be taken over by hand. Absent when there are none. */
+  plan?: RoadPlan;
+  /** The engine's best designs, the one shown first. Absent when the roads were placed by hand. */
+  options?: DesignOption[];
 }

@@ -6,7 +6,8 @@
 
 import { generateLayout, geo, unusedLandPercent } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, SideRoad } from "../src/engine/types";
-import { addSideRoad, handRoadPaths, moveHandle, removeSideRoad, takeOverRoad, type HandRoads } from "../src/lib/handRoads";
+import { addSideRoad, handRoadPaths, moveHandle, removeSideRoad, fromPlan, type HandRoads } from "../src/lib/handRoads";
+import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
 
@@ -78,24 +79,6 @@ check("a bend keeps its shape when the end moves", geo.length(geo.sub(carried.be
   check("site not used matches a count of 1m squares", Math.abs(unused - free / 240) < 0.7, `${unused.toFixed(1)}% vs ${(free / 240).toFixed(1)}%`);
 }
 
-/** Does a single automatic road run a kerb off site: past its mouth, or at its mouth round a corner onto the land next door? The stretch under its turning circle is left out. */
-function kerbOffSite(out: EngineOutput, b: BNGPolygon): boolean {
-  const [a, z] = out.layout.roads[0].centerlineBng;
-  const dir = geo.normalize(geo.sub(z, a));
-  const lengthM = geo.length(geo.sub(z, a));
-  const edgeM = (p: BNGPoint, i: number) => geo.distancePointToSegment(p, b[i], b[(i + 1) % b.length]);
-  return [-2.75, 2.75].some((x) => {
-    let offM = 0;
-    for (let y = 0.1; y < lengthM - 16; y += 0.1) {
-      const p: BNGPoint = [a[0] + dir[0] * y - dir[1] * x, a[1] + dir[1] * y + dir[0] * x];
-      if (geo.pointInPolygon(p, b)) continue;
-      const nearest = b.map((_, i) => i).reduce((i, j) => (edgeM(p, j) < edgeM(p, i) ? j : i));
-      if (y > 5.5 || edgeM(a, nearest) > 0.5) offM += 0.1;
-    }
-    return offM > 0.3;
-  });
-}
-
 // --- Random roads on random sites ---
 const seedArg = process.argv.indexOf("--seed");
 let seed = seedArg > 0 ? Number(process.argv[seedArg + 1]) : 7;
@@ -110,7 +93,7 @@ const rand = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const shapes = generateShapes(42, 300, true).filter((s) => s.areaHectares <= 3);
-const tally = { homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, taken: 0, auto: 0, autoOff: 0 };
+const tally = { homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, taken: 0 };
 const reasons = new Map<string, number>();
 const times: number[] = [];
 let runs = 0;
@@ -119,22 +102,15 @@ for (const [index, shape] of shapes.entries()) {
   if (index % parts !== part - 1) continue;
   const b = shape.boundaryBng;
   const size = Math.sqrt(shape.areaHectares * 10000);
-  // Taking over the engine's own road must never turn it red. Left out:
-  // automatic roads that themselves run a kerb off the site (an older
-  // fault, seen when the entrance is close to a corner). Counted below.
-  const auto = generateLayout(b, shape.entranceBng, { restrictions: shape.restrictions });
-  const zones = (shape.restrictions ?? []).filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon);
-  const oneRoad = auto.metrics.totalUnits > 0 && auto.layout.roads.length === 1;
-  const offSite = oneRoad && kerbOffSite(auto, b);
-  if (oneRoad) tally.auto++;
-  if (offSite) tally.autoOff++;
-  const taken = oneRoad && !offSite ? takeOverRoad(auto.layout, shape.entranceBng, b, zones) : null;
-  if (taken) {
+  // Picking up one of the engine's own designs must change nothing.
+  const auto = generateLayout(b, shape.entranceBng, { restrictions: shape.restrictions, effort: QUICK });
+  for (const d of auto.options ?? []) {
     tally.taken++;
+    const taken = fromPlan(shape.entranceBng, d.plan);
     const again = generateLayout(b, taken.entrance, inputsOf(taken, { restrictions: shape.restrictions }));
-    if (again.metrics.zeroHomesCause === "road-breaks-rule") {
+    if (again.metrics.totalUnits !== d.homes) {
       bad++;
-      console.log(`  ${shape.id}: the engine's own road is refused — ${again.metrics.zeroHomesReason}`);
+      console.log(`  ${shape.id}: "${d.label}" says ${d.homes} homes but gives ${again.metrics.totalUnits} when picked up. ${again.metrics.zeroHomesReason ?? ""}`);
     }
   }
   for (let k = 0; k < 12; k++) {
@@ -198,7 +174,7 @@ for (const [index, shape] of shapes.entries()) {
 }
 times.sort((a, b) => a - b);
 console.log(`      ${runs} random layouts on ${shapes.length} sites: ${tally.homes} with homes (${tally.bends} with bends, ${tally.sides} with side roads), ${tally.empty} valid but empty, ${tally.refused} refused`);
-console.log(`      ${tally.taken} automatic roads taken over by hand; ${tally.autoOff} of ${tally.auto} automatic roads run a kerb off site by themselves`);
+console.log(`      ${tally.taken} of the engine's own designs picked up by hand`);
 for (const [why, n] of reasons) console.log(`        ${n} × ${why}`);
 console.log(`      solve time: median ${times[times.length >> 1].toFixed(1)}ms, 95% under ${times[Math.floor(times.length * 0.95)].toFixed(1)}ms, max ${times[times.length - 1].toFixed(1)}ms`);
 check("every random layout passes the checker", bad === 0, `${bad} of ${runs} failed`);

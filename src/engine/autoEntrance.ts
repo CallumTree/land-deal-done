@@ -31,8 +31,11 @@ const DEFAULT_MAX_CANDIDATES_DRAFT = 8;
 const DEFAULT_MAX_CANDIDATES_FULL = 24;
 
 /** Soft wall-clock budget, mirroring optimizer.ts's own timeBudgetMs pattern — stops trying further candidates once exceeded rather than let one pathological boundary make the whole suggestion open-ended, but always returns the best candidate found so far, never nothing. */
-const DEFAULT_TIME_BUDGET_MS_DRAFT = 150;
-const DEFAULT_TIME_BUDGET_MS_FULL = 1000;
+const DEFAULT_TIME_BUDGET_MS_DRAFT = 400;
+const DEFAULT_TIME_BUDGET_MS_FULL = 2500;
+
+/** A quick look at each entrance: enough to compare them, not to finish a design. */
+const EFFORT_PER_ENTRANCE = { tries: 80, timeBudgetMs: 100 };
 
 /** Midpoint-biased candidate points spread along every edge at ~CANDIDATE_SPACING_M, evenly subsampled down to `maxCandidates` if the boundary's edges would naturally produce more than that. */
 function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoint[] {
@@ -80,7 +83,7 @@ export function suggestEntrance(
     if (performance.now() - start > timeBudgetMs && best) break;
     let output: EngineOutput;
     try {
-      output = generateLayout(boundary, candidate, inputs);
+      output = generateLayout(boundary, candidate, { ...inputs, quality: "draft", effort: EFFORT_PER_ENTRANCE });
     } catch {
       continue; // a candidate too close to a vertex can fall outside entranceEdgeFrame's tolerance — skip it, try the next
     }
@@ -102,5 +105,5 @@ export function suggestEntrance(
   // to the first edge's own midpoint so a suggestion always exists.
   const ring = geo.stripClosingDuplicate(boundary);
   const fallbackEntrance: BNGPoint = [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
-  return { entrance: fallbackEntrance, output: generateLayout(boundary, fallbackEntrance, inputs) };
+  return { entrance: fallbackEntrance, output: generateLayout(boundary, fallbackEntrance, { ...inputs, quality: "draft", effort: EFFORT_PER_ENTRANCE }) };
 }

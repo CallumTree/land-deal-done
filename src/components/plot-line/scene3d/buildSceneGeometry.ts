@@ -15,7 +15,7 @@ import * as THREE from "three";
 import type { BNGPolygon, LayoutResult, PlacedPlot } from "@/engine/types";
 import * as rules from "@/engine/rules";
 import { pavementPolygons } from "@/engine/pavements";
-import { GRID_AMBER, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "../gridColors";
+import { GREEN_SPACE, GRID_AMBER, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "../gridColors";
 import { roadOutline } from "@/engine/roadPath";
 import { bngToScene, type SceneOrigin } from "./coords";
 
@@ -184,6 +184,7 @@ export interface SceneGeometries {
 const GARDEN_COLOR: [number, number, number] = hexToRgb01("#27573f"); // a dark, desaturated green — distinct from the neon GRID_GREEN used for live/entrance accents, since a flat ground slab rendered at full neon brightness would fight with the homes for attention.
 const ROAD_COLOR: [number, number, number] = hexToRgb01(ROAD_GREY_BLUE);
 const PAVEMENT_COLOR: [number, number, number] = hexToRgb01(PAVEMENT_GREY_BLUE);
+const GREEN_COLOR: [number, number, number] = hexToRgb01(GREEN_SPACE);
 const RESTRICTION_COLOR: [number, number, number] = hexToRgb01(GRID_KEEPCLEAR);
 const BOUNDARY_Y = 0.05;
 
@@ -207,6 +208,7 @@ export function buildSceneGeometry(
 
   if (layout) {
     for (const rings of pavementPolygons(layout, boundary, restrictionZones)) addFlatShape(roadsB, rings, origin, PAVEMENT_COLOR, 0.015);
+    for (const green of layout.greensBng ?? []) addFlatPolygon(roadsB, green, origin, GREEN_COLOR, 0.012);
     for (const head of layout.turningHeadsBng ?? []) addFlatPolygon(roadsB, head, origin, ROAD_COLOR, 0.02);
   }
   for (const road of layout?.roads ?? []) {

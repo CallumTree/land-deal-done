@@ -228,3 +228,16 @@ export const MAX_BLOCK_UNITS: Record<HouseTypeId, number> = {
  */
 export const PROBE_STEP_M = 0.5;
 export const DRAFT_PROBE_STEP_M = 2;
+
+/**
+ * One proper green on schemes this size and up, taking this share of the
+ * site, and nowhere narrower than this. Modelling choices, NOT sourced
+ * standards: enough to hold the drainage basin and play space real schemes
+ * show (Sageston's basin alone is about 4% of its site). Replace with each
+ * council's own open space policy as its rules are added.
+ */
+export const GREEN_FROM_HOMES = 10;
+export const GREEN_SHARE = 0.05;
+export const MIN_GREEN_WIDTH_M = 10;
+/** A green must come this close to a pavement, so people can get to it. */
+export const GREEN_TO_STREET_M = 4;

@@ -29,6 +29,8 @@ export const GRID_GREEN = "#27ff8a";
 export const ROAD_GREY_BLUE = "#4b5a7a";
 /** Pavement: a paler step up from the road beside it. */
 export const PAVEMENT_GREY_BLUE = "#9aa7c2";
+/** Open space the design leaves on purpose. */
+export const GREEN_SPACE = "#3f9d5a";
 /** A hand-placed road that breaks a rule. Same red as the compliance dot. */
 export const GRID_RED = "#ff3b5c";
 /**

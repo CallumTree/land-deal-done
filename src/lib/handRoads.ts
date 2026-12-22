@@ -3,8 +3,7 @@
 
 import * as geo from "@/engine/geometry";
 import { layRoads, nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
-import { checkRoads } from "@/engine/userRoads";
-import type { BNGPoint, BNGPolygon, LayoutResult, SideRoad } from "@/engine/types";
+import type { BNGPoint, RoadPlan, SideRoad } from "@/engine/types";
 
 export interface HandRoads {
   entrance: BNGPoint;
@@ -19,8 +18,7 @@ export interface RoadHandle {
   part: "start" | "middle" | "end";
 }
 
-/** Most side roads one site can have. */
-export const MAX_SIDE_ROADS = 6;
+export { MAX_SIDE_ROADS } from "@/engine/designer";
 
 /** Snap to the 0.1m grid the share link stores. */
 const snap = (p: BNGPoint): BNGPoint => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
@@ -111,22 +109,7 @@ export function squareEnds(r: HandRoads, from: number, at: number): BNGPoint[] {
   return [80, 65, 50, 40, 30, 20].flatMap((m) => [m, -m].map((d) => snap(geo.add(point, geo.scale([-dir[1], dir[0]], d)))));
 }
 
-/**
- * The engine's own straight road, ready to be taken over by hand, or null
- * if the layout isn't one straight road. It ends at the far side of its
- * turning circle; where that meets a slanted edge the end is pulled back
- * until the whole road is on site, so picking a road up never breaks it.
- */
-export function takeOverRoad(layout: LayoutResult, entrance: BNGPoint, boundary: BNGPolygon, nothingHere: BNGPolygon[]): HandRoads | null {
-  const line = layout.roads.length === 1 ? layout.roads[0].centerlineBng : null;
-  const head = layout.turningHeadsBng?.[0];
-  if (!line || !head) return null;
-  const dir = geo.normalize(geo.sub(line[1], line[0]));
-  // 0.1m in, so snapping to the grid can't push the circle off the site.
-  const farM = Math.max(...head.map((p) => geo.dot(geo.sub(p, entrance), dir))) - 0.1;
-  const upTo = (m: number): HandRoads => ({ entrance, end: snap(geo.add(entrance, geo.scale(dir, m))), bend: null, sideRoads: [] });
-  for (let m = farM; m >= farM - 16; m -= 0.5) {
-    if (!checkRoads(handRoadPaths(upTo(m)), [], boundary, nothingHere).fault) return upTo(m);
-  }
-  return upTo(farM);
+/** A design of the engine's own, ready to be dragged. */
+export function fromPlan(entrance: BNGPoint, plan: RoadPlan): HandRoads {
+  return { entrance, end: plan.roadEnd, bend: plan.roadBend ?? null, sideRoads: plan.sideRoads ?? [] };
 }

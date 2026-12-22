@@ -447,6 +447,14 @@ endpoint-first turning-head fix (`605317c`), so it is not a hold-out. Source doc
 
 ### slade-lane-haverfordwest
 
+**Corrected 22 Dec 2026.** Two tracing errors, both checked against the approved
+drawing: (1) the hedge between Phase 1A and 1B ran right through to the southern
+boundary, which cut off everything east of it, though the real main road passes
+below its southern end; (2) two zero-width spikes in the boundary followed other
+red lines leading off the site. Scores for this site from before that date are
+not comparable. Still not modelled: the second, wider hedge and the mature ash
+tree in Phase 1A, so the engine has a little more land than the architect did.
+
 115 dwellings (105 houses/bungalows + 10 one-bed walk-up flats), Phase 1,
 Land at Slade Lane, Haverfordwest, Pembrokeshire (SA61 2UR). Source
 documents are in `/test-sites/source/slade-lane/` — the key drawing
