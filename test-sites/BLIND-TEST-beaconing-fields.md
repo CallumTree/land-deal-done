@@ -18,3 +18,8 @@ Written before any file for this site was opened.
 - Plot numbers showed up in three places: revision notes mentioning plots 48, 49 and 74, so there are **at least 74 homes**. No schedule or total was seen, and nothing was counted.
 - Stated site area 4.06 ha, so the yardstick is 22 x 4.06 = **89 homes**.
 - Full tracing notes, including what was left out, are in `beaconing-fields-milford-haven.json`.
+
+## The run (recorded before the answer was opened)
+
+- 22 Dec 2026, engine identical to `ea98786`, inputs locked in commit `4f851da`, one run of 6000 tries, 16.5 seconds.
+- **112 homes, 669m of road, 37% open land, 0 rule breaks.** Drawing: `source/beaconing-fields/blind-run-result.svg`.
