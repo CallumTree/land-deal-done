@@ -143,7 +143,10 @@ export function checkHandPlacedRoads(output: EngineOutput, boundary: BNGPolygon,
 
     if (i > 0) {
       const from = sides[i - 1].from;
-      const parentDir = walks[from].reduce((a, b) => (dist(a.p, line[0]) < dist(b.p, line[0]) ? a : b)).dir;
+      // Direction across 4m of the road it leaves: a bend is drawn in short straight pieces, so one piece alone can be 4 degrees out.
+      const parent = walks[from];
+      const near = parent.reduce((best, b, k) => (dist(b.p, line[0]) < dist(parent[best].p, line[0]) ? k : best), 0);
+      const parentDir = geo.normalize(geo.sub(parent[Math.min(parent.length - 1, near + 4)].p, parent[Math.max(0, near - 4)].p));
       const angle = (Math.acos(Math.min(1, Math.abs(geo.dot(parentDir, w[0].dir)))) * 180) / Math.PI;
       if (angle < rules.MIN_JUNCTION_ANGLE_DEG + 4) fault(/too sharp/, angle < rules.MIN_JUNCTION_ANGLE_DEG - 4, `${which} leaves at ${angle.toFixed(0)}°`);
     }
