@@ -10,3 +10,11 @@ Written before any file for this site was opened.
 - **Pass:** 0 rule breaks, and at least 90% of the real number of houses. More than 125% counts as "too good: audit", not as a pass.
 - **Yardstick:** a flat 22 homes per hectare on the site area. The engine has to be closer than that to have earned its keep.
 - **Flats:** houses and bungalows are compared; flats are left out, as on the other sites.
+
+## What was seen while tracing
+
+- Opened: the house-type sheets, and the Proposed Site Plan (revision H). **Not opened:** the decision notices, the officer's report and the application form.
+- The site plan shows the proposed homes. It was redrawn from its layers with homes, plots and new roads left off, and only that version was used. Some proposed plot fences were visible in two corners (north-west, and beside the entrance lane), where the site edge had to be found.
+- Plot numbers showed up in three places: revision notes mentioning plots 48, 49 and 74, so there are **at least 74 homes**. No schedule or total was seen, and nothing was counted.
+- Stated site area 4.06 ha, so the yardstick is 22 x 4.06 = **89 homes**.
+- Full tracing notes, including what was left out, are in `beaconing-fields-milford-haven.json`.

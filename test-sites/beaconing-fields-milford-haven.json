@@ -1,0 +1,379 @@
+{
+  "id": "beaconing-fields-milford-haven",
+  "description": "Real approved scheme, Beaconing Field, Neyland Road, Milford Haven (SA73 1HH). BLIND TEST: see BLIND-TEST-beaconing-fields.md. The number of homes is left out until the engine has run.",
+  "boundaryBng": [
+    [
+      192074.8,
+      207506.1
+    ],
+    [
+      192073.5,
+      207512.2
+    ],
+    [
+      192071.8,
+      207529.3
+    ],
+    [
+      192070.8,
+      207538.0
+    ],
+    [
+      192067.1,
+      207559.7
+    ],
+    [
+      192064.5,
+      207576.4
+    ],
+    [
+      192053.4,
+      207656.5
+    ],
+    [
+      192050.7,
+      207669.9
+    ],
+    [
+      192046.8,
+      207689.9
+    ],
+    [
+      192045.1,
+      207704.5
+    ],
+    [
+      192042.1,
+      207723.0
+    ],
+    [
+      192066.1,
+      207726.4
+    ],
+    [
+      192065.5,
+      207744.4
+    ],
+    [
+      192088.8,
+      207744.9
+    ],
+    [
+      192095.0,
+      207704.1
+    ],
+    [
+      192100.2,
+      207668.9
+    ],
+    [
+      192178.3,
+      207669.6
+    ],
+    [
+      192170.8,
+      207719.3
+    ],
+    [
+      192168.5,
+      207739.4
+    ],
+    [
+      192181.4,
+      207737.5
+    ],
+    [
+      192189.3,
+      207736.8
+    ],
+    [
+      192189.3,
+      207738.6
+    ],
+    [
+      192202.8,
+      207736.9
+    ],
+    [
+      192202.8,
+      207732.4
+    ],
+    [
+      192214.6,
+      207673.4
+    ],
+    [
+      192214.6,
+      207672.4
+    ],
+    [
+      192263.5,
+      207673.2
+    ],
+    [
+      192263.6,
+      207670.6
+    ],
+    [
+      192298.1,
+      207671.1
+    ],
+    [
+      192300.7,
+      207661.9
+    ],
+    [
+      192309.9,
+      207633.1
+    ],
+    [
+      192322.1,
+      207598.4
+    ],
+    [
+      192328.4,
+      207583.0
+    ],
+    [
+      192333.5,
+      207569.3
+    ],
+    [
+      192319.1,
+      207564.3
+    ],
+    [
+      192302.5,
+      207559.1
+    ],
+    [
+      192298.0,
+      207559.0
+    ],
+    [
+      192298.2,
+      207553.6
+    ],
+    [
+      192294.0,
+      207550.0
+    ],
+    [
+      192273.5,
+      207546.8
+    ],
+    [
+      192237.9,
+      207540.8
+    ],
+    [
+      192221.2,
+      207537.5
+    ],
+    [
+      192193.1,
+      207533.7
+    ],
+    [
+      192182.7,
+      207532.1
+    ],
+    [
+      192171.9,
+      207530.0
+    ],
+    [
+      192156.6,
+      207525.5
+    ],
+    [
+      192137.5,
+      207519.0
+    ],
+    [
+      192117.4,
+      207513.8
+    ],
+    [
+      192108.0,
+      207511.7
+    ]
+  ],
+  "entranceBng": [
+    192196.0,
+    207737.8
+  ],
+  "expectedUnits": null,
+  "expectedUnitsMethod": "Sealed until the run is recorded.",
+  "confidence": "sealed",
+  "informed": false,
+  "inputs": {
+    "restrictions": [
+      {
+        "label": "No homes",
+        "hardness": "hard",
+        "reason": "policy",
+        "bars": "buildings",
+        "source": "NM-Planning Application Amendments-03062019.pdf (Proposed Site Plan, 1:500 with scale bar and OS grid) -- existing oil pipeline (Murco), 6.0m wide easement as drawn. Roads and gardens may cross it, homes may not.",
+        "polygon": [
+          [
+            192270.5,
+            207724.4
+          ],
+          [
+            192286.1,
+            207670.2
+          ],
+          [
+            192297.9,
+            207633.7
+          ],
+          [
+            192320.2,
+            207565.4
+          ],
+          [
+            192325.9,
+            207567.3
+          ],
+          [
+            192303.6,
+            207635.5
+          ],
+          [
+            192291.8,
+            207672.0
+          ],
+          [
+            192277.2,
+            207722.9
+          ]
+        ]
+      },
+      {
+        "label": "Nothing here",
+        "hardness": "hard",
+        "reason": "policy",
+        "bars": "everything",
+        "source": "NM-Planning Application Amendments-03062019.pdf (Proposed Site Plan, 1:500 with scale bar and OS grid) -- children's play area (LEAP), 400 sq m, 20 x 20m as drawn. Same treatment as the play areas at Slade Lane.",
+        "polygon": [
+          [
+            192090.0,
+            207530.4
+          ],
+          [
+            192110.0,
+            207533.6
+          ],
+          [
+            192113.1,
+            207513.3
+          ],
+          [
+            192093.2,
+            207510.1
+          ]
+        ]
+      },
+      {
+        "label": "Nothing here",
+        "hardness": "hard",
+        "reason": "policy",
+        "bars": "everything",
+        "source": "NM-Planning Application Amendments-03062019.pdf (Proposed Site Plan, 1:500 with scale bar and OS grid) -- foul pumping station compound as drawn.",
+        "polygon": [
+          [
+            192075.4,
+            207539.6
+          ],
+          [
+            192089.2,
+            207543.8
+          ],
+          [
+            192092.2,
+            207534.3
+          ],
+          [
+            192078.4,
+            207530.0
+          ]
+        ]
+      },
+      {
+        "label": "No homes",
+        "hardness": "hard",
+        "reason": "policy",
+        "bars": "buildings",
+        "source": "NM-Planning Application Amendments-03062019.pdf (Proposed Site Plan, 1:500 with scale bar and OS grid) -- 15m circle drawn round the pumping station, no homes inside it.",
+        "polygon": [
+          [
+            192100.3,
+            207535.0
+          ],
+          [
+            192099.1,
+            207529.2
+          ],
+          [
+            192095.9,
+            207524.4
+          ],
+          [
+            192091.0,
+            207521.1
+          ],
+          [
+            192085.3,
+            207520.0
+          ],
+          [
+            192079.5,
+            207521.1
+          ],
+          [
+            192074.7,
+            207524.4
+          ],
+          [
+            192071.4,
+            207529.2
+          ],
+          [
+            192070.3,
+            207535.0
+          ],
+          [
+            192071.4,
+            207540.7
+          ],
+          [
+            192074.7,
+            207545.6
+          ],
+          [
+            192079.5,
+            207548.8
+          ],
+          [
+            192085.3,
+            207550.0
+          ],
+          [
+            192091.0,
+            207548.8
+          ],
+          [
+            192095.9,
+            207545.6
+          ],
+          [
+            192099.1,
+            207540.7
+          ]
+        ]
+      }
+    ]
+  },
+  "notes": "TRACING (done before any engine run):\n- Taken from the drawing's own line work, not by eye. The drawing carries Ordnance Survey grid lines labelled 192050 E and 207750 N, so positions are true.\n- Traced area 4.08 ha; the drawing states 4.06 ha.\n- South edge follows the Ordnance Survey line, which gives the stated area. The surveyed fence is 3 to 5m further out and the real scheme builds up to about 1m short of that fence, so the real scheme had about 0.08 ha more here. Left out: the smaller figure is the one that matches.\n- The real scheme has two ways in, a 'Principal' and a 'Secondary' entrance, both off Neyland Road. The engine takes one, so it gets the principal one.\n- The entrance lane's east side follows the scheme's own new fence, not the old hedge.\n- The 1m ecology buffers on the west, south and east hedges are not drawn separately: the engine already keeps 1m off every boundary.\n- NOT modelled: the 980 sq m informal play area (the engine leaves its own open space instead); a 'sewer easement' note whose line can't be told apart from the scheme's own new sewers; the 'access to be maintained' to the farm track at the south-east corner; a farm water pipe along the east side; the 5m buffer beside the play area; slope."
+}
