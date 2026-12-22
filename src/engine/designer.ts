@@ -36,6 +36,8 @@ export interface DesignerInput {
   tries: number;
   /** Stop after this long, ms, with the best found so far. */
   timeBudgetMs: number;
+  /** How many of the best to work out in full at the end. */
+  finalists: number;
   /** The design moved onto the grid it will be saved and dragged on. */
   snapped: (d: RoadDesign) => RoadDesign;
 }
@@ -286,7 +288,7 @@ export function designRoads(input: DesignerInput): Designed[] {
         return { design, homes: got.homes, roadM: got.roadM, openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 };
       })
       .filter((d) => d !== null);
-  const done = finish([...pool.slice(0, rule.draft ? 1 : 8), ...(rule.draft ? [] : lean)]).sort((a, b) => score(b.homes, b.roadM) - score(a.homes, a.roadM));
+  const done = finish([...pool.slice(0, input.finalists), ...lean.slice(0, Math.floor(input.finalists / 2))]).sort((a, b) => score(b.homes, b.roadM) - score(a.homes, a.roadM));
   if (done.length === 0) return [];
   const best: Designed = { label: "Most homes", ...done[0] };
   // The others only earn a place by being clearly different, without giving up more than a fifth of the homes.

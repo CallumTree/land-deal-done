@@ -24,7 +24,7 @@ import { checkRoads, existingRoadPath, placeHomes, type HomeShape, type Placemen
 
 /** How hard to look for a design. The time limits keep slow phones usable; scripts lift them so results never depend on the machine. */
 const EFFORT = {
-  full: { tries: 1200, timeBudgetMs: 2000 },
+  full: { tries: 1000, timeBudgetMs: 1500 },
   draft: { tries: 200, timeBudgetMs: 150 },
 };
 
@@ -124,7 +124,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     const p = toPlan(d);
     return { end: toLocal(p.roadEnd), bend: p.roadBend ? toLocal(p.roadBend) : null, sideRoads: (p.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
   };
-  const designs = designRoads({ rules: { ...placing, clearance: clearanceMap(buildable) }, tries, timeBudgetMs, snapped });
+  const designs = designRoads({ rules: { ...placing, clearance: clearanceMap(buildable) }, tries, timeBudgetMs, finalists: draft ? 1 : tries >= 3000 ? 8 : 2, snapped });
 
   // Homes straight onto the road that's already there: no new road to pay for.
   const front = placeHomes([existingRoadPath(site)], [null], { ...placing, existingRoad: true });

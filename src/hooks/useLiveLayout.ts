@@ -58,7 +58,9 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
   const isValid = boundary.length >= 3 && entrance !== null;
 
   useEffect(() => {
+    // Anything changing ends the long search for the old site.
     worker.cancelDeepLayout();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsImproving(false);
     if (!isValid) {
       // Nothing to compute — bump the sequence so any in-flight request's
@@ -77,7 +79,6 @@ export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayout
     // setState in an effect body on principle, but there's no React-
     // idiomatic way to show a loading state for an effect-triggered
     // async request without one.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsComputing(true);
 
     const fullInputs: EngineInputs = {

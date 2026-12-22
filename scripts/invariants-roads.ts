@@ -168,6 +168,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
 
     // Kerbs on site; the main road's mouth may be skewed for one road width.
     // On a corner either edge may be the access, but only one of them: both kerbs are judged against the same one.
+    let latest = 0; // how far in the slower kerb gets before it is on site
     const outsideFrom = (edge: BNGPoint[] | null) => {
       let outside = 0;
       for (const x of [-HALF, 0, HALF]) {
@@ -177,6 +178,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
           if (along === 0) continue;
           const q: BNGPoint = [p[0] - dir[1] * x, p[1] + dir[0] * x];
           const inside = geo.pointInPolygon(q, boundary);
+          if (inside && !entered) latest = Math.max(latest, along);
           entered ||= inside;
           run = inside || (!entered && along <= rules.ROAD_WIDTH_M && edge && acrossAccess(q, edge)) ? 0 : run + 0.1;
           outside = Math.max(outside, run);
@@ -190,6 +192,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       const near = w.reduce((a, b) => (dist(a.p, c) < dist(b.p, c) ? a : b));
       return near.along > rules.ROAD_WIDTH_M - 0.5 && near.along < lengthM - 0.01 && toLine(c, line) < HALF - 0.2;
     });
+    // The engine measures along the kerb, this along the centreline: on a bend the outer kerb is up to a seventh longer.
+    if (i === 0 && latest > rules.ROAD_WIDTH_M * 0.85) fault(/outside the site|along the edge/, false, `${which} takes ${latest.toFixed(1)}m to get on site`);
     if (outside > 0 || poke) fault(/outside the site|along the edge/, outside > 0.41, `${which} leaves the site`);
 
     let tight = Infinity;

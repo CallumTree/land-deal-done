@@ -169,6 +169,7 @@ for (const [index, shape] of shapes.entries()) {
       reasons.set(why, (reasons.get(why) ?? 0) + 1);
     } else tally.empty++;
     const p = problems(out, b, r, inputs);
+    if (p && process.argv.includes("--show")) console.log(JSON.stringify({ b, r, inputs }));
     if (p && ++bad <= 12) console.log(`  ${shape.id} #${k}: ${p}`);
   }
 }

@@ -1,40 +1,55 @@
-# Plot Line (working name) — UK generative site-planning & feasibility
+# Arnor (codename) — UK site design and feasibility for housing
 
-## Mission
-The UK's answer to TestFit. Drop in a site boundary, get compliant, buildable housing layouts with live yield, cost and viability numbers. UK first, housing first. TestFit is US-only and enterprise-priced — the wedge is being the affordable alternative that works for a solo first-time developer and a volume architect/consultant/housebuilder alike.
+Formerly Plot Line. **Arnor is a codename only: nothing launches under it until a trademark solicitor clears it.**
 
-## Stage
-Pre-product. **Goal: fit as many compliant homes as possible on small single-road sites (up to 3 ha).**
+## What it does
+Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, checks them against the rules, costs that exact layout and says what the land is worth. Then the user can drag any of it and everything updates.
 
-- **Real schemes are benchmarks, not pass/fail gates.** Each is one valid answer out of many.
-  - At or above the real count with 0 checker failures = pass. If far above, audit it.
-  - Below the real count = investigate. Either the engine is missing something, or the real site has something we don't model.
-- **The independent checker and fuzz tests define "correct".** They must stay at 0 failures.
-- 3 ha is the only cut-off. Above it, layouts are "indicative".
-- `claude/network-generator-topology` failed its kill test. No topology or road-generator work unless Callum asks for it.
-- **Next engine item: a diagnosis of Sageston (11 vs 12).** Fern Rise is audited: the old 14 was a wrong boundary plus silently swapped terraces; like for like the engine builds 7 of the real 9. The turning-head fix on the existing double ribbon is already merged (`605317c`, 8 → 10). Any further fix needs a before/after scorecard.
-- **Next product priority: feedback from real users on the live app.**
+**The edge is the design engine.** Others already do land maps and lender comparison; a chatbot can do the sums. What we own is a checked layout with costs measured off it.
 
-Riskiest assumption — we can auto-generate a credible, buildable housing layout on small single-road UK sites up to 3 ha, fast enough to feel live as inputs change. Everything else (full persistence, auth flows, monetization, data ingestion) is deliberately deferred until Fern Rise is audited, Sageston's shortfall is explained, and 3 real users have tried the live app.
+The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
 
-A prior build of this product existed under a different design (Vite + React, WGS84 lng/lat local-plane geometry, a 12-type house catalogue, SaaS dashboard/pricing/subscription scaffolding). That app code has been reset — preserved at the `pre-reset` branch/tag, not deleted history — so a fresh frontend and layout engine could be built without the old architecture dictating the new one. The Supabase backend (auth, Postgres) is retained.
+## Settled with Callum, 22 Dec 2026
+- **The user never has to draw a road.** The engine designs; dragging is optional.
+- UK-wide from the start. Pembrokeshire is where we test, not the product.
+- Houses only. Commercial and industrial come later and need their own layout engine.
+- One project at two depths: a quick check before buying, a full pack before borrowing.
+- Launch without lending. Our cut is always disclosed and never changes a figure or the order of lenders.
+- The current look is being replaced from scratch. Don't polish it.
+- Parked: flats, commercial, planner accounts, lender integration, for-sale listings.
+
+New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
+
+## How the engine works
+`src/engine/generateLayout.ts` is the way in. Read its header first.
+- `designer.ts` tries thousands of complete road patterns, fills each with homes and keeps improving the best. It must never go back to growing one road network step by step: that failed (`claude/network-generator-topology`).
+- `userRoads.ts` fills any set of roads with homes. Designed and hand-dragged roads go through exactly the same code.
+- `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
+- The app shows a quick design in a couple of seconds, then swaps in better ones from a longer search in the background.
+
+**The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run on 2026-12-22, after house shapes were measured from approved plans and roads got 2 m pavements. 0 checker failures on every fixture. Re-run `npm run test:scorecard` and `npm run test:fixtures` (the only one that lists Gibbas Way) before relying on these numbers.
+Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
-| Scheme | Site | Real | Engine | Status | Reading |
+| Scheme | Site | Real | Old engine | Arnor | Reading |
 |---|---|---|---|---|---|
-| Fern Rise | 0.51 ha | 9 | 7 | Approved. Informed | Below: audited, straight road only |
-| Pond Bridge | 4.55 ha | 123 | 88 | Approved | Below: investigate (indicative, over 3 ha) |
-| Gibbas Way | 2.70 ha | 50 | 49 | Proposed, not approved. Informed | One below: investigate |
-| Sageston | 0.65 ha | 12 | 11 | Proposed, not approved. Informed | Below: investigate |
-| Slade Lane | 4.24 ha | 105 | 42 | Approved. Informed | Below: investigate (indicative, over 3 ha) |
-| Meads | 2.93 ha | 59 | 62 | Approved | Non-comparable (scheme includes flats) |
+| Pond Bridge | 4.55 ha | 123 | 88 | 122 | Within 1% |
+| Slade Lane | 4.23 ha | 105 | 55 | 104 | Within 1%. Test site corrected first (hedge traced across the only way through) |
+| Sageston | 0.65 ha | 12 | 11 | 13 | One more |
+| Fern Rise | 0.51 ha | 9 | 7 | 8 | One short |
+| Gibbas Way | 2.70 ha | 50 | 49 | 71 | Far above: audit before believing it |
+| Meads | 2.93 ha | 59 | 62 | 91 | Not comparable: the real scheme includes 30 flats |
 
-- Informed = already used to guide fixes or set a parameter, so not a hold-out. Fern Rise's floor plans set the 25% market-size uplift.
-- Real counts are houses and bungalows only: Slade Lane leaves out 10 flats, Meads leaves out 30.
-- Keeston Hill is also non-comparable, and is not a fixture.
-- We have 0 clean hold-outs.
+- **None of these is a blind test.** All six were in front of us while the engine was built. Beaconing Fields is still sealed: don't open it until the test is agreed.
+- Never tune a setting to hit one of these numbers.
+
+## Known gaps
+- Roads can't loop round and rejoin yet: every road is a dead end.
+- Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
+- The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
+- Homes are built 25% above the space standard, from one bungalow scheme. Slade Lane's approved house plans are nearer 6% below it. Under review.
+- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, prices and build costs wherever the site is.
 
 ## Users
 Two audiences, one tool, priced accessibly for both:
@@ -48,7 +63,7 @@ Two audiences, one tool, priced accessibly for both:
 - Coordinates: **British National Grid (EPSG:27700) metres**, not lat/lng — a UK site boundary should never need equirectangular reprojection or suffer latitude distortion; BNG is already a flat metric plane.
 
 ## Operating rules
-- First principles. Don't copy TestFit — strip each problem to physical, legal and economic truths and rebuild from there.
+- First principles. Learn from TestFit, but strip each problem to physical, legal and economic truths and rebuild from there.
 - Simplest tool that works. A new dependency needs a one-line justification, every time.
 - Best part is no part, best step is no step. Challenge every screen and every click before building it.
 - Visual style: neutral base, a few purposeful accents, colour carries meaning (e.g. compliance shown as colour — green/amber/red — never as text alone). Clean, restrained, futuristic.
@@ -61,6 +76,5 @@ Two audiences, one tool, priced accessibly for both:
 - **Parking ratio** — editable.
 - **Road width, turning head, fire/refuse access** — basic Manual-for-Streets-level checks.
 - **Boundary offsets and no-build zones** — a layout must respect them, not just the outer boundary.
-- House types for the first pass: 2-bed terrace, 3-bed semi, 4-bed detached (expand later; don't start from the old 12-type catalogue's names/assumptions).
 - Live outputs on every input change: unit count, mix, net/gross dph, total GIA, rough GDV (£/sq ft input), build cost (£/sq ft input), residual land value.
 - Compliance is shown as colour, not paragraphs of text.
