@@ -16,7 +16,7 @@ import type { BNGPolygon, LayoutResult, PlacedPlot } from "@/engine/types";
 import * as rules from "@/engine/rules";
 import { pavementPolygons } from "@/engine/pavements";
 import { GRID_AMBER, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "../gridColors";
-import { bufferStraightRoad } from "../bufferRoad";
+import { roadOutline } from "@/engine/roadPath";
 import { bngToScene, type SceneOrigin } from "./coords";
 
 /**
@@ -143,7 +143,7 @@ function addFlatPolygon(b: TriBuilder, ring: BNGPolygon, origin: SceneOrigin, co
   const pts = dedupeClosingPoint(ring).map((p) => bngToScene(p, origin));
   if (pts.length < 3) return;
   // Fan triangulation from vertex 0 — every ring here is convex
-  // (rectangles from bufferStraightRoad/plot gardens, or the user-drawn
+  // (rectangles from turning circles/plot gardens, or the user-drawn
   // boundary, which the engine already requires to place anything at
   // all), so a simple fan is correct and avoids pulling in an earcut
   // dependency for arbitrary concave polygons v0 never actually produces.
@@ -207,11 +207,11 @@ export function buildSceneGeometry(
 
   if (layout) {
     for (const rings of pavementPolygons(layout, boundary, restrictionZones)) addFlatShape(roadsB, rings, origin, PAVEMENT_COLOR, 0.015);
-    if (layout.turningHeadBng) addFlatPolygon(roadsB, layout.turningHeadBng, origin, ROAD_COLOR, 0.02);
+    for (const head of layout.turningHeadsBng ?? []) addFlatPolygon(roadsB, head, origin, ROAD_COLOR, 0.02);
   }
   for (const road of layout?.roads ?? []) {
-    const rect = bufferStraightRoad(road.centerlineBng, road.widthM);
-    if (rect) addFlatPolygon(roadsB, rect, origin, ROAD_COLOR, 0.02);
+    const outline = roadOutline(road.centerlineBng, road.widthM);
+    if (outline) addFlatShape(roadsB, [outline], origin, ROAD_COLOR, 0.02);
   }
 
   // Above roads/gardens but below the boundary outline, so a zone drawn

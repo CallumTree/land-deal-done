@@ -20,6 +20,8 @@ import {
 } from "../rules/jurisdictions/types";
 import { SIZE_TIERS, expandSizeMixToHouseMix } from "./sizeTiers";
 import { buildMixNote } from "./mixNote";
+import { layRoads } from "./roadPath";
+import { checkRoads, placeHomes } from "./userRoads";
 
 const HOUSE_TYPES: HouseTypeId[] = [
   "2-bed-terrace",
@@ -404,7 +406,8 @@ export function generateLayout(
     return null;
   }
 
-  if (userRoadLengthM !== null) {
+  const severalRoads = inputs.roadEnd !== undefined && (inputs.roadBend !== undefined || (inputs.sideRoads?.length ?? 0) > 0);
+  if (userRoadLengthM !== null && !severalRoads) {
     const problem = userRoadProblem(userRoadLengthM);
     compliance.push({
       id: "user-road",
@@ -697,7 +700,7 @@ export function generateLayout(
    * stays empty and is reported in Metrics.mixNote, rather than being
    * silently filled with a home the user didn't ask for.
    */
-  function orderTypesForMixTolerance(preferredType: HouseTypeId, placedSoFar: PlacedPlot[]): HouseTypeId[] {
+  function orderTypesForMixTolerance(preferredType: HouseTypeId, placedSoFar: { houseType: HouseTypeId }[]): HouseTypeId[] {
     const { weights, totalWeight } = mixPlan;
     const totalPlaced = placedSoFar.length;
     const deficit = (t: HouseTypeId): number => {
@@ -712,6 +715,92 @@ export function generateLayout(
     return (weights[preferredType] ?? 0) > 0 && deficit(preferredType) >= -MIX_TOLERANCE_BAND
       ? [preferredType, ...rankedByDeficit.filter((t) => t !== preferredType)]
       : rankedByDeficit;
+  }
+
+  if (severalRoads) return layHandPlacedRoads();
+
+  /** Bends and side roads: homes along every road exactly where the user drew it. */
+  function layHandPlacedRoads(): EngineOutput {
+    const sideRoads = inputs.sideRoads ?? [];
+    const worldPaths = layRoads(entrance, inputs.roadEnd!, inputs.roadBend, sideRoads);
+    const paths = worldPaths.map((p) => p.map(toLocal));
+    const { fault, headChoices } = checkRoads(paths, sideRoads, localBoundary, everythingRestrictionsLocal);
+    const roads: RoadSegment[] = worldPaths.map((centerlineBng, i) => ({
+      id: `road-${i + 1}`,
+      centerlineBng,
+      widthM: rules.ROAD_WIDTH_M,
+      pavementWidthM: pavementM,
+      ...(fault?.road === i && { broken: true }),
+    }));
+    const pass = (id: string, label: string, ruleRef: string, detail: string) => compliance.push({ id, label, status: "pass", ruleRef, detail });
+    compliance.push({
+      id: "user-road",
+      label: "Road position",
+      status: fault ? "fail" : "pass",
+      ruleRef: `Roads placed by hand — on site, clear of each other and of "Nothing here" land, bends of at least ${rules.MIN_BEND_RADIUS_M}m radius, a ${turningHeadSide}m turning circle at every dead end over ${rules.MAX_REVERSE_M}m`,
+      detail: fault?.reason ?? "The roads are where you put them, and they fit.",
+    });
+    const reserve = { percent: nonHousingReservePercent, source: nonHousingReserveSource };
+    if (fault) {
+      return finalize({ plots: [], roads, parkingSpacesBng: [] }, compliance, boundaryAreaM2, inputs, jurisdiction, t0, "none", { cause: "road-breaks-rule", reason: fault.reason }, reserve);
+    }
+
+    const placed = placeHomes(paths, headChoices, {
+      buildable: erodedLocal,
+      boundary: localBoundary,
+      nothingHere: everythingRestrictionsLocal,
+      noHomes: allHardRestrictionsLocal,
+      sideGapM,
+      backToBackM,
+      probeStepM: PROBE_STEP_M,
+      shapeOf: computePlotSpec,
+      mixCycle,
+      orderTypes: orderTypesForMixTolerance,
+      unchosenTypes,
+      draft: draftMode,
+    });
+    const plots = placed.homes.map((h, i): PlacedPlot => ({
+      id: `plot-${i + 1}`,
+      houseType: h.houseType,
+      plotBng: h.plot.map(toWorld),
+      footprintBng: h.footprint.map(toWorld),
+      gardenBng: h.garden.map(toWorld),
+      giaM2: ndssMinGia[h.houseType],
+      blockId: `block-${h.block + 1}`,
+      blockPosition: h.blockPosition,
+      blockSize: h.blockSize,
+    }));
+    const spaces = Math.max(1, Math.round(parkingRatio));
+    const parkingSpacesBng = placed.homes.flatMap(({ plot: [a, b, , d], houseType }) => {
+      const intoPlot = geo.scale(geo.normalize(geo.sub(d, a)), computePlotSpec(houseType).drivewayDepthM / 2);
+      return Array.from({ length: spaces }, (_, s) => toWorld(geo.add(geo.add(a, geo.scale(geo.sub(b, a), (s + 0.5) / spaces)), intoPlot)));
+    });
+    const mixNote = buildMixNote(inputs, mixPlan.weights, plots, placed.roomForOtherTypes);
+
+    // Every home below was tested against each of these before it was
+    // placed; scripts/invariants.ts checks them again from the finished shapes.
+    pass("turning-head", "Turning head at road end", `Manual for Streets (DfT, 2007) 6.8.3 — ${turningHeadSide}m turning circle on dead ends over ${rules.MAX_REVERSE_M}m`, `${placed.heads.length} turning circle(s) fit.`);
+    pass("road-width", "Road carriageway width", `Manual for Streets (DfT, 2007) — ${rules.ROAD_WIDTH_M}m minimum used as v0 default`, `Every road is ${rules.ROAD_WIDTH_M}m wide.`);
+    pass("road-connects-entrance", "Road connects to entrance", "Brief requirement — road-to-entrance connector", "The main road starts at the entrance and every side road joins it.");
+    if (plots.length > 0) {
+      compliance.push(pavementCheck());
+      pass("plot-frontage", "Every plot has road frontage", "Brief requirement — every plot must front a road", `${plots.length} plot(s) sit behind a pavement.`);
+      pass("plots-inside-boundary", "All plots inside boundary, clear of setbacks", `Boundary + ${rules.BOUNDARY_OFFSET_M}m offset`, "Every plot is inside the buildable area.");
+      pass("no-overlaps", "No overlaps between plots, road and parking", "Brief requirement — geometric non-overlap", "No plot overlaps another plot, a road, a pavement or a turning circle.");
+      pass("block-length", "Attached block length cap", "rules.ts MAX_BLOCK_UNITS", "Every block is within its house type's cap.");
+      pass("attached-share-wall", "Attached units genuinely share a wall", "Brief requirement — terrace/semi units must be structurally adjacent", "Attached homes share walls.");
+      pass("no-wasted-gaps", "No gap large enough for a smaller unit to fit", "Brief requirement — backtrack to a smaller type before leaving a gap empty", "Every position along every road was tried.");
+      pass("ndss-gia", "NDSS minimum GIA", "DCLG, NDSS, March 2015, Table 1", "Every home meets its minimum floor area.");
+      pass("garden-depth", "Minimum garden depth", `Brief default ${gardenDepthM}m`, `Every garden is ${gardenDepthM}m deep.`);
+      pass("back-to-back", `${backToBackM}m back-to-back distance`, `Brief default ${backToBackM}m (Essex Design Guide, 1973, convention)`, `No two homes back onto each other closer than ${backToBackM}m, house to house.`);
+      pass("parking", `Parking (${parkingRatio}/unit)`, `v0 default ${rules.PARKING_SPACES_PER_UNIT}/unit (common UK local parking SPD figure, editable)`, "Every plot is wide enough for its parking.");
+      pass("fire-access", "Fire/refuse appliance access", `Approved Document B / common ${rules.MAX_FIRE_ACCESS_DISTANCE_M}m hose-run convention`, "Every home fronts a road.");
+    }
+    compliance.push(buildRestrictionsCompliance(plots, []));
+    const zero = plots.length > 0 ? null : mixNote
+      ? ({ cause: "mix-does-not-fit", reason: mixNote } as const)
+      : ({ cause: "no-homes-along-road", reason: "The roads fit here, but there's no room for homes along them." } as const);
+    return finalize({ plots, roads, parkingSpacesBng, turningHeadsBng: placed.heads.map((h) => h.map(toWorld)) }, compliance, boundaryAreaM2, inputs, jurisdiction, t0, plots.length > 0 ? "hand-placed" : "none", zero, reserve, mixNote);
   }
 
   function depthToX(side: Side, frontageX: number, depth: number): number {
@@ -2549,12 +2638,12 @@ export function generateLayout(
     roads: roadsWorld,
     parkingSpacesBng: parkingSpacesLocal.map(toWorld),
     ...(headOffset !== null && {
-      turningHeadBng: [
+      turningHeadsBng: [[
         [bulbLeftX, headY],
         [bulbRightX, headY],
         [bulbRightX, headEndY],
         [bulbLeftX, headEndY],
-      ].map((p) => toWorld(p as BNGPoint)),
+      ].map((p) => toWorld(p as BNGPoint))],
     }),
   };
 
@@ -2630,7 +2719,7 @@ function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefined): Mi
   return { cycle: [...DEFAULT_HOUSE_TYPES], weights, totalWeight: DEFAULT_HOUSE_TYPES.length };
 }
 
-type TopologyUsed = "double" | "single-left" | "single-right" | "frontage-ribbon" | "branching-spurs" | "none";
+type TopologyUsed = Metrics["topologyUsed"];
 type ZeroHomesInfo = { cause: Metrics["zeroHomesCause"]; reason: string } | null;
 type NonHousingReserve = { percent: number; source: string | null };
 

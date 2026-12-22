@@ -110,6 +110,9 @@ export const ROAD_WIDTH_M = national.ROAD_WIDTH_M.value;
 export const PAVEMENT_WIDTH_M = national.PAVEMENT_WIDTH_M.value;
 
 /** Turning head diameter for a dead-end road. See national.ts for source. */
+export const MIN_BEND_RADIUS_M = national.MIN_BEND_RADIUS_M.value;
+export const MAX_REVERSE_M = national.MAX_REVERSE_M.value;
+export const MIN_JUNCTION_ANGLE_DEG = national.MIN_JUNCTION_ANGLE_DEG.value;
 export const TURNING_HEAD_DIAMETER_M = national.TURNING_HEAD_DIAMETER_M.value;
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling's entrance. See national.ts for source. */

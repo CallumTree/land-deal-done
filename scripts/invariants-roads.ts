@@ -1,0 +1,351 @@
+// Independent check of layouts with bends or side roads placed by hand.
+// Works only from the finished shapes and the user's inputs: it shares no
+// code with src/engine/roadPath.ts or src/engine/userRoads.ts.
+
+import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot } from "../src/engine/types";
+import { geo, rules } from "../src/engine";
+import type { InvariantResult } from "./invariants";
+
+export interface CheckContext {
+  /** The site less its offset and open-space reserve. */
+  buildable: BNGPolygon;
+  /** Zones that bar everything, and zones that bar at least houses. */
+  nothingHere: BNGPolygon[];
+  noHomes: BNGPolygon[];
+  /** Types the mix allows, each at the floor area it is really built at. */
+  types: { type: HouseTypeId; giaM2: number }[];
+}
+
+const HALF = rules.ROAD_WIDTH_M / 2;
+const FRONT = HALF + rules.PAVEMENT_WIDTH_M;
+const HEAD = rules.TURNING_HEAD_DIAMETER_M;
+const dist = (a: BNGPoint, b: BNGPoint) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const mean = (r: BNGPolygon): BNGPoint => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+
+interface Walk {
+  p: BNGPoint;
+  dir: BNGPoint;
+  along: number;
+}
+
+/** Points every `stepM` along a line, ends included, each with the direction there. */
+function walk(line: BNGPoint[], stepM: number): Walk[] {
+  const out: Walk[] = [];
+  let along = 0;
+  for (let i = 0; i < line.length - 1; i++) {
+    const len = dist(line[i], line[i + 1]);
+    if (len < 1e-9) continue;
+    const dir: BNGPoint = [(line[i + 1][0] - line[i][0]) / len, (line[i + 1][1] - line[i][1]) / len];
+    const n = Math.max(1, Math.ceil(len / stepM));
+    for (let k = 0; k < n; k++) out.push({ p: [line[i][0] + (dir[0] * len * k) / n, line[i][1] + (dir[1] * len * k) / n], dir, along: along + (len * k) / n });
+    along += len;
+    if (i === line.length - 2) out.push({ p: line[i + 1], dir, along });
+  }
+  return out;
+}
+
+const toLine = (p: BNGPoint, line: BNGPoint[]) => {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) best = Math.min(best, geo.distancePointToSegment(p, line[i - 1], line[i]));
+  return best;
+};
+const segments = (line: BNGPoint[]) => line.slice(1).map((b, i): BNGPolygon => [line[i], b]);
+
+/** Radius of the circle through three points. */
+function radius(a: BNGPoint, b: BNGPoint, c: BNGPoint): number {
+  const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return cross < 1e-9 ? Infinity : (dist(a, b) * dist(b, c) * dist(a, c)) / (2 * cross);
+}
+
+/** Do two convex shapes come nearer than `gap`? */
+const nearer = (a: BNGPolygon, b: BNGPolygon, gap: number) =>
+  geo.convexPolygonsOverlap(a, b) || (gap > 0 && geo.minDistanceBetweenPolygons(a, b) < gap);
+
+export function checkHandPlacedRoads(output: EngineOutput, boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, ctx: CheckContext): InvariantResult[] {
+  const results: InvariantResult[] = [];
+  const report = (id: string, label: string, problem: string | null) => results.push({ id, label, pass: problem === null, detail: problem ?? "ok" });
+  const { plots, roads, turningHeadsBng: heads = [], parkingSpacesBng } = output.layout;
+  const sides = inputs.sideRoads ?? [];
+  const lines = roads.map((r) => r.centerlineBng);
+  const walks = lines.map((l) => walk(l, 0.5));
+  const lengths = walks.map((w) => w[w.length - 1]?.along ?? 0);
+
+  // 1. Roads exactly where the user put them.
+  let moved: string | null = roads.length !== sides.length + 1 ? `${roads.length} roads built from ${sides.length + 1} drawn.` : null;
+  const wanted = [{ end: inputs.roadEnd!, bend: inputs.roadBend }, ...sides];
+  lines.forEach((l, i) => {
+    if (moved) return;
+    if (dist(l[l.length - 1], wanted[i].end) > 1e-6) moved = `Road ${i + 1} ends somewhere else.`;
+    if (wanted[i].bend && toLine(wanted[i].bend!, l) > 0.25) moved = `Road ${i + 1} misses its bend.`;
+    if (i === 0 ? dist(l[0], entrance) > 1e-6 : toLine(l[0], lines[sides[i - 1].from]) > 1e-3) moved = `Road ${i + 1} starts somewhere else.`;
+    if (i > 0) {
+      const parent = walks[sides[i - 1].from];
+      const at = parent.reduce((a, b) => (dist(a.p, l[0]) < dist(b.p, l[0]) ? a : b)).along / (lengths[sides[i - 1].from] || 1);
+      if (Math.abs(at - sides[i - 1].at) * lengths[sides[i - 1].from] > 0.6) moved = `Road ${i + 1} leaves its road at the wrong place.`;
+    }
+  });
+  report("user-roads", "Roads kept exactly as drawn", moved);
+  if (roads.length !== sides.length + 1) return results;
+
+  // 2. Road rules, found from the drawn lines.
+  const faults: { kind: RegExp; certain: boolean; text: string }[] = [];
+  const fault = (kind: RegExp, certain: boolean, text: string) => faults.push({ kind, certain, text });
+  // The access edge(s), and whether a point is off site on the street side of one rather than on the land next door.
+  const clockwise = boundary.reduce((s, a, i) => s + (boundary[(i + 1) % boundary.length][0] - a[0]) * (boundary[(i + 1) % boundary.length][1] + a[1]), 0) > 0;
+  const access = boundary
+    .map((a, i) => [a, boundary[(i + 1) % boundary.length]])
+    .filter(([a, b]) => geo.distancePointToSegment(entrance, a, b) <= 0.5);
+  const acrossAccess = (q: BNGPoint) =>
+    access.some(([a, b]) => {
+      const left = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b);
+      return (clockwise ? left : -left) > -0.05;
+    });
+  const onEdge = Math.min(...boundary.map((a, i) => geo.distancePointToSegment(entrance, a, boundary[(i + 1) % boundary.length])));
+  if (onEdge > 0.5) fault(/no longer starts/, true, "doesn't start on the boundary");
+  walks.forEach((w, i) => {
+    const line = lines[i];
+    const lengthM = lengths[i];
+    const which = `road ${i + 1}`;
+    if (i > 0 && lengthM < 10.1) fault(/too short/, lengthM < 9.9, `${which} is very short`);
+    if (i === 0 && lengthM < HEAD + 0.1) fault(/too short/, lengthM < HEAD - 0.1, `${which} is too short to turn in`);
+
+    // Kerbs on site; the main road's mouth may be skewed for one road width.
+    let outside = 0;
+    for (const x of [-HALF, 0, HALF]) {
+      let entered = false;
+      let run = 0;
+      for (const { p, dir, along } of walk(line, 0.1)) {
+        if (along === 0) continue;
+        const inside = geo.pointInPolygon([p[0] - dir[1] * x, p[1] + dir[0] * x], boundary);
+        entered ||= inside;
+        const q: BNGPoint = [p[0] - dir[1] * x, p[1] + dir[0] * x];
+        run = inside || (!entered && along <= rules.ROAD_WIDTH_M && acrossAccess(q)) ? 0 : run + 0.1;
+        outside = Math.max(outside, run);
+      }
+      if (!entered) outside = Infinity;
+    }
+    const poke = boundary.some((c) => {
+      const near = w.reduce((a, b) => (dist(a.p, c) < dist(b.p, c) ? a : b));
+      return near.along > rules.ROAD_WIDTH_M - 0.5 && near.along < lengthM - 0.01 && toLine(c, line) < HALF - 0.2;
+    });
+    if (outside > 0 || poke) fault(/outside the site|along the edge/, outside > 0.41, `${which} leaves the site`);
+
+    let tight = Infinity;
+    for (let k = 4; k + 4 < w.length; k++) tight = Math.min(tight, radius(w[k - 4].p, w[k].p, w[k + 4].p));
+    // Measured over 4m of a line drawn in 2.5m pieces, so good to about a fifth.
+    if (tight < rules.MIN_BEND_RADIUS_M * 1.35) fault(/too tight/, tight < rules.MIN_BEND_RADIUS_M * 0.65, `${which} bends at ${tight.toFixed(1)}m radius`);
+
+    const surface = segments(line).map(([a, b]) => {
+      const n: BNGPoint = [(-(b[1] - a[1]) / dist(a, b)) * HALF, ((b[0] - a[0]) / dist(a, b)) * HALF];
+      return [geo.add(a, n), geo.add(b, n), geo.sub(b, n), geo.sub(a, n)];
+    });
+    if (surface.some((s) => ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(s, z)))) fault(/Nothing here/, true, `${which} crosses "Nothing here" land`);
+
+    if (i > 0) {
+      const from = sides[i - 1].from;
+      // Direction across 4m of the road it leaves: a bend is drawn in short straight pieces, so one piece alone can be 4 degrees out.
+      const parent = walks[from];
+      const near = parent.reduce((best, b, k) => (dist(b.p, line[0]) < dist(parent[best].p, line[0]) ? k : best), 0);
+      const parentDir = geo.normalize(geo.sub(parent[Math.min(parent.length - 1, near + 4)].p, parent[Math.max(0, near - 4)].p));
+      const angle = (Math.acos(Math.min(1, Math.abs(geo.dot(parentDir, w[0].dir)))) * 180) / Math.PI;
+      if (angle < rules.MIN_JUNCTION_ANGLE_DEG + 4) fault(/too sharp/, angle < rules.MIN_JUNCTION_ANGLE_DEG - 4, `${which} leaves at ${angle.toFixed(0)}°`);
+    }
+    for (let j = 0; j < i; j++) {
+      const child = sides[i - 1].from === j;
+      const siblings = j > 0 && sides[j - 1].from === sides[i - 1].from;
+      let least = Infinity;
+      for (const a of w) {
+        if (child ? a.along < 12.5 : siblings && a.along < 5.6) continue;
+        for (const b of walks[j]) if (!siblings || b.along >= 5.6) least = Math.min(least, dist(a.p, b.p));
+      }
+      if (least < 2 * FRONT + 0.6) fault(/runs into/, least < 2 * FRONT - 0.6, `${which} comes within ${least.toFixed(1)}m of road ${j + 1}`);
+      // Nearer the junction the exact skip differs, so a clash there is possible, not certain.
+      if (child && w.some((a) => a.along > 9.5 && toLine(a.p, lines[j]) < 2 * FRONT)) fault(/runs into/, false, `${which} hugs road ${j + 1}`);
+    }
+
+    // Is there anywhere for a turning circle at the end?
+    if (i === 0 || lengthM > 20 + HALF) {
+      const { p: end, dir } = w[w.length - 1];
+      const spot = (x: number, back: number): BNGPoint => [end[0] - dir[1] * x - dir[0] * back, end[1] + dir[0] * x - dir[1] * back];
+      let found = false;
+      for (let x = -HEAD / 2; x <= HEAD / 2 && !found; x += 0.5) {
+        const sq = [spot(x - HEAD / 2, HEAD), spot(x + HEAD / 2, HEAD), spot(x + HEAD / 2, 0), spot(x - HEAD / 2, 0)];
+        found = geo.convexPolygonFullyInside(sq, boundary) && !ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(sq, z));
+      }
+      // Circles may also be refused for touching another road, or fit only between the engine's 2m steps.
+      fault(/turning circle/, !found, `${which} has no room to turn`);
+    }
+  });
+
+  if (output.metrics.zeroHomesCause === "road-breaks-rule") {
+    const reason = output.metrics.zeroHomesReason ?? "";
+    report("user-road", "A refused road really breaks the rule it was given", faults.some((f) => f.kind.test(reason)) ? null : `No sign of: "${reason}"`);
+    report("no-homes-on-broken-road", "No homes on a refused road", plots.length === 0 && roads.filter((r) => r.broken).length === 1 ? null : "Homes placed, or no road marked as broken.");
+    return results;
+  }
+  const missed = output.metrics.zeroHomesCause === "boundary-too-complex" ? undefined : faults.find((f) => f.certain);
+  report("user-road", "Every road rule kept, or reported", missed ? `Not reported: ${missed.text}.` : null);
+
+  // 3. Turning circles that were built.
+  let headProblem: string | null = null;
+  lines.forEach((l, i) => {
+    if (i > 0 && lengths[i] <= 20 + HALF) return;
+    const end = l[l.length - 1];
+    if (output.metrics.zeroHomesCause !== "boundary-too-complex" && !heads.some((h) => Math.min(...segments([...h, h[0]]).map(([a, b]) => geo.distancePointToSegment(end, a, b))) < 0.01)) headProblem = `Road ${i + 1} has no turning circle.`;
+  });
+  for (const h of heads) {
+    if (Math.abs(geo.area(h) - HEAD * HEAD) > 0.01) headProblem = "A turning circle is the wrong size.";
+    if (!geo.convexPolygonFullyInside(h, boundary)) headProblem = "A turning circle leaves the site.";
+    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(h, z))) headProblem = 'A turning circle is on "Nothing here" land.';
+  }
+  report("turning-circles", "A turning circle at every dead end that needs one", headProblem);
+
+  if (plots.length === 0) {
+    report("has-plots", "A plain reason for no homes", output.metrics.zeroHomesReason ? null : "No homes and no reason.");
+    return results;
+  }
+
+  // 4. Every home, against everything.
+  const garden = inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M;
+  const b2b = inputs.backToBackM ?? rules.BACK_TO_BACK_M;
+  const sideGap = rules.SIDE_GAP_TIER_M[inputs.sideGapTier ?? "tighter"];
+  const back = (p: PlacedPlot) => geo.normalize(geo.sub(mean(p.gardenBng!), mean(p.footprintBng)));
+  const spread = (poly: BNGPolygon, axis: BNGPoint) => {
+    const v = poly.map((q) => geo.dot(q, axis));
+    return [Math.min(...v), Math.max(...v)];
+  };
+  /** The land `depth` deep behind (or in front of) a shape along `axis`. */
+  const beyond = (poly: BNGPolygon, axis: BNGPoint, depth: number): BNGPolygon => {
+    const far = [...poly].sort((a, b) => geo.dot(b, axis) - geo.dot(a, axis)).slice(0, 2);
+    return [far[0], far[1], geo.add(far[1], geo.scale(axis, depth)), geo.add(far[0], geo.scale(axis, depth))];
+  };
+  const roadPieces = lines.map((l) => segments(l));
+  const toRoad = (poly: BNGPolygon, i: number, below: number) => {
+    const c = mean(poly);
+    const r = Math.max(...poly.map((q) => dist(q, c)));
+    if (toLine(c, lines[i]) - r > below) return Infinity;
+    return Math.min(...roadPieces[i].map((s) => (geo.convexPolygonsOverlap(poly, s) ? 0 : geo.minDistanceBetweenPolygons(poly, s))));
+  };
+
+  /** Each road and its pavements, piece by piece. Ends are flat: a home may stand beside the end of a road. */
+  const corridors = lines.map((l) =>
+    segments(l).map(([a, b]): BNGPolygon => {
+      const n = geo.scale([-(b[1] - a[1]) / dist(a, b), (b[0] - a[0]) / dist(a, b)], FRONT - 0.02);
+      return [geo.add(a, n), geo.add(b, n), geo.sub(b, n), geo.sub(a, n)];
+    })
+  );
+
+  let site: string | null = null;
+  let overlap: string | null = null;
+  let front: string | null = null;
+  let pavement: string | null = null;
+  let home: string | null = null;
+  let zones: string | null = null;
+  let facing: string | null = null;
+  const allowed = new Map(ctx.types.map((t) => [t.type, t.giaM2]));
+  plots.forEach((p, i) => {
+    const out = back(p);
+    const forward = geo.scale(out, -1);
+    if (!geo.convexPolygonFullyInside(p.plotBng, ctx.buildable)) site = `${p.id} leaves the buildable area.`;
+    const strip = beyond(p.plotBng, forward, rules.PAVEMENT_WIDTH_M);
+    if (!geo.convexPolygonFullyInside(strip, boundary)) pavement = `The pavement outside ${p.id} leaves the site.`;
+    let fronts = false;
+    lines.forEach((_, r) => {
+      const d = toRoad(p.plotBng, r, FRONT + rules.PAVEMENT_WIDTH_M);
+      if (d < FRONT && corridors[r].some((s) => geo.convexPolygonsOverlap(p.plotBng, s))) overlap = `${p.id} is on road ${r + 1} or its pavement.`;
+      // "Fronts" = looking straight out of the middle of the plot, this road's edge is right there.
+      const door = mean(beyond(p.plotBng, forward, 0));
+      const reach = segments([door, geo.add(door, geo.scale(forward, FRONT + 1 + 0.3))])[0];
+      if (d < FRONT + 1.02 && roadPieces[r].some((s) => geo.convexPolygonsOverlap(reach, s) || geo.minDistanceBetweenPolygons(reach, s) < 0.02)) fronts = true;
+    });
+    if (!fronts) front = `${p.id} doesn't front a road.`;
+    for (const h of heads) {
+      if (geo.convexPolygonsOverlap(p.plotBng, h)) overlap = `${p.id} is on a turning circle.`;
+      if (geo.convexPolygonsOverlap(strip, h)) pavement = `The pavement outside ${p.id} is on a turning circle.`;
+    }
+    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(p.plotBng, z) || geo.convexPolygonsOverlap(strip, z))) zones = `${p.id} is on "Nothing here" land.`;
+    if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.footprintBng, z))) zones = `${p.id}'s house is in a keep-clear zone.`;
+
+    const gia = allowed.get(p.houseType);
+    if (gia === undefined) home = `${p.id} is a type the mix didn't ask for.`;
+    else if (rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) < gia - 0.01 && geo.area(p.footprintBng) > 0) home = `${p.id} is too small.`;
+    const [g0, g1] = spread(p.gardenBng!, out);
+    const [h0, h1] = spread(p.footprintBng, out);
+    const [p0, p1] = spread(p.plotBng, out);
+    if (g1 - g0 < garden - 1e-3 || Math.abs(g0 - h1) > 1e-3 || Math.abs(p1 - g1) > 1e-3 || h0 - p0 < rules.PARKING_SPACE_DEPTH_M - 1e-3) home = `${p.id}'s garden or drive is too short.`;
+    const across: BNGPoint = [-out[1], out[0]];
+    const [w0, w1] = spread(p.plotBng, across);
+    const ratio = inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT;
+    if (w1 - w0 < ratio * rules.PARKING_SPACE_WIDTH_M - 1e-3) home = `${p.id} is too narrow for its parking.`;
+    if (parkingSpacesBng.filter((s) => geo.pointInPolygon(s, p.plotBng)).length !== Math.max(1, Math.round(ratio))) home = `${p.id} has the wrong number of parking spaces.`;
+
+    const view = beyond(p.footprintBng, out, b2b - 0.01);
+    plots.forEach((q, j) => {
+      if (i === j || dist(p.plotBng[0], q.plotBng[0]) > 90) return;
+      if (geo.dot(back(q), out) < -0.5 && geo.convexPolygonsOverlap(view, q.footprintBng)) facing = `${p.id} and ${q.id} back onto each other closer than ${b2b}m.`;
+      if (j > i && nearer(p.plotBng, q.plotBng, p.blockId === q.blockId ? 0 : sideGap - 0.01)) overlap = `${p.id} and ${q.id} overlap or have no gap.`;
+    });
+  });
+  report("inside-boundary", "All plots inside the buildable area", site);
+  report("no-overlaps", "No home on another home, a road, a pavement or a turning circle", overlap);
+  report("frontage", "Every home fronts a road, right behind its pavement", front);
+  report("pavement", "Full-width pavement outside every home", pavement);
+  report("homes", "Every home: right type, size, garden, drive and parking", home);
+  report("restrictions", "Keep-clear zones respected", zones);
+  report("back-to-back", `${b2b}m between houses that back onto each other`, facing);
+
+  let blocks: string | null = null;
+  const groups = new Map<string, PlacedPlot[]>();
+  for (const p of plots) groups.set(p.blockId, [...(groups.get(p.blockId) ?? []), p]);
+  for (const [id, g] of groups) {
+    if (g.some((p) => p.houseType !== g[0].houseType) || g.length > rules.MAX_BLOCK_UNITS[g[0].houseType] || g.length !== g[0].blockSize) blocks = `Block ${id} is too long or mixed.`;
+    const sorted = [...g].sort((a, b) => a.blockPosition - b.blockPosition);
+    for (let i = 1; i < sorted.length; i++) if (geo.minDistanceBetweenPolygons(sorted[i - 1].footprintBng, sorted[i].footprintBng) > 1e-3) blocks = `Block ${id} has a gap in it.`;
+  }
+  report("blocks", "Attached homes share walls, within the block limit", blocks);
+
+  // 5. Nowhere left where a home, with a quarter of a metre to spare each
+  // side, would fit anywhere along half a metre of road. (The engine tries
+  // every half metre, and on a bend each step also turns the home a little.)
+  let wasted: string | null = null;
+  const SPARE = 0.25;
+  const wouldFit = ({ p, dir, along }: Walk, lengthM: number, s: 1 | -1, type: HouseTypeId, giaM2: number): boolean => {
+    const out: BNGPoint = [-dir[1] * s, dir[0] * s];
+    const f = rules.footprintM(type, giaM2);
+    const half = Math.max(f.widthM, (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M) / 2 + SPARE;
+    if (along < half || lengthM - along < half) return false;
+    const at = (x: number, y: number): BNGPoint => geo.add(p, geo.add(geo.scale(dir, x), geo.scale(out, y)));
+    const rect = (y0: number, y1: number) => [at(-half, y0), at(half, y0), at(half, y1), at(-half, y1)];
+    const houseFront = FRONT + rules.PARKING_SPACE_DEPTH_M;
+    const back1 = houseFront + f.depthM + garden + SPARE;
+    const plot = rect(FRONT, back1);
+    if (!geo.convexPolygonFullyInside(plot, ctx.buildable)) return false;
+    const withPavement = rect(HALF, back1);
+    if (!geo.convexPolygonFullyInside(withPavement, boundary) || heads.some((h) => geo.convexPolygonsOverlap(withPavement, h))) return false;
+    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(withPavement, z))) return false;
+    const house = rect(houseFront - SPARE, houseFront + f.depthM + SPARE);
+    if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(house, z))) return false;
+    if (plots.some((q) => nearer(plot, q.plotBng, sideGap))) return false;
+    // Its front must sit flat enough to its own road, and clear of every road.
+    if (lines.some((_, r) => toRoad(plot, r, FRONT) < FRONT - 0.25)) return false;
+    const view = beyond(house, out, b2b);
+    return !plots.some(
+      (q) => geo.dot(back(q), out) < -0.4 && (geo.convexPolygonsOverlap(view, q.footprintBng) || geo.convexPolygonsOverlap(beyond(q.footprintBng, back(q), b2b), house))
+    );
+  };
+  if (inputs.quality !== "draft") {
+    walks.forEach((w, r) => {
+      for (const s of [1, -1] as const) {
+        for (const { type, giaM2 } of ctx.types) {
+          let fromM: number | null = null;
+          for (const step of wasted ? [] : w) {
+            if (!wouldFit(step, lengths[r], s, type, giaM2)) fromM = null;
+            else if (step.along - (fromM ??= step.along) >= 0.5) wasted = `A ${type} would fit ${step.along.toFixed(0)}m along road ${r + 1}.`;
+          }
+        }
+      }
+    });
+  }
+  report("no-wasted-gaps", "No room left along a road for another home", wasted);
+  return results;
+}

@@ -114,6 +114,12 @@ export const ROAD_WIDTH_M = s(5.5, "Manual for Streets (DfT, 2007) — commonly 
 export const PAVEMENT_WIDTH_M = s(2, "Manual for Streets (DfT, 2007), para 6.3.22 — in lightly used residential streets the minimum unobstructed width for pedestrians should generally be 2 m");
 
 /** Turning head diameter for a dead-end road, sized for a refuse/fire appliance to turn without reversing. Source: Manual for Streets (DfT, 2007). */
+/** Read from a search summary of the two guides: their sites could not be opened to check the wording. */
+export const MIN_BEND_RADIUS_M = s(20, "York and Herefordshire highway design guides — minimum centreline radius for a 5.5m, 20mph minor access road");
+/** Vehicles shouldn't have to reverse further than this. */
+export const MAX_REVERSE_M = s(20, "Manual for Streets (DfT, 2007), para 6.7.2 and 6.8.3");
+/** Sharpest angle a side road may leave at. */
+export const MIN_JUNCTION_ANGLE_DEG: Sourced<number> = { value: 60, source: UNSOURCED };
 export const TURNING_HEAD_DIAMETER_M = s(16, "Manual for Streets (DfT, 2007) — commonly cited minimum turning circle");
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling entrance. Source: Approved Document B / common UK fire & rescue access convention. */

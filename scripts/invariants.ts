@@ -6,6 +6,7 @@
 
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot, RoadSegment } from "../src/engine/types";
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
+import { checkHandPlacedRoads } from "./invariants-roads";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
 
@@ -90,6 +91,8 @@ function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
   ]);
 }
 
+/** Everything the engine's own choice of mix may build. */
+const AUTO_TYPES: HouseTypeId[] = ["2-bed-terrace", "2-bed-semi", "2-bed-detached", "3-bed-terrace", "3-bed-semi", "3-bed-detached", "4-bed-terrace", "4-bed-semi", "4-bed-detached"];
 const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"];
 
 /** Every home is a type the mix asked for; a zero-home "mix" excuse needs a mix picked by hand. */
@@ -317,6 +320,15 @@ export function checkInvariants(
   boundary = geo.stripClosingDuplicate(boundary);
   const results: InvariantResult[] = [];
   const { plots, roads } = output.layout;
+
+  if (inputs.roadEnd && (inputs.roadBend || inputs.sideRoads?.length)) {
+    return checkHandPlacedRoads(output, boundary, entrance, inputs, {
+      buildable: erodedBuildableBoundary(boundary, inputs),
+      nothingHere: everythingRestrictionPolygons(inputs),
+      noHomes: hardRestrictionPolygons(inputs),
+      types: (requestedTypes(inputs) ?? AUTO_TYPES).map((type) => ({ type, giaM2: effectiveNdssMinGiaM2(inputs, type) })),
+    });
+  }
 
   if (inputs.roadEnd) results.push(checkUserRoad(output, boundary, entrance, inputs.roadEnd, inputs));
 

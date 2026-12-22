@@ -12,8 +12,18 @@ import { floodRestrictions } from "@/lib/siteLayers/floodPolicy";
 /** See page.tsx's comment where the plot-spacing control was hidden — fixed at the one sourced tier. */
 export const FIXED_SIDE_GAP_TIER = "tighter" as const;
 
+/** The hand-placed roads as engine inputs; nothing at all when the engine chooses the road. */
+export function handRoadInputs(state: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads">): Pick<EngineInputs, "roadEnd" | "roadBend" | "sideRoads"> {
+  if (!state.roadEnd) return {};
+  return {
+    roadEnd: state.roadEnd,
+    ...(state.roadBend && { roadBend: state.roadBend }),
+    ...(state.sideRoads.length > 0 && { sideRoads: state.sideRoads }),
+  };
+}
+
 export function siteEngineInputs(
-  state: Pick<SiteState, "mixMode" | "sizeMix" | "includeBungalows" | "restrictions" | "floodOverrides" | "roadEnd">,
+  state: Pick<SiteState, "mixMode" | "sizeMix" | "includeBungalows" | "restrictions" | "floodOverrides" | "roadEnd" | "roadBend" | "sideRoads">,
   floodZones: FloodZoneLayer[],
   marketBand: MarketBand
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
@@ -25,6 +35,6 @@ export function siteEngineInputs(
     marketBand,
     sideGapTier: FIXED_SIDE_GAP_TIER,
     restrictions: [...state.restrictions, ...floodRestrictions(floodZones, state.floodOverrides)],
-    ...(state.roadEnd && { roadEnd: state.roadEnd }),
+    ...handRoadInputs(state),
   };
 }

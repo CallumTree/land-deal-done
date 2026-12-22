@@ -212,6 +212,21 @@ export interface EngineInputs {
    * choose the road.
    */
   roadEnd?: BNGPoint;
+  /** Only with roadEnd: a point the middle of the main road bends through. Omit for a straight road. */
+  roadBend?: BNGPoint;
+  /** Only with roadEnd: side roads the user added. The engine never adds, moves or drops one. */
+  sideRoads?: SideRoad[];
+}
+
+/** A side road placed by hand, dead-ending at `end`. */
+export interface SideRoad {
+  /** The road it leaves: 0 = the main road, n = the nth side road. Always an earlier one. */
+  from: number;
+  /** How far along that road it leaves, 0 to 1. */
+  at: number;
+  end: BNGPoint;
+  /** A point the middle of the road bends through; none = straight. */
+  bend?: BNGPoint;
 }
 
 export interface PlacedPlot {
@@ -239,14 +254,16 @@ export interface RoadSegment {
   widthM: number;
   /** Pavement along each side of the road, m. */
   pavementWidthM: number;
+  /** This is the hand-placed road that breaks a rule (see Metrics.zeroHomesReason). */
+  broken?: boolean;
 }
 
 export interface LayoutResult {
   plots: PlacedPlot[];
   roads: RoadSegment[];
   parkingSpacesBng: BNGPoint[];
-  /** The turning circle's square at the end of a single straight road. Absent for other road shapes. */
-  turningHeadBng?: BNGPolygon;
+  /** The turning circle's square at each road's dead end. Absent for layouts whose circles aren't drawn (branching spurs). */
+  turningHeadsBng?: BNGPolygon[];
 }
 
 export interface Metrics {
@@ -290,7 +307,7 @@ export interface Metrics {
    * last-resort fallback), and used whenever it places more homes than
    * either. See generateLayout.ts's tryBranchingSpurs.
    */
-  topologyUsed: "double" | "single-left" | "single-right" | "frontage-ribbon" | "branching-spurs" | "none";
+  topologyUsed: "hand-placed" | "double" | "single-left" | "single-right" | "frontage-ribbon" | "branching-spurs" | "none";
   /**
    * Set WHENEVER totalUnits === 0 — a plain-English, one-line reason this
    * boundary/entrance placed nothing, in the exact style "Frontage is 9m:

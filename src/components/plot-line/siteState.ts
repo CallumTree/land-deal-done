@@ -24,7 +24,8 @@
 // + base64url is "simplest tool that works," not a performance-critical
 // path.
 
-import type { BNGPoint, BNGPolygon, Restriction, RestrictionBars } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
+import { MAX_SIDE_ROADS } from "@/lib/handRoads";
 import { SIZE_TIERS, type SizeTier } from "@/engine/sizeTiers";
 import type { MixMode } from "@/hooks/useMixState";
 import { FLOOD_ZONE_IDS, type FloodOverrides } from "@/lib/siteLayers/floodPolicy";
@@ -55,6 +56,10 @@ export interface SiteState {
   floodOverrides: FloodOverrides;
   /** Far end of a road the user dragged into place (EngineInputs.roadEnd); null = the engine chooses. Added in v6. */
   roadEnd: BNGPoint | null;
+  /** Point the middle of that road bends through; null = straight. Added in v7. */
+  roadBend: BNGPoint | null;
+  /** Side roads the user added. Added in v7. */
+  sideRoads: SideRoad[];
 }
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
@@ -147,7 +152,14 @@ function packSiteState(state: SiteState): number[] {
   // endDN], relative to the first boundary point like the entrance.
   if (state.roadEnd && state.entrance && state.boundary.length > 0) {
     const [originE, originN] = state.boundary[0];
-    out.push(1, round10(state.roadEnd[0]) - round10(originE), round10(state.roadEnd[1]) - round10(originN));
+    const offset = (p: BNGPoint) => [round10(p[0]) - round10(originE), round10(p[1]) - round10(originN)];
+    out.push(1, ...offset(state.roadEnd));
+    // v7: its bend, then side roads — [hasBend, (if so) dE, dN,
+    // sideRoadCount, (per side road) from, at x 1000, endDE, endDN,
+    // hasBend, (if so) dE, dN]. All relative to the first boundary point.
+    const bend = (p: BNGPoint | null | undefined) => (p ? [1, ...offset(p)] : [0]);
+    out.push(...bend(state.roadBend), state.sideRoads.length);
+    for (const r of state.sideRoads) out.push(r.from, Math.round(r.at * 1000), ...offset(r.end), ...bend(r.bend));
   } else {
     out.push(0);
   }
@@ -254,12 +266,40 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
   }
 
   let roadEnd: BNGPoint | null = null;
+  let roadBend: BNGPoint | null = null;
+  const sideRoads: SideRoad[] = [];
   // Missing flag = an older auto-save on the tolerant localStorage path.
   if (formatVersion >= 6 && rest[cursor++] === 1) {
     const dE = rest[cursor++];
     const dN = rest[cursor++];
     if (dE === undefined || dN === undefined || !entrance) return null;
-    roadEnd = [(round10(boundary[0][0]) + dE) / COORD_SCALE, (round10(boundary[0][1]) + dN) / COORD_SCALE];
+    const from = (e: number, n: number): BNGPoint => [(round10(boundary[0][0]) + e) / COORD_SCALE, (round10(boundary[0][1]) + n) / COORD_SCALE];
+    roadEnd = from(dE, dN);
+
+    if (formatVersion >= 7) {
+      const next = () => rest[cursor++];
+      /** A point, null for "no bend", or undefined if the numbers run out. */
+      const readBend = (): BNGPoint | null | undefined => {
+        const flag = next();
+        if (flag === 0) return null;
+        const [e, n] = [next(), next()];
+        return flag !== 1 || e === undefined || n === undefined ? undefined : from(e, n);
+      };
+      // Nothing left = a v6-era auto-save: a straight road, no side roads.
+      if (rest[cursor] !== undefined) {
+        const bend = readBend();
+        const count = next();
+        if (bend === undefined || count === undefined || count < 0 || count > MAX_SIDE_ROADS) return null;
+        roadBend = bend;
+        for (let i = 0; i < count; i++) {
+          const [parent, at, e, n] = [next(), next(), next(), next()];
+          const sideBend = readBend();
+          if (n === undefined || sideBend === undefined) return null;
+          if (!Number.isInteger(parent) || parent < 0 || parent > i || at < 0 || at > 1000) return null;
+          sideRoads.push({ from: parent, at: at / 1000, end: from(e, n), ...(sideBend && { bend: sideBend }) });
+        }
+      }
+    }
   }
 
   return {
@@ -271,6 +311,8 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     restrictions,
     floodOverrides,
     roadEnd,
+    roadBend,
+    sideRoads,
   };
 }
 
@@ -305,8 +347,10 @@ function base64UrlDecode(s: string): string {
 // i.e. every flood zone on its default.
 // 6 = a hand-placed road's far end appended last — a v1-5 link decodes
 // with none, i.e. the engine chooses the road, as it always did.
+// 7 = that road's bend and any side roads appended last — a v6 link
+// decodes to the same one straight road.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 6;
+export const HASH_FORMAT_VERSION = 7;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {
