@@ -39,12 +39,16 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 | Sageston | 0.65 ha | 12 | 11 | 13 | One more |
 | Fern Rise | 0.51 ha | 9 | 7 | 8 | One short |
 | Gibbas Way | 2.70 ha | 50 | 49 | 71 | Far above: audit before believing it |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 112 | **Failed the blind test: 38% over.** 39 of the real homes are bungalows, our default mix has none. Given the real mix: 83 |
 | Meads | 2.93 ha | 59 | 62 | 91 | Not comparable: the real scheme includes 30 flats |
 
-- **None of these is a blind test.** All six were in front of us while the engine was built. Beaconing Fields is still sealed: don't open it until the test is agreed.
+- **Beaconing Fields was the only blind test, and it failed.** Rules, run and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md`. The other six were in front of us while the engine was built. No sealed site is left in this repo: the next blind test needs new ones.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
+- **The default count is a ceiling, not a likely number.** It packs in the most homes the rules allow, using a mix with no bungalows and no garages. Don't show it to users as what they'd get.
+- A chosen mix drifts: asked for 4 two-bed terraces in 81, it drew 16.
+- Only one entrance is possible.
 - Roads can't loop round and rejoin yet: every road is a dead end.
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.

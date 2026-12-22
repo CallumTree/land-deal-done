@@ -23,3 +23,23 @@ Written before any file for this site was opened.
 
 - 22 Dec 2026, engine identical to `ea98786`, inputs locked in commit `4f851da`, one run of 6000 tries, 16.5 seconds.
 - **112 homes, 669m of road, 37% open land, 0 rule breaks.** Drawing: `source/beaconing-fields/blind-run-result.svg`.
+
+## The answer (opened after the run was pushed)
+
+**81 homes, no flats. Arnor's 112 is 38% over. Result: NOT A PASS.**
+
+- Over 125%, so by the rules above it is "too good: audit".
+- It lost to the yardstick: a flat 22 per hectare gives 89, which is 10% out.
+- Rule breaks: 0, as required.
+
+## Why (diagnosis only: none of this changes the result)
+
+- 39 of the 81 real homes are bungalows, most with garages, on wide plots. Arnor's default mix has none, so it drew narrow two-storey homes in tight rows.
+- Same engine, same site, given the real mix as its target: **83 homes**, 0 rule breaks.
+- That 83 flatters it. It drifted off the mix it was given (33 bungalows, not 39; 16 two-bed terraces, not 4), it draws no garages, and it leaves most of the north-west corner empty where the real scheme has about 9 homes off a second entrance. Those errors partly cancel.
+
+## What it tells us
+
+1. Which homes get built moves the count more than the road pattern does. The mix has to be a question the user sees, not a hidden default.
+2. "Most homes the rules allow" is a ceiling, not what a scheme will get. The app must not show it as the likely number.
+3. One entrance isn't enough: real sites this size can have two.
