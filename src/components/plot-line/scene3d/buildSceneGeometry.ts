@@ -14,7 +14,8 @@
 import * as THREE from "three";
 import type { BNGPolygon, LayoutResult, PlacedPlot } from "@/engine/types";
 import * as rules from "@/engine/rules";
-import { GRID_AMBER, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, ROAD_GREY_BLUE } from "../gridColors";
+import { pavementPolygons } from "@/engine/pavements";
+import { GRID_AMBER, GRID_KEEPCLEAR, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "../gridColors";
 import { bufferStraightRoad } from "../bufferRoad";
 import { bngToScene, type SceneOrigin } from "./coords";
 
@@ -151,6 +152,16 @@ function addFlatPolygon(b: TriBuilder, ring: BNGPolygon, origin: SceneOrigin, co
   }
 }
 
+/** Any flat polygon, holes included (three.js carries its own triangulator). */
+function addFlatShape(b: TriBuilder, rings: BNGPolygon[], origin: SceneOrigin, color: [number, number, number], y: number) {
+  const [outer, ...holes] = rings.map((r) => dedupeClosingPoint(r).map((p) => new THREE.Vector2(...bngToScene(p, origin))));
+  const all = [outer, ...holes].flat();
+  for (const tri of THREE.ShapeUtils.triangulateShape(outer, holes)) {
+    const [p, q, r] = tri.map((i): [number, number, number] => [all[i].x, y, all[i].y]);
+    pushTri(b, p, q, r, color);
+  }
+}
+
 export interface SceneGeometries {
   homes: THREE.BufferGeometry | null;
   roads: THREE.BufferGeometry | null;
@@ -172,6 +183,7 @@ export interface SceneGeometries {
 
 const GARDEN_COLOR: [number, number, number] = hexToRgb01("#27573f"); // a dark, desaturated green — distinct from the neon GRID_GREEN used for live/entrance accents, since a flat ground slab rendered at full neon brightness would fight with the homes for attention.
 const ROAD_COLOR: [number, number, number] = hexToRgb01(ROAD_GREY_BLUE);
+const PAVEMENT_COLOR: [number, number, number] = hexToRgb01(PAVEMENT_GREY_BLUE);
 const RESTRICTION_COLOR: [number, number, number] = hexToRgb01(GRID_KEEPCLEAR);
 const BOUNDARY_Y = 0.05;
 
@@ -193,6 +205,10 @@ export function buildSceneGeometry(
     if (plot.gardenBng) addFlatPolygon(gardensB, plot.gardenBng, origin, GARDEN_COLOR, 0.01);
   }
 
+  if (layout) {
+    for (const rings of pavementPolygons(layout, boundary, restrictionZones)) addFlatShape(roadsB, rings, origin, PAVEMENT_COLOR, 0.015);
+    if (layout.turningHeadBng) addFlatPolygon(roadsB, layout.turningHeadBng, origin, ROAD_COLOR, 0.02);
+  }
   for (const road of layout?.roads ?? []) {
     const rect = bufferStraightRoad(road.centerlineBng, road.widthM);
     if (rect) addFlatPolygon(roadsB, rect, origin, ROAD_COLOR, 0.02);

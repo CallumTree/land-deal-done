@@ -106,6 +106,9 @@ export const PARKING_SPACE_DEPTH_M = national.PARKING_SPACE_DEPTH_M.value;
 /** Minimum carriageway width for a short access road serving housing. See national.ts for source. */
 export const ROAD_WIDTH_M = national.ROAD_WIDTH_M.value;
 
+/** Pavement width each side of a new road. See national.ts for source. */
+export const PAVEMENT_WIDTH_M = national.PAVEMENT_WIDTH_M.value;
+
 /** Turning head diameter for a dead-end road. See national.ts for source. */
 export const TURNING_HEAD_DIAMETER_M = national.TURNING_HEAD_DIAMETER_M.value;
 

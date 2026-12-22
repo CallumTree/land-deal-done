@@ -355,6 +355,9 @@ export function generateLayout(
 
   const maxBoundaryY = Math.max(...localBoundary.map((p) => p[1]));
   const roadHalfWidth = rules.ROAD_WIDTH_M / 2;
+  const pavementM = rules.PAVEMENT_WIDTH_M;
+  /** Road centreline to the front of a plot: half the road, then the pavement. */
+  const plotFrontM = roadHalfWidth + pavementM;
   const turningHeadSide = rules.TURNING_HEAD_DIAMETER_M;
 
   /**
@@ -412,7 +415,7 @@ export function generateLayout(
     });
     if (problem) {
       return finalize(
-        { plots: [], roads: [{ id: "road-1", centerlineBng: [entrance, inputs.roadEnd!], widthM: rules.ROAD_WIDTH_M }], parkingSpacesBng: [] },
+        { plots: [], roads: [{ id: "road-1", centerlineBng: [entrance, inputs.roadEnd!], widthM: rules.ROAD_WIDTH_M, pavementWidthM: pavementM }], parkingSpacesBng: [] },
         compliance,
         boundaryAreaM2,
         inputs,
@@ -423,6 +426,16 @@ export function generateLayout(
         { percent: nonHousingReservePercent, source: nonHousingReserveSource }
       );
     }
+  }
+
+  function pavementCheck(): ComplianceCheck {
+    return {
+      id: "pavement",
+      label: "Pavement",
+      status: "pass",
+      ruleRef: `Manual for Streets (DfT, 2007), para 6.3.22 — ${pavementM}m each side`,
+      detail: `A ${pavementM}m pavement runs in front of every home.`,
+    };
   }
 
   /** Why a road placed by hand can't be built where it is, in plain English, or null if it can. */
@@ -818,6 +831,11 @@ export function generateLayout(
     }
   }
 
+  /** The pavement outside a home must be on site and off "Nothing here" land. */
+  function pavementClear(stripLocal: BNGPolygon): boolean {
+    return geo.convexPolygonFullyInside(stripLocal, localBoundary) && !overlapsEverythingRestriction(stripLocal);
+  }
+
   // Does a block of `blockSize` units of `houseType` fit with its first
   // unit starting exactly at `yStart` (no searching)? Checked, not placed.
   function fitsBlockAt(
@@ -827,7 +845,7 @@ export function generateLayout(
     yStart: number
   ): { fits: boolean; frontageX: number; rearX: number; spec: PlotSpec } {
     const spec = computePlotSpec(houseType);
-    const frontageX = side === "left" ? -roadHalfWidth : roadHalfWidth;
+    const frontageX = side === "left" ? -plotFrontM : plotFrontM;
     const rearX = depthToX(side, frontageX, spec.totalDepthM);
     const blockWidth = spec.frontageWidthM * blockSize;
     const sideCeiling = side === "left" ? maxPlotFrontageYLeft : maxPlotFrontageYRight;
@@ -848,6 +866,10 @@ export function generateLayout(
       // "everything"-bars zones for the whole plot, footprint included).
       const footprintRect = buildPlotRect(side, driveX, houseX, uStart, uEnd);
       if (overlapsAnyHardRestriction(footprintRect)) {
+        return { fits: false, frontageX, rearX, spec };
+      }
+      // Last: rarely the reason a home doesn't fit, so rarely worth the time.
+      if (!pavementClear(buildPlotRect(side, depthToX(side, frontageX, -pavementM), frontageX, uStart, uEnd))) {
         return { fits: false, frontageX, rearX, spec };
       }
     }
@@ -1139,14 +1161,10 @@ export function generateLayout(
    * endpoints are already at y≈0.
    */
   function findEntranceEdgeLocalXRange(): { minX: number; maxX: number } | null {
-    const n = localBoundary.length;
-    for (let i = 0; i < n; i++) {
-      const a = localBoundary[i];
-      const b = localBoundary[(i + 1) % n];
-      if (geo.distancePointToSegment([0, 0], a, b) <= 0.5) {
-        return { minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]) };
-      }
-    }
+    const i = geo.nearestEdgeIndex(localBoundary, [0, 0]);
+    const a = localBoundary[i];
+    const b = localBoundary[(i + 1) % localBoundary.length];
+    if (geo.distancePointToSegment([0, 0], a, b) <= 0.5) return { minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]) };
     return null;
   }
 
@@ -1519,7 +1537,7 @@ export function generateLayout(
    * spine (same dirX) must sit far enough apart, centre-to-centre, that
    * their outward-facing plot rows (each up to `largestTotalDepthM`
    * deep, plus the spur's OWN road corridor on each side of its
-   * centreline — a plot's rear sits at `roadHalfWidth + totalDepthM`
+   * centreline — a plot's rear sits at `plotFrontM + totalDepthM`
    * from its spur's originY, not just `totalDepthM`) can never come
    * closer than `backToBackM` — this is exactly how the estate-road
    * ribbon's own rows stay compliant by construction (always backing
@@ -1532,7 +1550,7 @@ export function generateLayout(
    */
   function tryBranchingSpurs(): BranchingResult | null {
     const largestTotalDepthM = Math.max(...HOUSE_TYPES.map((t) => computePlotSpec(t).totalDepthM));
-    const spurSpacingM = 2 * (roadHalfWidth + largestTotalDepthM) + backToBackM;
+    const spurSpacingM = 2 * (plotFrontM + largestTotalDepthM) + backToBackM;
 
     const allPlots: PlacedPlot[] = [];
     let roomForOtherTypes = false;
@@ -1624,8 +1642,9 @@ export function generateLayout(
       if (!headFits) return null;
 
       const spurPlots: PlacedPlot[] = [];
-      let cursorNorth = 0;
-      let cursorSouth = 0;
+      // Clear of the spine's own pavement.
+      let cursorNorth = pavementM;
+      let cursorSouth = pavementM;
       let cycleIndexNorth = 0;
       let cycleIndexSouth = 0;
 
@@ -1636,7 +1655,7 @@ export function generateLayout(
         uStart: number
       ): { fits: boolean; frontageV: number; rearV: number; spec: PlotSpec } {
         const spec = computePlotSpec(houseType);
-        const frontageV = side === "north" ? roadHalfWidth : -roadHalfWidth;
+        const frontageV = side === "north" ? plotFrontM : -plotFrontM;
         const rearV = side === "north" ? frontageV + spec.totalDepthM : frontageV - spec.totalDepthM;
         const driveV = side === "north" ? frontageV + spec.drivewayDepthM : frontageV - spec.drivewayDepthM;
         const houseV = side === "north" ? driveV + spec.footprintDepthM : driveV - spec.footprintDepthM;
@@ -1651,6 +1670,10 @@ export function generateLayout(
           }
           const footprintRect = spurRectMain(side, driveV, houseV, bStart, bEnd, originY, dirX);
           if (overlapsAnyHardRestriction(footprintRect)) {
+            return { fits: false, frontageV, rearV, spec };
+          }
+          const kerbV = side === "north" ? roadHalfWidth : -roadHalfWidth;
+          if (!pavementClear(spurRectMain(side, kerbV, frontageV, bStart, bEnd, originY, dirX))) {
             return { fits: false, frontageV, rearV, spec };
           }
         }
@@ -1793,13 +1816,14 @@ export function generateLayout(
     const allRoadRectsLocal = [spineRectLocal, ...spurRectsLocal];
 
     const roads: RoadSegment[] = [
-      { id: "spine", centerlineBng: ([[0, 0], [0, ySpineEnd]] as BNGPolygon).map(toWorld), widthM: rules.ROAD_WIDTH_M },
+      { id: "spine", centerlineBng: ([[0, 0], [0, ySpineEnd]] as BNGPolygon).map(toWorld), widthM: rules.ROAD_WIDTH_M, pavementWidthM: pavementM },
       ...spurRoadsLocal.map((s, i) => ({
         id: `spur-${i + 1}`,
         centerlineBng: ([spurToMain(0, 0, s.originY, s.dirX), spurToMain(s.lengthU + turningHeadSide, 0, s.originY, s.dirX)] as BNGPolygon).map(
           toWorld
         ),
         widthM: rules.ROAD_WIDTH_M,
+        pavementWidthM: pavementM,
       })),
     ];
 
@@ -1816,7 +1840,7 @@ export function generateLayout(
     });
 
     const frontageOk = allPlots.every((p) =>
-      allRoadRectsLocal.some((r) => geo.minDistanceBetweenPolygons(p.plotBng.map(toLocal), r) <= 1e-2)
+      allRoadRectsLocal.some((r) => Math.abs(geo.minDistanceBetweenPolygons(p.plotBng.map(toLocal), r) - pavementM) <= 1e-2)
     );
     branchCompliance.push({
       id: "plot-frontage",
@@ -1824,8 +1848,8 @@ export function generateLayout(
       status: frontageOk ? "pass" : "fail",
       ruleRef: "Brief requirement — every plot must front the access road (here, its own spur)",
       detail: frontageOk
-        ? `${allPlots.length} plot(s) all touch their own spur's road corridor.`
-        : "At least one plot does not touch any road corridor.",
+        ? `${allPlots.length} plot(s) all sit behind the ${pavementM}m pavement of their own spur.`
+        : "At least one plot is not on any road's pavement.",
     });
 
     const roadConnectsEntrance = geo.pointInPolygon([0, 0], spineRectLocal);
@@ -2073,6 +2097,7 @@ export function generateLayout(
       ruleRef: `Manual for Streets (DfT, 2007) — ${rules.ROAD_WIDTH_M}m minimum used as v0 default`,
       detail: `Spine and every spur modelled at a constant ${rules.ROAD_WIDTH_M}m width.`,
     });
+    branchCompliance.push(pavementCheck());
 
     branchCompliance.push(buildRestrictionsCompliance(allPlots, allRoadRectsLocal));
 
@@ -2100,7 +2125,7 @@ export function generateLayout(
   const erodedLeftExtentM = -Math.min(...erodedXs); // room from X=0 going left (more negative)
   const erodedRightExtentM = Math.max(...erodedXs); // room from X=0 going right
   const bestSideExtentM = Math.max(erodedLeftExtentM, erodedRightExtentM);
-  const requiredSideDepthM = roadHalfWidth + smallestTotalDepthM;
+  const requiredSideDepthM = plotFrontM + smallestTotalDepthM;
   compliance.push({
     id: "topology",
     label: "Road/plot topology used",
@@ -2113,7 +2138,7 @@ export function generateLayout(
           ? "Double-loading fit nothing; fell back to a single-sided ribbon (left side only)."
           : topology === "single-right"
             ? "Double-loading fit nothing; fell back to a single-sided ribbon (right side only)."
-            : `No topology fits any house type. The best side has ${bestSideExtentM.toFixed(1)}m of room from the road's centreline. Even the smallest unit needs half the road (${roadHalfWidth.toFixed(1)}m) + driveway/footprint/garden (${smallestTotalDepthM.toFixed(1)}m) = ${requiredSideDepthM.toFixed(1)}m — short by ${(requiredSideDepthM - bestSideExtentM).toFixed(1)}m.`,
+            : `No topology fits any house type. The best side has ${bestSideExtentM.toFixed(1)}m of room from the road's centreline. Even the smallest unit needs half the road and a pavement (${plotFrontM.toFixed(1)}m) + driveway/footprint/garden (${smallestTotalDepthM.toFixed(1)}m) = ${requiredSideDepthM.toFixed(1)}m — short by ${(requiredSideDepthM - bestSideExtentM).toFixed(1)}m.`,
   });
 
   const mixNote = buildMixNote(inputs, mixPlan.weights, plots, state.roomForOtherTypes);
@@ -2137,7 +2162,7 @@ export function generateLayout(
     } else if (bestSideExtentM < requiredSideDepthM) {
       zeroHomesInfo = {
         cause: "frontage-too-narrow",
-        reason: `Frontage is ${bestSideExtentM.toFixed(0)}m: a road and one plot need about ${requiredSideDepthM.toFixed(0)}m.`,
+        reason: `Frontage is ${bestSideExtentM.toFixed(0)}m: a road, pavement and one plot need about ${requiredSideDepthM.toFixed(0)}m.`,
       };
     } else {
       // Both the turning-head fit and the aggregate side-depth checks
@@ -2173,6 +2198,7 @@ export function generateLayout(
       id: "road-1",
       centerlineBng: inputs.roadEnd ? [entrance, inputs.roadEnd] : roadCenterlineLocal.map(toWorld),
       widthM: rules.ROAD_WIDTH_M,
+      pavementWidthM: pavementM,
     },
   ];
 
@@ -2206,6 +2232,7 @@ export function generateLayout(
     ruleRef: `Manual for Streets (DfT, 2007) — ${rules.ROAD_WIDTH_M}m minimum used as v0 default`,
     detail: `Road modelled at a constant ${rules.ROAD_WIDTH_M}m width.`,
   });
+  compliance.push(pavementCheck());
 
   // --- Road connects to entrance: by construction, but verify for real ---
   const roadPolygonLocal: BNGPolygon = [
@@ -2234,7 +2261,7 @@ export function generateLayout(
   // --- Every plot has road frontage ---
   const frontageTolerance = 1e-3;
   const frontageOk = plots.every(
-    (p) => geo.minDistanceBetweenPolygons(fullPlotRectLocal(p), roadPolygonLocal) <= frontageTolerance
+    (p) => Math.abs(geo.minDistanceBetweenPolygons(fullPlotRectLocal(p), roadPolygonLocal) - pavementM) <= frontageTolerance
   );
   compliance.push({
     id: "plot-frontage",
@@ -2244,8 +2271,8 @@ export function generateLayout(
     detail:
       plots.length > 0
         ? frontageOk
-          ? `${plots.length} plot(s) all touch the road corridor.`
-          : "At least one plot does not touch the road corridor."
+          ? `${plots.length} plot(s) all sit right behind the ${pavementM}m pavement.`
+          : "At least one plot is not right behind the pavement."
         : "No plots placed.",
   });
 

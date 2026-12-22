@@ -27,6 +27,8 @@ export const GRID_CYAN = "#19f6ff";
 export const GRID_AMBER = "#ffb020";
 export const GRID_GREEN = "#27ff8a";
 export const ROAD_GREY_BLUE = "#4b5a7a";
+/** Pavement: a paler step up from the road beside it. */
+export const PAVEMENT_GREY_BLUE = "#9aa7c2";
 /** A hand-placed road that breaks a rule. Same red as the compliance dot. */
 export const GRID_RED = "#ff3b5c";
 /**

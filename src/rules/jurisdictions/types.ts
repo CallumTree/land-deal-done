@@ -174,6 +174,7 @@ export interface NationalPlanningBaseline {
   backToBackM: Sourced<number>;
   minGardenDepthM: Sourced<number>;
   roadWidthM: Sourced<number>;
+  pavementWidthM: Sourced<number>;
   turningHeadDiameterM: Sourced<number>;
   maxFireAccessDistanceM: Sourced<number>;
   parkingSpacesPerUnit: Sourced<number>;

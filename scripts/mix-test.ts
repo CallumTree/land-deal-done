@@ -26,12 +26,12 @@ const rect = (w: number, d: number): BNGPolygon => [[200000, 200000], [200000 + 
 }
 {
   // Deep enough for a 2-bed plot, not for a 5-bed one.
-  const out = generateLayout(rect(54, 25), [200027, 200000], { sizeMix: { XL: 1 } });
+  const out = generateLayout(rect(62, 25), [200031, 200000], { sizeMix: { XL: 1 } });
   check("a mix that can't fit at all gives zero homes and a mix reason", out.metrics.totalUnits === 0 && out.metrics.zeroHomesCause === "mix-does-not-fit", `${out.metrics.totalUnits} ${out.metrics.zeroHomesReason}`);
   console.log(`        "${out.metrics.zeroHomesReason}"`);
 }
 {
-  const out = generateLayout(rect(80, 120), [200040, 200000], { sizeMix: { Small: 1, Medium: 1 } });
+  const out = generateLayout(rect(80, 160), [200040, 200000], { sizeMix: { Small: 1, Medium: 1 } });
   check("a mix that fits gives no note", out.metrics.totalUnits > 0 && out.metrics.mixNote === null, String(out.metrics.mixNote));
 }
 

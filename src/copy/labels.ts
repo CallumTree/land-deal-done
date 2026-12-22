@@ -60,6 +60,10 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
       warn: "No homes were placed, so there's no road to check.",
     },
   },
+  pavement: {
+    title: "Pavement",
+    copy: { pass: "Every home has a 2m pavement in front of it." },
+  },
   "road-width": {
     title: "Road width",
     copy: { pass: "The access road is wide enough for two-way traffic." },
