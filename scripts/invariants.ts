@@ -4,7 +4,7 @@
 // is a hard FAIL regardless of unit count, per the brief: "no compliance
 // green on a rule violation."
 
-import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot } from "../src/engine/types";
+import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot, RoadSegment } from "../src/engine/types";
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
@@ -283,6 +283,31 @@ function checkUserRoad(output: EngineOutput, boundary: BNGPolygon, entrance: BNG
   return done(true, "Road kept exactly as placed; it stays on site and its turning circle fits clear of every home.");
 }
 
+/**
+ * Every home on a new road has a full-width pavement outside it: on site,
+ * off "Nothing here" land, and with no plot on it. Measured from each
+ * plot's own shape, stepping forward from its front edge.
+ */
+function checkPavement(plots: PlacedPlot[], roads: RoadSegment[], boundary: BNGPolygon, inputs: EngineInputs): InvariantResult {
+  const width = rules.PAVEMENT_WIDTH_M;
+  const nothingHere = everythingRestrictionPolygons(inputs);
+  const mid = (ring: BNGPolygon): BNGPoint => geo.scale(ring.reduce((s, p) => geo.add(s, p), [0, 0] as BNGPoint), 1 / ring.length);
+  let problem: string | null = null;
+  for (const p of plots) {
+    const out = geo.normalize(geo.sub(mid(p.footprintBng), mid(p.gardenBng!)));
+    const byDepth = [...p.plotBng].sort((a, b) => geo.dot(b, out) - geo.dot(a, out));
+    const [a, b] = byDepth;
+    const step = geo.scale(out, width);
+    const strip = [a, b, geo.add(b, step), geo.add(a, step)];
+    if (!geo.convexPolygonFullyInside(strip, boundary)) problem = `The pavement outside ${p.id} leaves the site.`;
+    else if (nothingHere.some((r) => geo.convexPolygonsOverlap(strip, r))) problem = `The pavement outside ${p.id} crosses "Nothing here" land.`;
+    for (const r of roads) {
+      if (geo.convexPolygonsOverlap(p.plotBng, roadRect(r.centerlineBng, r.widthM + 2 * width - 0.02))) problem = `${p.id} stands on a pavement.`;
+    }
+  }
+  return { id: "pavement", label: "Full-width pavement outside every home", pass: problem === null, detail: problem ?? `Every home has a ${width}m pavement in front, on site and clear.` };
+}
+
 export function checkInvariants(
   output: EngineOutput,
   boundary: BNGPolygon,
@@ -294,6 +319,8 @@ export function checkInvariants(
   const { plots, roads } = output.layout;
 
   if (inputs.roadEnd) results.push(checkUserRoad(output, boundary, entrance, inputs.roadEnd, inputs));
+
+  if (roads.length > 0 && plots.length > 0) results.push(checkPavement(plots, roads, boundary, inputs));
 
   if (plots.length === 0) {
     // A zero-plot result is only a genuine invariant failure if the
@@ -323,7 +350,7 @@ export function checkInvariants(
   // branch below rather than forcing a road-direction fiction onto a
   // topology that has none. Dedicated, fully independent recheck.
   if (output.metrics.topologyUsed === "branching-spurs") {
-    return checkBranchingInvariants(output, boundary, entrance, inputs);
+    return [...results, ...checkBranchingInvariants(output, boundary, entrance, inputs)];
   }
 
   const road = roads[0];
@@ -388,14 +415,10 @@ export function checkInvariants(
   // entranceEdgeFrame uses) and check plots front THAT instead.
   let entranceEdge: { a: BNGPoint; b: BNGPoint } | null = null;
   if (isFrontageRibbon) {
-    for (let i = 0; i < boundary.length; i++) {
-      const a = boundary[i];
-      const b = boundary[(i + 1) % boundary.length];
-      if (geo.distancePointToSegment(entrance, a, b) <= 0.5) {
-        entranceEdge = { a, b };
-        break;
-      }
-    }
+    const nearest = boundary
+      .map((a, i) => ({ a, b: boundary[(i + 1) % boundary.length] }))
+      .sort((x, y) => geo.distancePointToSegment(entrance, x.a, x.b) - geo.distancePointToSegment(entrance, y.a, y.b))[0];
+    if (geo.distancePointToSegment(entrance, nearest.a, nearest.b) <= 0.5) entranceEdge = nearest;
   }
   const frontageOk = isFrontageRibbon
     ? entranceEdge != null &&
@@ -403,7 +426,7 @@ export function checkInvariants(
         const d = geo.minDistanceBetweenPolygons(fullPlotRect(p), [entranceEdge!.a, entranceEdge!.b, entranceEdge!.b, entranceEdge!.a]);
         return Math.abs(d - rules.BOUNDARY_OFFSET_M) <= 1e-1;
       })
-    : roadPoly != null && plots.every((p) => geo.minDistanceBetweenPolygons(fullPlotRect(p), roadPoly) <= 1e-2);
+    : roadPoly != null && plots.every((p) => Math.abs(geo.minDistanceBetweenPolygons(fullPlotRect(p), roadPoly) - rules.PAVEMENT_WIDTH_M) <= 1e-2);
   results.push({
     id: "frontage",
     label: "Every plot has road frontage",
@@ -411,10 +434,10 @@ export function checkInvariants(
     detail: frontageOk
       ? isFrontageRibbon
         ? "All plots front the existing boundary edge, offset by the standard boundary setback."
-        : "All plots touch the road."
+        : "Every plot sits right behind a full-width pavement."
       : isFrontageRibbon
         ? "At least one plot does not correctly front the existing boundary edge."
-        : "At least one plot does not touch the road.",
+        : "At least one plot is not right behind a full-width pavement.",
   });
 
   const roadConnectsEntrance = isFrontageRibbon
@@ -436,16 +459,14 @@ export function checkInvariants(
   // 4. NDSS GIA, garden depth, back-to-back — recomputed from geometry, not the engine's claimed metrics.
   const ndss: Record<HouseTypeId, number> = { ...rules.NDSS_MIN_GIA_M2, ...inputs.ndssMinGiaM2 };
   const ndssOk = plots.every((p) => {
-    const footprintArea = geo.area(p.footprintBng);
-    const storeys = rules.STOREYS[p.houseType];
-    return footprintArea * storeys >= ndss[p.houseType] - 1e-6;
+    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= ndss[p.houseType] - 1e-6;
   });
   results.push({
     id: "ndss",
     label: "NDSS minimum GIA",
     pass: ndssOk,
     detail: ndssOk
-      ? "Every plot's footprint area × storeys meets its NDSS minimum."
+      ? "Every home's internal floor area (footprint less walls, × storeys) meets its NDSS minimum."
       : "At least one plot's recomputed GIA is below its NDSS minimum.",
   });
 
@@ -584,8 +605,7 @@ export function checkInvariants(
   const smallestFrontageWidthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
-      const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
-      const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
+      const footprintWidthM = rules.footprintM(t, giaM2).widthM;
       const parkingWidthM = (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M;
       return Math.max(footprintWidthM, parkingWidthM);
     })
@@ -645,14 +665,15 @@ export function checkInvariants(
         const buildable = erodedBuildableBoundary(boundary, inputs);
         const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).some((t) => {
           const width = Math.max(
-            effectiveNdssMinGiaM2(inputs, t) / rules.STOREYS[t] / rules.ASSUMED_FOOTPRINT_DEPTH_M[t],
+            rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM,
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
           );
-          const depth = rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + gardenDepthRequired;
+          const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).depthM + gardenDepthRequired;
           const front = sideSign > 0 ? depthMin : depthMax;
           for (let y = sideBlocks[i].yEnd + rules.SIDE_GAP_M; y + width + probeStepM + rules.SIDE_GAP_M <= sideBlocks[i + 1].yStart; y += probeStepM) {
             const home = [corner(front, y), corner(front, y + width + probeStepM), corner(front + sideSign * depth, y + width + probeStepM), corner(front + sideSign * depth, y)];
-            if (geo.convexPolygonFullyInside(home, buildable)) return true;
+            const pavement = [corner(front, y), corner(front, y + width + probeStepM), corner(front - sideSign * rules.PAVEMENT_WIDTH_M, y + width + probeStepM), corner(front - sideSign * rules.PAVEMENT_WIDTH_M, y)];
+            if (geo.convexPolygonFullyInside(home, buildable) && geo.convexPolygonFullyInside(pavement, boundary)) return true;
           }
           return false;
         });
@@ -796,14 +817,14 @@ function checkBranchingInvariants(
         : "No plot/road overlaps found; every parking space sits within a plot.",
   });
 
-  const frontageOk = plots.every((p) => roadPolys.some((rp) => geo.minDistanceBetweenPolygons(fullPlotRect(p), rp) <= 1e-2));
+  const frontageOk = plots.every((p) => roadPolys.some((rp) => Math.abs(geo.minDistanceBetweenPolygons(fullPlotRect(p), rp) - rules.PAVEMENT_WIDTH_M) <= 1e-2));
   results.push({
     id: "frontage",
     label: "Every plot has road frontage",
     pass: frontageOk,
     detail: frontageOk
-      ? "All plots touch at least one road segment (their own spur)."
-      : "At least one plot does not touch any road segment.",
+      ? "Every plot sits right behind the pavement of a road."
+      : "At least one plot is not right behind any road's pavement.",
   });
 
   const roadConnectsEntrance = roadPolys.some((rp) => geo.pointInPolygon(entrance, rp));
@@ -816,16 +837,14 @@ function checkBranchingInvariants(
 
   const ndss: Record<HouseTypeId, number> = { ...rules.NDSS_MIN_GIA_M2, ...inputs.ndssMinGiaM2 };
   const ndssOk = plots.every((p) => {
-    const footprintArea = geo.area(p.footprintBng);
-    const storeys = rules.STOREYS[p.houseType];
-    return footprintArea * storeys >= ndss[p.houseType] - 1e-6;
+    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= ndss[p.houseType] - 1e-6;
   });
   results.push({
     id: "ndss",
     label: "NDSS minimum GIA",
     pass: ndssOk,
     detail: ndssOk
-      ? "Every plot's footprint area × storeys meets its NDSS minimum."
+      ? "Every home's internal floor area (footprint less walls, × storeys) meets its NDSS minimum."
       : "At least one plot's recomputed GIA is below its NDSS minimum.",
   });
 
@@ -977,16 +996,10 @@ function checkBranchingInvariants(
   const smallestFrontageWidthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
       const giaM2 = effectiveNdssMinGiaM2(inputs, t);
-      const footprintDepthM = rules.ASSUMED_FOOTPRINT_DEPTH_M[t];
-      const footprintWidthM = giaM2 / rules.STOREYS[t] / footprintDepthM;
+      const footprintWidthM = rules.footprintM(t, giaM2).widthM;
       const parkingWidthM = (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M;
       return Math.max(footprintWidthM, parkingWidthM);
     })
-  );
-  const smallestTotalDepthM = Math.min(
-    ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
-      (t) => rules.PARKING_SPACE_DEPTH_M + rules.ASSUMED_FOOTPRINT_DEPTH_M[t] + (inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M)
-    )
   );
   const buildableBoundary = erodedBuildableBoundary(boundary, inputs);
 
@@ -1053,8 +1066,14 @@ function checkBranchingInvariants(
           [tMin, nMax],
         ] as [number, number][]
       ).map(([tt, nn]) => geo.add(group.origin, geo.add(geo.scale(group.tangent, tt), geo.scale(group.normal, nn))));
-    for (let t = gapStart + rules.SIDE_GAP_M; t + smallestFrontageWidthM + rules.SIDE_GAP_M <= gapEnd + 1e-6; t += probeStepM) {
-      const rect = localRect(t, t + smallestFrontageWidthM, group.frontN, group.frontN + smallestTotalDepthM);
+    // One real house type at a time: the narrowest type is not the shallowest,
+    // so mixing one's width with another's depth would probe for a home that doesn't exist.
+    for (const houseType of requestedTypes(inputs) ?? DEFAULT_GAP_TYPES) {
+    const shape = rules.footprintM(houseType, effectiveNdssMinGiaM2(inputs, houseType));
+    const widthM = Math.max(shape.widthM, (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M);
+    const totalDepthM = rules.PARKING_SPACE_DEPTH_M + shape.depthM + (inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M);
+    for (let t = gapStart + rules.SIDE_GAP_M; t + widthM + rules.SIDE_GAP_M <= gapEnd + 1e-6; t += probeStepM) {
+      const rect = localRect(t, t + widthM, group.frontN, group.frontN + totalDepthM);
       // Footprint-only sub-rect (one driveway-depth in from the
       // frontage, one footprint-depth deep) — the part a "buildings"-
       // bars restriction actually blocks; its driveway and garden may
@@ -1064,11 +1083,6 @@ function checkBranchingInvariants(
       // as footprint for this test, which would flag a "buildings" zone
       // under a candidate's garden or driveway as blocking it when it
       // wouldn't.
-      const smallestFootprintDepthM = Math.min(
-        ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map(
-          (ht) => rules.ASSUMED_FOOTPRINT_DEPTH_M[ht]
-        )
-      );
       const footprintFrontN = group.frontN + rules.PARKING_SPACE_DEPTH_M;
       // Grown by probeStepM on every side, in LOCAL t/n space, before
       // the overlap test only (never for the boundary-containment
@@ -1085,15 +1099,15 @@ function checkBranchingInvariants(
       // restriction's own edge.
       const paddedRect = localRect(
         t - probeStepM,
-        t + smallestFrontageWidthM + probeStepM,
-        group.frontN - probeStepM,
-        group.frontN + smallestTotalDepthM + probeStepM
+        t + widthM + probeStepM,
+        group.frontN - rules.PAVEMENT_WIDTH_M - probeStepM,
+        group.frontN + totalDepthM + probeStepM
       );
       const paddedFootprintRect = localRect(
         t - probeStepM,
-        t + smallestFrontageWidthM + probeStepM,
+        t + widthM + probeStepM,
         footprintFrontN - probeStepM,
-        footprintFrontN + smallestFootprintDepthM + probeStepM
+        footprintFrontN + shape.depthM + probeStepM
       );
       // A restriction-blocked spot doesn't count as "fits" — a hard
       // restriction stops a footprint just as surely as the boundary
@@ -1104,11 +1118,13 @@ function checkBranchingInvariants(
       // "buildings" bars only block the footprint sub-rect above.
       if (
         geo.convexPolygonFullyInside(rect, buildableBoundary) &&
+        geo.convexPolygonFullyInside(localRect(t, t + widthM, group.frontN - rules.PAVEMENT_WIDTH_M, group.frontN), boundary) &&
         !overlapsAnyHardRestrictionPoly(paddedRect, everythingPolys) &&
         !overlapsAnyHardRestrictionPoly(paddedFootprintRect, hardPolys)
       ) {
         return true;
       }
+    }
     }
     return false;
   }

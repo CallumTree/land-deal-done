@@ -6,3 +6,4 @@ export * from "./sizeTiers";
 export * from "./optimizer";
 export * from "./autoEntrance";
 export * from "./straightRoad";
+export { pavementPolygons } from "./pavements";

@@ -49,39 +49,46 @@ export const STOREYS: Record<HouseTypeId, number> = {
 };
 
 /**
- * Footprint depth, m, assumed per house type — a typical UK volume-
- * housebuilder plan depth for a house of this size. This is a
- * modelling assumption (footprint width is then derived as
- * footprint area ÷ this depth), not a published standard — flagged as
- * such rather than presented as a citation.
+ * Shape of a two-storey home, measured from the approved Slade Lane plans
+ * (house-type sheets at 1:100, and the 1:500 planning layout).
+ * External sizes, width x depth, against the floor area printed on the sheet:
  *
- * Bungalow depth is set at 8m, informed by (not equal to) Fern Rise's
- * real dimensioned plans, which show an overall building envelope of
- * roughly 14.2-14.35m wide x 8.3-9.4m deep INCLUDING the integral
- * garage. Since v0's footprint here represents only the habitable area
- * (NDSS minimum, garage excluded — see NDSS_MIN_GIA_M2's comment), 8m
- * is a deliberately slightly-shallower depth than the real overall
- * envelope, not a direct transcription of it.
+ *   Gainsborough 2-bed semi       4.8 x 8.0m    61.6 m2
+ *   4.2.1        2-bed semi       5.9 x 8.1m    82.3 m2
+ *   Lambourne    3-bed semi       5.6 x 8.7m    79.8 m2
+ *   Lambourne    3-bed detached   5.7 x 8.7m    79.8 m2
+ *   Lansdown     3-bed detached   6.0 x 8.7m    83.3 m2
+ *   5.3.1        3-bed semi       5.9 x 9.4m    92.0 m2
+ *   7.4.1        4-bed semi       6.4 x 10.7m  114.3 m2
+ *   7.4.1        4-bed detached   6.6 x 10.7m  114.3 m2
  *
- * Every form of a given bedroom count (terrace/semi/detached) shares the
- * same assumed depth — attachment form isn't modelled as changing plan
- * depth in v0, only width (derived from GIA/storeys/depth). 5-bed is a
- * new, slightly deeper assumption (10m) than 4-bed's 9m, same honest
- * "modelling assumption, not a citation" status as the rest.
+ * Both figures below are medians of those eight. Pond Bridge's approved
+ * layout agrees (rows of 4.6-5.2m wide, 8.0-8.9m deep), but doesn't say
+ * which home is which size. No approved plan we hold has a 5-bed, so its
+ * shape is carried over, not measured.
  */
-export const ASSUMED_FOOTPRINT_DEPTH_M: Record<HouseTypeId, number> = {
-  "2-bed-terrace": 7.5,
-  "2-bed-semi": 7.5,
-  "2-bed-detached": 7.5,
-  "3-bed-terrace": 8,
-  "3-bed-semi": 8,
-  "3-bed-detached": 8,
-  "3-bed-bungalow": 8,
-  "4-bed-terrace": 9,
-  "4-bed-semi": 9,
-  "4-bed-detached": 9,
-  "5-bed-detached": 10,
-};
+export const DEPTH_TO_WIDTH = 1.57;
+/** External footprint of both floors ÷ internal floor area: the walls. Same source as DEPTH_TO_WIDTH. */
+export const WALL_ALLOWANCE = 1.22;
+
+/**
+ * Bungalow depth, m. Informed by Fern Rise's approved plans (14.2-14.35m
+ * wide x 8.3-9.4m deep including the integral garage), which the resulting
+ * 13.4m market width already matches, so it is left as it was.
+ */
+export const BUNGALOW_DEPTH_M = 8;
+
+/** External width and depth of one home, m, for its type and internal floor area. */
+export function footprintM(houseType: HouseTypeId, giaM2: number): { widthM: number; depthM: number } {
+  if (STOREYS[houseType] === 1) return { widthM: giaM2 / BUNGALOW_DEPTH_M, depthM: BUNGALOW_DEPTH_M };
+  const widthM = Math.sqrt(((giaM2 / STOREYS[houseType]) * WALL_ALLOWANCE) / DEPTH_TO_WIDTH);
+  return { widthM, depthM: widthM * DEPTH_TO_WIDTH };
+}
+
+/** Internal floor area a footprint of this size really gives, m2: the reverse of footprintM. */
+export function internalAreaM2(houseType: HouseTypeId, footprintAreaM2: number): number {
+  return STOREYS[houseType] === 1 ? footprintAreaM2 : (footprintAreaM2 * STOREYS[houseType]) / WALL_ALLOWANCE;
+}
 
 /** Minimum distance between facing habitable-room windows on opposing plots. See national.ts for source. Editable via EngineInputs. */
 export const BACK_TO_BACK_M = national.BACK_TO_BACK_M.value;
@@ -98,6 +105,9 @@ export const PARKING_SPACE_DEPTH_M = national.PARKING_SPACE_DEPTH_M.value;
 
 /** Minimum carriageway width for a short access road serving housing. See national.ts for source. */
 export const ROAD_WIDTH_M = national.ROAD_WIDTH_M.value;
+
+/** Pavement width each side of a new road. See national.ts for source. */
+export const PAVEMENT_WIDTH_M = national.PAVEMENT_WIDTH_M.value;
 
 /** Turning head diameter for a dead-end road. See national.ts for source. */
 export const TURNING_HEAD_DIAMETER_M = national.TURNING_HEAD_DIAMETER_M.value;

@@ -451,6 +451,20 @@ export function minDistanceBetweenPolygons(a: BNGPolygon, b: BNGPolygon): number
   return min;
 }
 
+/** Index of the boundary edge nearest to `p`. Near a corner two edges can both be within tolerance, so "first one close enough" can pick the wrong one. */
+export function nearestEdgeIndex(boundary: BNGPolygon, p: BNGPoint): number {
+  let best = 0;
+  let bestDist = Infinity;
+  boundary.forEach((a, i) => {
+    const d = distancePointToSegment(p, a, boundary[(i + 1) % boundary.length]);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
 /**
  * Find the boundary edge that the entrance point lies on (within
  * tolerance) and return its inward-pointing unit normal plus the edge's
@@ -463,17 +477,15 @@ export function entranceEdgeFrame(
   toleranceM = 0.5
 ): { normal: BNGPoint; tangent: BNGPoint } {
   const ccw = ensureCCW(boundary);
-  const n = ccw.length;
-  for (let i = 0; i < n; i++) {
-    const a = ccw[i];
-    const b = ccw[(i + 1) % n];
-    if (distancePointToSegment(entrance, a, b) <= toleranceM) {
-      const tangent = normalize(sub(b, a));
-      // For a CCW polygon, walking a->b has the interior on your left, so
-      // rotating the edge direction +90° CCW, (-dy, dx), points inward.
-      const normal: BNGPoint = [-tangent[1], tangent[0]];
-      return { normal, tangent };
-    }
+  const i = nearestEdgeIndex(ccw, entrance);
+  const a = ccw[i];
+  const b = ccw[(i + 1) % ccw.length];
+  if (distancePointToSegment(entrance, a, b) <= toleranceM) {
+    const tangent = normalize(sub(b, a));
+    // For a CCW polygon, walking a->b has the interior on your left, so
+    // rotating the edge direction +90° CCW, (-dy, dx), points inward.
+    const normal: BNGPoint = [-tangent[1], tangent[0]];
+    return { normal, tangent };
   }
   throw new Error(
     `entranceEdgeFrame: entrance point [${entrance}] is not within ${toleranceM}m of any boundary edge`

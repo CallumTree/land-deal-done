@@ -13,8 +13,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OsMapBasemap } from "./OsMapBasemap";
-import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, ROAD_GREY_BLUE } from "./gridColors";
+import { GRID_AMBER, GRID_CYAN, GRID_FLOOD, GRID_GREEN, GRID_KEEPCLEAR, GRID_RED, HOUSE_TYPE_COLOR, PAVEMENT_GREY_BLUE, ROAD_GREY_BLUE } from "./gridColors";
 import { bufferStraightRoad } from "./bufferRoad";
+import { ScaleBar } from "./ScaleBar";
+import { pavementPolygons } from "@/engine/pavements";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
 
 export type DrawMode = "boundary" | "entrance" | "restriction" | "done";
@@ -498,6 +500,15 @@ export function SiteCanvas({
           }
         }
 
+        if (l && !problem) {
+          const drawn = e && end ? { ...l, roads: l.roads.map((r) => ({ ...r, centerlineBng: [e, end] })) } : l;
+          for (const rings of pavementPolygons(drawn, b, zones)) {
+            const f = new Feature(new Polygon(rings));
+            f.setStyle(new Style({ fill: new Fill({ color: PAVEMENT_GREY_BLUE }) }));
+            source.addFeature(f);
+          }
+        }
+
         const roadColor = problem ? GRID_RED : ROAD_GREY_BLUE;
         const roadShapes = (l?.roads ?? []).map((road) =>
           // Drawn from the handles when there are any, so the road stays
@@ -722,6 +733,7 @@ export function SiteCanvas({
         dark={dark}
         onMapChange={handleMapChange}
       />
+      <ScaleBar map={map} />
 
       {/*
         top-16 (not top-2) on phone: the page's search pill sits at

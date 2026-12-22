@@ -110,6 +110,9 @@ export const MIN_GARDEN_DEPTH_M = s(10, "Common UK local design-guide minimum fo
 /** Minimum carriageway width for a short access road serving housing. Source: Manual for Streets (DfT, 2007) — applies in England and Wales (DfT guidance, not devolved). */
 export const ROAD_WIDTH_M = s(5.5, "Manual for Streets (DfT, 2007) — commonly used minimum for a two-way residential access road");
 
+/** Pavement (footway) width each side of a new road. Source: Manual for Streets (DfT, 2007), para 6.3.22 — applies in England and Wales. */
+export const PAVEMENT_WIDTH_M = s(2, "Manual for Streets (DfT, 2007), para 6.3.22 — in lightly used residential streets the minimum unobstructed width for pedestrians should generally be 2 m");
+
 /** Turning head diameter for a dead-end road, sized for a refuse/fire appliance to turn without reversing. Source: Manual for Streets (DfT, 2007). */
 export const TURNING_HEAD_DIAMETER_M = s(16, "Manual for Streets (DfT, 2007) — commonly cited minimum turning circle");
 
@@ -128,6 +131,7 @@ export const NATIONAL_PLANNING_BASELINE: NationalPlanningBaseline = {
   backToBackM: BACK_TO_BACK_M,
   minGardenDepthM: MIN_GARDEN_DEPTH_M,
   roadWidthM: ROAD_WIDTH_M,
+  pavementWidthM: PAVEMENT_WIDTH_M,
   turningHeadDiameterM: TURNING_HEAD_DIAMETER_M,
   maxFireAccessDistanceM: MAX_FIRE_ACCESS_DISTANCE_M,
   parkingSpacesPerUnit: PARKING_SPACES_PER_UNIT,

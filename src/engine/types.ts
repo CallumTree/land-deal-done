@@ -237,6 +237,8 @@ export interface RoadSegment {
   id: string;
   centerlineBng: BNGPoint[];
   widthM: number;
+  /** Pavement along each side of the road, m. */
+  pavementWidthM: number;
 }
 
 export interface LayoutResult {
