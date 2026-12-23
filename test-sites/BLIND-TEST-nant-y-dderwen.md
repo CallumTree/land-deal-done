@@ -23,3 +23,10 @@ Each is one run of 6000 tries with no time limit, and the first result stands.
 - Both runs are reported whatever they say. Passing B and failing A means the layout works and the default mix doesn't.
 
 The same site gives answers about 5% apart depending on how long the search runs, so nothing finer than that means anything.
+
+## What was seen while tracing
+
+- Opened: the location and survey plan, and **page 1 only** of the tree plan. Pages 2 and 3 of the tree plan are titled "Revised Site Layout", so they were not viewed.
+- Neither drawing shows a proposed home, road or entrance. No home count, plot number or site area has been seen.
+- Traced area 2.04 ha, so the yardstick is 22 x 2.04 = **45 homes**.
+- The entrance is our own guess by a stated rule, because the real one isn't known yet. If it's wrong, that is reported beside the result, not corrected in it. All judgement calls are in `nant-y-dderwen-saundersfoot.json`.
