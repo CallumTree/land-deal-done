@@ -511,7 +511,7 @@ export default function Home() {
         shareCopiedTimeoutRef.current = setTimeout(() => setShareCopied(false), 1500);
       })
       .catch(() => {});
-  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road, roadEnd, output]);
+  }, [boundary, effectiveEntrance, mix.mode, mix.sizeMix, mix.includeBungalows, restrictions, floodOverrides, road, output]);
 
   const handlePostcodeFound = useCallback(
     (center: BNGPoint) => {
