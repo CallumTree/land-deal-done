@@ -3,7 +3,7 @@
 // the exact inputs a recipient's browser would build — not a copy that
 // could drift from the page.
 
-import type { EngineInputs, Restriction } from "@/engine/types";
+import type { EngineInputs, Restriction, RoadPlan } from "@/engine/types";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import type { SiteState } from "@/components/plot-line/siteState";
 import type { FloodZoneLayer } from "@/lib/siteLayers/types";
@@ -20,6 +20,16 @@ export function handRoadInputs(state: Pick<SiteState, "roadEnd" | "roadBend" | "
     ...(state.roadBend && { roadBend: state.roadBend }),
     ...(state.sideRoads.length > 0 && { sideRoads: state.sideRoads }),
   };
+}
+
+/**
+ * What a share link carries: the roads on the sender's screen, whether
+ * dragged or designed. The search has a time limit, so a slower device
+ * left to design the site again could show a different number of homes.
+ */
+export function roadsToShare(road: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads">, plan: RoadPlan | undefined): Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads"> {
+  if (road.roadEnd || !plan) return { roadEnd: road.roadEnd, roadBend: road.roadBend, sideRoads: road.sideRoads };
+  return { roadEnd: plan.roadEnd, roadBend: plan.roadBend ?? null, sideRoads: plan.sideRoads ?? [] };
 }
 
 export function siteEngineInputs(

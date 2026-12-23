@@ -39,7 +39,7 @@ import { SiteLayersCard } from "@/components/plot-line/SiteLayersCard";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import { isNoHomes, type FloodOverrides } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
-import { handRoadInputs, siteEngineInputs, FIXED_SIDE_GAP_TIER } from "@/lib/siteEngineInputs";
+import { handRoadInputs, roadsToShare, siteEngineInputs, FIXED_SIDE_GAP_TIER } from "@/lib/siteEngineInputs";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 
 const gbp = (n: number) => `£${Math.round(n).toLocaleString()}`;
@@ -497,7 +497,7 @@ export default function Home() {
     // effectiveEntrance, not entrance: pins a suggested entrance into the
     // link so the recipient doesn't re-run the time-budgeted search. The
     // roads go in too, so they see this design and not one of their own.
-    const shown = roadEnd ? road : output?.plan ? { roadEnd: output.plan.roadEnd, roadBend: output.plan.roadBend ?? null, sideRoads: output.plan.sideRoads ?? [] } : NO_ROAD;
+    const shown = roadsToShare(road, output?.plan);
     const state: SiteState = { boundary, entrance: effectiveEntrance, mixMode: mix.mode, sizeMix: mix.sizeMix, includeBungalows: mix.includeBungalows, restrictions, floodOverrides, ...shown };
     // Always sync the address bar to the current state — a visible,
     // copy-able fallback if the clipboard write below fails (no

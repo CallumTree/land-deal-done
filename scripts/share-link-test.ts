@@ -22,7 +22,7 @@ import {
   quantizePoint,
   type SiteState,
 } from "../src/components/plot-line/siteState";
-import { siteEngineInputs } from "../src/lib/siteEngineInputs";
+import { roadsToShare, siteEngineInputs } from "../src/lib/siteEngineInputs";
 import type { SiteLayers } from "../src/lib/siteLayers/types";
 
 const recorded = JSON.parse(readFileSync(join(process.cwd(), "test-sites/site-layers/haverfordwest-riverside.json"), "utf8")) as {
@@ -106,10 +106,13 @@ test("auto-save round-trips the sender's state exactly, flood switches included"
 });
 
 test("a shared link reproduces the sender's home count and layout exactly", () => {
+  // As the Share button does it: the link carries the design on screen, so
+  // it can't matter how fast either device is.
   const sender = senderState(OVERRIDES);
-  const recipient = decodeHashToSiteState(encodeSiteStateToHash(sender));
-  assert.ok(recipient);
   const a = homes(sender);
+  assert.ok(a.plan);
+  const recipient = decodeHashToSiteState(encodeSiteStateToHash({ ...sender, ...roadsToShare(sender, a.plan) }));
+  assert.ok(recipient);
   const b = homes(recipient);
   assert.equal(b.metrics.totalUnits, a.metrics.totalUnits);
   assert.equal(JSON.stringify(b.layout), JSON.stringify(a.layout));
