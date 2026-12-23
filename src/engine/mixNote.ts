@@ -3,12 +3,10 @@
 // count is never mistaken for a full site (Metrics.mixNote).
 
 import { SIZE_TIERS, SIZE_TIER_DEFINITIONS, BUNGALOW_HOUSE_TYPE, BUNGALOW_TIER } from "./sizeTiers";
-import type { EngineInputs, HouseTypeId, PlacedPlot } from "./types";
+import type { HouseTypeId, Metrics, PlacedPlot } from "./types";
 
 /** Share a group may fall behind its target before it's worth mentioning, on top of being at least a whole home short. */
 const SHORTFALL_SHARE = 0.1;
-
-const hasWeight = (weights: object | undefined) => Object.values(weights ?? {}).some((w) => (w ?? 0) > 0);
 
 function typeName(t: HouseTypeId, n: number): string {
   if (t === "3-bed-bungalow") return n === 1 ? "bungalow" : "bungalows";
@@ -24,7 +22,9 @@ interface MixGroup {
 }
 
 export function buildMixNote(
-  inputs: EngineInputs,
+  from: Metrics["mixFrom"],
+  /** Shares are held type by type, not size by size. */
+  byType: boolean,
   weights: Partial<Record<HouseTypeId, number>>,
   plots: PlacedPlot[],
   roomForOtherTypes: boolean,
@@ -34,7 +34,6 @@ export function buildMixNote(
   const count = (types: HouseTypeId[]) => plots.filter((p) => types.includes(p.houseType)).length;
   const weigh = (types: HouseTypeId[]) => types.reduce((s, t) => s + (weights[t] ?? 0), 0);
 
-  const byType = hasWeight(inputs.mix);
   const groups: MixGroup[] = (
     byType
       ? (Object.keys(weights) as HouseTypeId[]).map((t) => ({ weight: weights[t] ?? 0, placed: count([t]), name: (n: number) => typeName(t, n) }))
@@ -46,10 +45,9 @@ export function buildMixNote(
   ).filter((g) => g.weight > 0);
   if (groups.length === 0) return null;
 
-  const chosenByUser = byType || hasWeight(inputs.sizeMix);
   const totalWeight = groups.reduce((s, g) => s + g.weight, 0);
   const total = plots.length;
-  const whose = chosenByUser ? "your mix" : "the council mix";
+  const whose = from === "picked" ? "your mix" : from === "approved" ? "the mix approved nearby" : "the council mix";
   const parts: string[] = [];
 
   if (total === 0) {

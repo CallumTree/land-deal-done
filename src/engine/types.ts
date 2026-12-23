@@ -102,6 +102,16 @@ export type HouseTypeId =
 
 export interface EngineInputs {
   /**
+   * "likely": build the mix that has been approved nearby
+   * (approvedSchemes.ts). "most" (the default): the council's evidence mix,
+   * which has no bungalows and so fits more homes. A mix picked by hand
+   * wins over both, and "likely" falls back to "most" where no approved
+   * schemes are held (Metrics.mixFrom says which was used).
+   */
+  scheme?: "likely" | "most";
+  /** Tests only: an approved scheme to leave out of the evidence, so a site is never judged against itself. */
+  ignoreApproved?: string;
+  /**
    * Pro/advanced override: relative weight per REAL house type, e.g.
    * { "2-bed-terrace": 1, "3-bed-semi": 1, "4-bed-detached": 1 }. Missing
    * types default to 0. Takes priority over `sizeMix` when both are
@@ -332,6 +342,8 @@ export interface Metrics {
    * Null whenever zeroHomesReason is null.
    */
   zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | "road-breaks-rule" | "no-homes-along-road" | null;
+  /** Whose mix this is: picked by hand, approved nearby, the council's evidence, or none of those (an equal split). */
+  mixFrom: "picked" | "approved" | "council" | "none";
   /**
    * One plain-English sentence or two whenever the chosen mix doesn't
    * fully fit, e.g. "Only 7 of your bungalows fit." The engine never

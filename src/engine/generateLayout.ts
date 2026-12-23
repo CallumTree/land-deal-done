@@ -87,8 +87,9 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       }];
     })
   );
-  const mixPlan = buildMixPlan(resolveEffectiveHouseMix(inputs, jurisdiction), Object.values(inputs.mix ?? {}).some((w) => (w ?? 0) > 0));
-  const handPicked = [inputs.mix, inputs.sizeMix].some((m) => Object.values(m ?? {}).some((w) => (w ?? 0) > 0));
+  const { mix, from: mixFrom } = resolveEffectiveHouseMix(inputs, jurisdiction);
+  const mixByType = mixFrom === "approved" || Object.values(inputs.mix ?? {}).some((w) => (w ?? 0) > 0);
+  const mixPlan = buildMixPlan(mix, mixByType);
 
   // Roughly how many homes to expect, only so a mix wanting a few terraces
   // doesn't get one long run of them. About half the land goes to plots.
@@ -113,7 +114,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     longestRun: (t) => Math.min(rules.MAX_BLOCK_UNITS[t], Math.max(2, Math.ceil(mixPlan.shares.find((g) => g.types.includes(t))!.share * roughHomes))),
     offMix: (homes) => homesOffMix(mixPlan, homes),
     // Types left out of a hand-picked mix are never placed, only tested, to say when one would have fitted.
-    unchosenTypes: handPicked && !draft ? HOUSE_TYPES.filter((t) => !((mixPlan.weights[t] ?? 0) > 0)) : [],
+    unchosenTypes: mixFrom === "picked" && !draft ? HOUSE_TYPES.filter((t) => !((mixPlan.weights[t] ?? 0) > 0)) : [],
     draft,
     openSpace,
   };
@@ -192,7 +193,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       const intoPlot = geo.scale(geo.normalize(geo.sub(d, a)), rules.PARKING_SPACE_DEPTH_M / 2);
       return Array.from({ length: spaces }, (_, s) => toWorld(geo.add(geo.add(a, geo.scale(geo.sub(b, a), (s + 0.5) / spaces)), intoPlot)));
     });
-    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, plots, placed.roomForOtherTypes, placed.heldBack);
+    const mixNote = draft ? null : buildMixNote(mixFrom, mixByType, mixPlan.weights, plots, placed.roomForOtherTypes, placed.heldBack);
 
     // Every home was tested against each of these before it was placed;
     // scripts/invariants.ts checks them again from the finished shapes alone.
@@ -231,7 +232,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   /** Nothing worked anywhere: say why in plain English. */
   function noRoom(): EngineOutput {
-    const mixNote = draft ? null : buildMixNote(inputs, mixPlan.weights, [], front.roomForOtherTypes, false);
+    const mixNote = draft ? null : buildMixNote(mixFrom, mixByType, mixPlan.weights, [], front.roomForOtherTypes, false);
     if (front.roomForOtherTypes && mixNote) {
       return finalize({ plots: [], roads: [], parkingSpacesBng: [] }, compliance, siteM2, inputs, jurisdiction, "none", { cause: "mix-does-not-fit", reason: mixNote }, reserve, mixNote);
     }

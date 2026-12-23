@@ -1,8 +1,9 @@
 // Which house types the engine may place, and in what order it tries them.
 
 import type { ResolvedJurisdiction } from "../rules/jurisdictions";
+import { approvedNearby } from "../rules/jurisdictions/approvedSchemes";
 import { BUNGALOW_HOUSE_TYPE, expandSizeMixToHouseMix, SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "./sizeTiers";
-import type { EngineInputs, HouseTypeId } from "./types";
+import type { EngineInputs, HouseTypeId, Metrics } from "./types";
 
 export const HOUSE_TYPES: HouseTypeId[] = [
   "2-bed-terrace",
@@ -19,33 +20,26 @@ export const HOUSE_TYPES: HouseTypeId[] = [
 ];
 
 /**
- * Decides which mix the engine actually builds from, in priority order:
- *   1. `inputs.mix` (pro/advanced override) — any real HouseTypeId weight
- *      given at all wins outright, exactly as before this feature existed.
- *   2. `inputs.sizeMix` (the simplified Small/Medium/Large/XL control) —
- *      expanded into real HouseTypeId weights via sizeTiers.ts.
- *   3. "Auto" — the resolved jurisdiction's own sourced dwelling-mix
- *      evidence (see pembrokeshire.ts's defaultAutoSizeMixPercent), or an
- *      equal Small/Medium/Large split with XL excluded if no local pack
- *      is resolved at all (there's nothing council-specific to fall back
- *      on in that case, so this stays a flat, clearly-unsourced default
- *      rather than inventing evidence).
+ * Decides which mix the engine builds from, in priority order:
+ *   1. `inputs.mix`: exact house types picked by hand.
+ *   2. `inputs.sizeMix`: sizes picked by hand, spread over the ways each can be attached.
+ *   3. `scheme: "likely"`: what has been approved nearby, if any is held.
+ *      Market homes only, because all of that evidence is market-led.
+ *   4. The council's own dwelling-mix evidence, or an equal split of small,
+ *      medium and large where there is no council pack.
  */
-export function resolveEffectiveHouseMix(
-  inputs: EngineInputs,
-  jurisdiction: ResolvedJurisdiction
-): Partial<Record<HouseTypeId, number>> {
-  if (inputs.mix && Object.values(inputs.mix).some((w) => (w ?? 0) > 0)) {
-    return inputs.mix;
-  }
+export function resolveEffectiveHouseMix(inputs: EngineInputs, jurisdiction: ResolvedJurisdiction): { mix: Partial<Record<HouseTypeId, number>>; from: Metrics["mixFrom"] } {
+  const some = (weights: object | undefined) => Object.values(weights ?? {}).some((w) => (w ?? 0) > 0);
   const includeBungalows = inputs.includeBungalows ?? false;
-  if (inputs.sizeMix && Object.values(inputs.sizeMix).some((w) => (w ?? 0) > 0)) {
-    return expandSizeMixToHouseMix(inputs.sizeMix, includeBungalows);
+  if (some(inputs.mix)) return { mix: inputs.mix!, from: "picked" };
+  if (some(inputs.sizeMix)) return { mix: expandSizeMixToHouseMix(inputs.sizeMix!, includeBungalows), from: "picked" };
+  if (inputs.scheme === "likely" && inputs.tenure !== "social") {
+    const approved = approvedNearby(jurisdiction.localAuthority, inputs.ignoreApproved);
+    if (approved) return { mix: approved.mix, from: "approved" };
   }
-  const autoSizeMix = jurisdiction.localAppraisal
-    ? Object.fromEntries(SIZE_TIERS.map((t) => [t, jurisdiction.localAppraisal!.defaultAutoSizeMixPercent[t].value]))
-    : { Small: 1, Medium: 1, Large: 1, XL: 0 };
-  return expandSizeMixToHouseMix(autoSizeMix, includeBungalows);
+  if (!jurisdiction.localAppraisal) return { mix: expandSizeMixToHouseMix({ Small: 1, Medium: 1, Large: 1, XL: 0 }, includeBungalows), from: "none" };
+  const council = Object.fromEntries(SIZE_TIERS.map((t) => [t, jurisdiction.localAppraisal!.defaultAutoSizeMixPercent[t].value]));
+  return { mix: expandSizeMixToHouseMix(council, includeBungalows), from: "council" };
 }
 
 const DEFAULT_HOUSE_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached"];
@@ -65,7 +59,7 @@ export interface MixPlan {
 }
 
 /**
- * `byType`: the user picked exact types, so each is held to its own share.
+ * `byType`: exact types were picked, or read off approved schemes, so each is held to its own share.
  * Otherwise sizes were picked (or came from the council's evidence), and
  * how a 2-bed is attached stays the engine's choice: only the size is held.
  */

@@ -1,6 +1,7 @@
 // The money side: turns a finished layout into sales value, build cost and
 // what the land is worth. Never places or moves anything.
 
+import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
 import type { ResolvedJurisdiction } from "../rules/jurisdictions";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
@@ -203,6 +204,7 @@ function appraise(
     topologyUsed,
     zeroHomesReason: totalUnits === 0 ? (zeroHomesInfo?.reason ?? "No buildable layout could be found for this boundary and entrance.") : null,
     zeroHomesCause: totalUnits === 0 ? (zeroHomesInfo?.cause ?? null) : null,
+    mixFrom: resolveEffectiveHouseMix(inputs, jurisdiction).from,
     mixNote: null,
     nonHousingReservePercent: nonHousingReserve.percent,
     nonHousingReserveSource: nonHousingReserve.source,
