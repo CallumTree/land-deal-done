@@ -35,14 +35,14 @@ const rect = (w: number, d: number): BNGPolygon => [[200000, 200000], [200000 + 
   check("a mix that fits gives no note", out.metrics.totalUnits > 0 && out.metrics.mixNote === null, String(out.metrics.mixNote));
 }
 
-// The likely scheme: approved schemes' mix where there are any, and never passed off as that where there aren't.
+// The likely scheme: the mix built nearby where we hold it, and never passed off as that where there aren't.
 {
   const run = (inputs: EngineInputs) => generateLayout(rect(120, 160), [200060, 200000], { effort: QUICK, ...inputs }).metrics;
   const likely = run({ scheme: "likely" });
-  check("likely builds what has been approved nearby, bungalows and all", likely.mixFrom === "approved" && likely.mix["3-bed-bungalow"] > 0, `${likely.mixFrom} ${JSON.stringify(likely.mix)}`);
+  check("likely builds what has been built nearby, bungalows and all", likely.mixFrom === "nearby" && likely.mix["3-bed-bungalow"] > 0, `${likely.mixFrom} ${JSON.stringify(likely.mix)}`);
   check("nothing changes unless likely is asked for", run({}).mixFrom === "council" && run({}).mix["3-bed-bungalow"] === 0, run({}).mixFrom);
   check("a hand-picked mix beats likely", run({ scheme: "likely", mix: { "3-bed-semi": 1 } }).mixFrom === "picked", "");
-  check("no approved schemes held for a council: says so", run({ scheme: "likely", localAuthority: "leeds" }).mixFrom === "none", "");
+  check("no evidence held for a council: says so", run({ scheme: "likely", localAuthority: "leeds" }).mixFrom === "none", "");
   check("social housing never gets the market evidence", run({ scheme: "likely", tenure: "social" }).mixFrom === "council", "");
 }
 

@@ -47,7 +47,7 @@ export function buildMixNote(
 
   const totalWeight = groups.reduce((s, g) => s + g.weight, 0);
   const total = plots.length;
-  const whose = from === "picked" ? "your mix" : from === "approved" ? "the mix approved nearby" : "the council mix";
+  const whose = from === "picked" ? "your mix" : from === "nearby" ? "the mix built nearby" : "the council mix";
   const parts: string[] = [];
 
   if (total === 0) {

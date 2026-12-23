@@ -330,26 +330,6 @@ export const PEMBROKESHIRE_APPRAISAL_DEFAULTS: LocalAppraisalDefaults = {
     Large: s(22.2, "FVR §4.19 (p.13) dwelling-mix table, 4-bed row (20% of the 90% this engine's house types cover), renormalized"),
     XL: s(0, "No 5-bed/XL row exists in FVR §4.19's dwelling-mix table — 0% reflects the evidence gap, not a policy position"),
   },
-  /**
-   * [FERN RISE] Sourced from the approved floor plans of Fern Rise,
-   * Neyland (04/0235/PA, 2004), so that scheme is "informed", not a
-   * hold-out.
-   *
-   * 25% was set from two plans, one of them misread. Plot 14 was recorded
-   * as having no garage (≈115.4m², +34%). It has an integral garage; left
-   * out, the home is ≈96m² (+12% over the 86m² minimum). Plot 16 was
-   * measured from a plan the approval replaced; the approved one is
-   * ≈88m² (+2%). Across all nine approved plans, garages left out, the
-   * average is ≈100m², or about +17%.
-   *
-   * Kept at 25% for now by decision (21 December 2026), pending a
-   * before/after of 17% on every scheme. Thin evidence either way: one
-   * scheme, bungalows only.
-   */
-  typicalMarketSizeUpliftPercent: s(
-    25,
-    "[FERN RISE, Neyland, 04/0235/PA] Set at 25% from two approved floor plans, one of which was misread (Plot 14 does have a garage). All nine plans, garages left out, average ≈100m² against the 86m² 3-bed-bungalow NDSS minimum, about +17%. Kept at 25% while the effect of 17% is reviewed. Thin evidence base: one scheme, bungalows only."
-  ),
   acgApproximatedAsOmv: true,
   acgApproximationNote: s(
     "Actively researched, not just unchecked: Welsh Government's own current public ACG guidance (the 2023-07 'Costs included in Social Housing Grant' document) defines ACG as Works Cost/m² plus on-costs and explicitly EXCLUDES site acquisition/land cost — confirming the 'including land' 2021 series FVR §5.11 refers to was a separate, since-discontinued publication, not something WG still publishes. Three Welsh councils' own supplementary guidance (Blaenau Gwent, Bro Morgannwg, and an earlier Monmouthshire document) each derive their social-rent transfer values as a stated % of '2021 Band 1 ACG figures' (42%, 42%, 58% respectively) uplifted annually by the WG social-rent-cap inflation factor — none of them publish the underlying raw 2021 ACG-including-land table itself, only their own already-discounted result, and in a different council's own regional band at that. No FOI/ATISN route was pursued. Conclusion: the 2021 ACG-including-land table was circulated directly to local authorities/RSLs, not published, so there is nothing to cite for Pembrokeshire specifically — ACG is therefore approximated as equal to the market band's OMV sales price for the social-rent transfer-value calculation. Real ACG-including-land rates are materially below OMV, so this OVERSTATES social-rent transfer value and every metric derived from it (affordable-housing revenue, GDV, residual land value) whenever affordableUnits > 0. Flagged via Metrics.affordableValueOverstated — not silently assumed.",

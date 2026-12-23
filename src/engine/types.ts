@@ -102,15 +102,13 @@ export type HouseTypeId =
 
 export interface EngineInputs {
   /**
-   * "likely": build the mix that has been approved nearby
-   * (approvedSchemes.ts). "most" (the default): the council's evidence mix,
+   * "likely": build the mix that has been built nearby
+   * (builtNearby.ts). "most" (the default): the council's evidence mix,
    * which has no bungalows and so fits more homes. A mix picked by hand
-   * wins over both, and "likely" falls back to "most" where no approved
-   * schemes are held (Metrics.mixFrom says which was used).
+   * wins over both, and "likely" falls back to "most" where we hold no
+   * evidence (Metrics.mixFrom says which was used).
    */
   scheme?: "likely" | "most";
-  /** Tests only: an approved scheme to leave out of the evidence, so a site is never judged against itself. */
-  ignoreApproved?: string;
   /**
    * Pro/advanced override: relative weight per REAL house type, e.g.
    * { "2-bed-terrace": 1, "3-bed-semi": 1, "4-bed-detached": 1 }. Missing
@@ -136,21 +134,12 @@ export interface EngineInputs {
   minGardenDepthM?: number;
   /** Minimum distance between facing habitable room windows. Overrides rules.ts default. */
   backToBackM?: number;
-  /** Minimum NDSS GIA per house type, m². Overrides rules.ts defaults. */
+  /** Floor area per house type, m². Overrides rules.ts homeGiaM2. */
   ndssMinGiaM2?: Partial<Record<HouseTypeId, number>>;
   /**
-   * Scheme tenure — gates whether the resolved jurisdiction's
-   * typicalMarketSizeUpliftPercent is applied at all. "market" (the
-   * default when unset): the uplift applies, since it's sourced from
-   * market-sale schemes. "social": every house type is built at its
-   * bare NDSS minimum GIA regardless of the jurisdiction's uplift
-   * evidence — an RSL/affordable scheme typically builds at or close to
-   * the space-standard floor to manage cost, not above it; applying a
-   * market-scheme uplift here would be a real sourcing error, not just
-   * an approximation. Only set "social" when there's real evidence the
-   * scheme is RSL-led/100% affordable (e.g. the applicant is a
-   * registered social landlord) — never guessed from unit count or
-   * density alone.
+   * "market" (the default): homes the size really built nearby. "social":
+   * homes at the space standard's figure for the usual household. Only set
+   * "social" on real evidence, such as a housing association applicant.
    */
   tenure?: "market" | "social";
   /** Which council's local rules pack to resolve against (src/rules/jurisdictions). Defaults to "pembrokeshire" — the only pack implemented so far. Unknown/unset councils fall back to the national baseline alone. */
@@ -342,8 +331,8 @@ export interface Metrics {
    * Null whenever zeroHomesReason is null.
    */
   zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | "road-breaks-rule" | "no-homes-along-road" | null;
-  /** Whose mix this is: picked by hand, approved nearby, the council's evidence, or none of those (an equal split). */
-  mixFrom: "picked" | "approved" | "council" | "none";
+  /** Whose mix this is: picked by hand, built nearby, the council's evidence, or none of those (an equal split). */
+  mixFrom: "picked" | "nearby" | "council" | "none";
   /**
    * One plain-English sentence or two whenever the chosen mix doesn't
    * fully fit, e.g. "Only 7 of your bungalows fit." The engine never

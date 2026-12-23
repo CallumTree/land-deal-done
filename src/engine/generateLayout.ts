@@ -69,9 +69,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   }
   pass("boundary-offset", "Boundary offset / no-build zone", `Boundary offset default ${rules.BOUNDARY_OFFSET_M}m (nominal, editable)`, `Homes keep ${rules.BOUNDARY_OFFSET_M}m off the boundary.`);
 
-  // Market homes are built above the space standard minimum; social homes at it.
-  const upliftPercent = (inputs.tenure ?? "market") === "social" ? 0 : (jurisdiction.localAppraisal?.typicalMarketSizeUpliftPercent.value ?? 0);
-  const giaM2 = (t: HouseTypeId) => inputs.ndssMinGiaM2?.[t] ?? Math.round(rules.NDSS_MIN_GIA_M2[t] * (1 + upliftPercent / 100));
+  const giaM2 = (t: HouseTypeId) => rules.homeGiaM2(t, inputs, jurisdiction.localAuthority);
   const shapes = new Map(
     HOUSE_TYPES.map((houseType): [HouseTypeId, HomeShape] => {
       const { widthM, depthM } = rules.footprintM(houseType, giaM2(houseType));
@@ -88,7 +86,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     })
   );
   const { mix, from: mixFrom } = resolveEffectiveHouseMix(inputs, jurisdiction);
-  const mixByType = mixFrom === "approved" || Object.values(inputs.mix ?? {}).some((w) => (w ?? 0) > 0);
+  const mixByType = mixFrom === "nearby" || Object.values(inputs.mix ?? {}).some((w) => (w ?? 0) > 0);
   const mixPlan = buildMixPlan(mix, mixByType);
 
   // Roughly how many homes to expect, only so a mix wanting a few terraces

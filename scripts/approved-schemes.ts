@@ -1,5 +1,6 @@
-// What has actually been approved nearby: the evidence behind the likely
-// scheme. Counts are read off the approved drawings and reports, never
+// Approved schemes whose house types we know, to test the engine against.
+// The app doesn't use them: its mix comes from homes built nearby
+// (src/rules/jurisdictions/builtNearby.ts). Counts are read off the approved drawings and reports, never
 // estimated. Flats are left out of the mix because the engine can't build
 // them, but count towards density.
 //
@@ -9,7 +10,7 @@
 // approval has been seen for either, and Pond Bridge because its drawings
 // don't say how many bedrooms each home has.
 
-import type { HouseTypeId } from "../../engine/types";
+import type { HouseTypeId } from "../src/engine/types";
 
 export interface ApprovedScheme {
   /** Matches the file name in test-sites/. */
@@ -22,6 +23,8 @@ export interface ApprovedScheme {
   /** Houses and bungalows only. The engine has one size of bungalow, so 2-bed ones count as that. */
   mix: Partial<Record<HouseTypeId, number>>;
   source: string;
+  /** Real floor areas where known, m2: each type's average on this scheme. */
+  giaM2?: Partial<Record<HouseTypeId, number>>;
 }
 
 export const APPROVED_SCHEMES: ApprovedScheme[] = [
@@ -31,9 +34,11 @@ export const APPROVED_SCHEMES: ApprovedScheme[] = [
     localAuthority: "pembrokeshire",
     siteHa: 4.23,
     homes: 115,
-    mix: { "3-bed-semi": 53, "3-bed-detached": 24, "2-bed-semi": 10, "2-bed-terrace": 4, "4-bed-semi": 6, "3-bed-bungalow": 8 },
+    mix: { "3-bed-semi": 38, "3-bed-detached": 39, "2-bed-semi": 10, "2-bed-terrace": 4, "4-bed-semi": 6, "3-bed-bungalow": 8 },
     source:
-      "18/1040/PA as amended by 23/0640/NM (approved Dec 2023), legend on SLAD/15/04/02 Rev C: Lambourne 45 and 5.3.1 8 (3-bed semis, one or two of them standing alone), Milford 6 and Lansdown 18 (3-bed detached), Gainsborough 4 and 4.2.1 10 (2-bed; plots 108-111 are a terrace), 7P4B 6 (4-bed semis), 3.2.1 8 (2-bed bungalows). Attached or detached read off the plan.",
+      "18/1040/PA as amended by 23/0640/NM (approved Dec 2023), legend on SLAD/15/04/02 Rev C: Lambourne 45 and 5.3.1 8 (3-bed; 30 of the Lambournes are semis and the rest stand alone, from the energy certificates), Milford 6 and Lansdown 18 (3-bed detached), Gainsborough 4 and 4.2.1 10 (2-bed; plots 108-111 are a terrace), 7P4B 6 (4-bed semis), 3.2.1 8 (2-bed bungalows). The rest read off the plan.",
+    // Energy certificates, one unbroken run of homes matching this scheme type for type: Lambourne 81, 5.3.1 95, Lansdown 85, Milford 91, Gainsborough 63, 7P4B 120, 3.2.1 66. 4.2.1 is the 82.3 on its drawing.
+    giaM2: { "3-bed-semi": 84, "3-bed-detached": 84, "2-bed-semi": 75, "2-bed-terrace": 82, "4-bed-semi": 120, "3-bed-bungalow": 66 },
   },
   {
     id: "beaconing-fields-milford-haven",
@@ -63,21 +68,3 @@ export const APPROVED_SCHEMES: ApprovedScheme[] = [
     source: "04/0235/PA decision notice: 9 residential bungalows and garages.",
   },
 ];
-
-export interface ApprovedEvidence {
-  schemes: ApprovedScheme[];
-  /** Homes of each type across every scheme, so a big scheme counts for more than a small one. */
-  mix: Partial<Record<HouseTypeId, number>>;
-  /** Lowest and highest homes per hectare approved, flats included. */
-  densityDph: [number, number];
-}
-
-/** The approved schemes held for a council, or null if there are none: then there is no likely scheme to show. */
-export function approvedNearby(localAuthority: string, leaveOut?: string): ApprovedEvidence | null {
-  const schemes = APPROVED_SCHEMES.filter((s) => s.localAuthority === localAuthority && s.id !== leaveOut);
-  if (schemes.length === 0) return null;
-  const mix: Partial<Record<HouseTypeId, number>> = {};
-  for (const s of schemes) for (const [t, n] of Object.entries(s.mix) as [HouseTypeId, number][]) mix[t] = (mix[t] ?? 0) + n;
-  const densities = schemes.map((s) => s.homes / s.siteHa);
-  return { schemes, mix, densityDph: [Math.min(...densities), Math.max(...densities)] };
-}

@@ -16,7 +16,8 @@
 // could override — they're how this specific engine turns a GIA number
 // into a footprint rectangle.
 
-import type { HouseTypeId } from "./types";
+import type { EngineInputs, HouseTypeId } from "./types";
+import { BUILT_NEARBY } from "../rules/jurisdictions/builtNearby";
 import * as national from "../rules/jurisdictions/national";
 
 export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
@@ -32,6 +33,18 @@ export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
   "4-bed-detached": national.NDSS_MIN_GIA_M2["4-bed-detached"].value,
   "5-bed-detached": national.NDSS_MIN_GIA_M2["5-bed-detached"].value,
 };
+
+/**
+ * Floor area each home is built at, m2.
+ * - Market homes: the middle size really built nearby, and never under the
+ *   smallest the space standard allows for that many bedrooms.
+ * - Social homes, and councils we hold no evidence for: the standard's
+ *   figure for the usual number of people (NDSS_MIN_GIA_M2).
+ */
+export function homeGiaM2(houseType: HouseTypeId, inputs: Pick<EngineInputs, "tenure" | "ndssMinGiaM2">, localAuthority: string): number {
+  const built = inputs.tenure === "social" ? undefined : BUILT_NEARBY[localAuthority]?.medianGiaM2[houseType];
+  return inputs.ndssMinGiaM2?.[houseType] ?? (built ? Math.max(built, national.NDSS_SMALLEST_GIA_M2[houseType]) : NDSS_MIN_GIA_M2[houseType]);
+}
 
 /** Storeys assumed per house type, for footprint = GIA / storeys. Bungalow is single-storey by definition (confirmed from Fern Rise's own elevations); every other type is fixed at 2 for v0. */
 export const STOREYS: Record<HouseTypeId, number> = {

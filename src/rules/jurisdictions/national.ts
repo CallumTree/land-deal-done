@@ -95,6 +95,16 @@ export const NDSS_MIN_GIA_M2: Record<HouseTypeId, Sourced<number>> = {
   ),
 };
 
+/** The smallest home the standard allows for this many bedrooms: the row with the fewest people. NDSS_MIN_GIA_M2 above uses bigger households. */
+export const NDSS_SMALLEST_GIA_M2: Record<HouseTypeId, number> = {
+  // DCLG, NDSS, March 2015, Table 1: 2b3p, 3b4p, 4b5p and 5b6p over two storeys; 3b4p on one.
+  "2-bed-terrace": 70, "2-bed-semi": 70, "2-bed-detached": 70,
+  "3-bed-terrace": 84, "3-bed-semi": 84, "3-bed-detached": 84,
+  "4-bed-terrace": 97, "4-bed-semi": 97, "4-bed-detached": 97,
+  "5-bed-detached": 110,
+  "3-bed-bungalow": 74,
+};
+
 /**
  * Minimum distance between facing habitable-room windows on opposing
  * plots. Long-standing UK design-guide convention traced to the Essex

@@ -1,7 +1,7 @@
 // Which house types the engine may place, and in what order it tries them.
 
 import type { ResolvedJurisdiction } from "../rules/jurisdictions";
-import { approvedNearby } from "../rules/jurisdictions/approvedSchemes";
+import { BUILT_NEARBY } from "../rules/jurisdictions/builtNearby";
 import { BUNGALOW_HOUSE_TYPE, expandSizeMixToHouseMix, SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "./sizeTiers";
 import type { EngineInputs, HouseTypeId, Metrics } from "./types";
 
@@ -23,8 +23,8 @@ export const HOUSE_TYPES: HouseTypeId[] = [
  * Decides which mix the engine builds from, in priority order:
  *   1. `inputs.mix`: exact house types picked by hand.
  *   2. `inputs.sizeMix`: sizes picked by hand, spread over the ways each can be attached.
- *   3. `scheme: "likely"`: what has been approved nearby, if any is held.
- *      Market homes only, because all of that evidence is market-led.
+ *   3. `scheme: "likely"`: what has been built nearby, if we hold it. Not for
+ *      social housing, whose mix follows the housing register.
  *   4. The council's own dwelling-mix evidence, or an equal split of small,
  *      medium and large where there is no council pack.
  */
@@ -34,8 +34,8 @@ export function resolveEffectiveHouseMix(inputs: EngineInputs, jurisdiction: Res
   if (some(inputs.mix)) return { mix: inputs.mix!, from: "picked" };
   if (some(inputs.sizeMix)) return { mix: expandSizeMixToHouseMix(inputs.sizeMix!, includeBungalows), from: "picked" };
   if (inputs.scheme === "likely" && inputs.tenure !== "social") {
-    const approved = approvedNearby(jurisdiction.localAuthority, inputs.ignoreApproved);
-    if (approved) return { mix: approved.mix, from: "approved" };
+    const built = BUILT_NEARBY[jurisdiction.localAuthority];
+    if (built) return { mix: built.homes, from: "nearby" };
   }
   if (!jurisdiction.localAppraisal) return { mix: expandSizeMixToHouseMix({ Small: 1, Medium: 1, Large: 1, XL: 0 }, includeBungalows), from: "none" };
   const council = Object.fromEntries(SIZE_TIERS.map((t) => [t, jurisdiction.localAppraisal!.defaultAutoSizeMixPercent[t].value]));
@@ -59,7 +59,7 @@ export interface MixPlan {
 }
 
 /**
- * `byType`: exact types were picked, or read off approved schemes, so each is held to its own share.
+ * `byType`: exact types were picked, or counted from homes built nearby, so each is held to its own share.
  * Otherwise sizes were picked (or came from the council's evidence), and
  * how a 2-bed is attached stays the engine's choice: only the size is held.
  */

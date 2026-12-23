@@ -8,7 +8,8 @@ import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, Pla
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
 import { checkOpenSpace, checkRoadLayout } from "./invariants-roads";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
-import { approvedNearby } from "../src/rules/jurisdictions/approvedSchemes";
+import { BUILT_NEARBY } from "../src/rules/jurisdictions/builtNearby";
+import { NDSS_MIN_GIA_M2, NDSS_SMALLEST_GIA_M2 } from "../src/rules/jurisdictions/national";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
 
 export interface InvariantResult {
@@ -79,7 +80,7 @@ function overlapsAnyHardRestrictionPoly(rect: BNGPolygon, hardPolys: BNGPolygon[
   return hardPolys.some((h) => geo.convexPolygonsOverlap(rect, h));
 }
 
-/** The house types this run was asked for, worked out from the inputs alone. Null when neither picked by hand nor taken from approved schemes (the council mix, whose smallest type is the 2-bed terrace). */
+/** The house types this run was asked for, worked out from the inputs alone. Null when neither picked by hand nor counted from homes built nearby (the council mix, whose smallest type is the 2-bed terrace). */
 function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
   const pick = (mix: object | undefined) => Object.entries(mix ?? {}).filter(([, w]) => (w ?? 0) > 0).map(([k]) => k);
   const byType = pick(typesAsked(inputs) ?? undefined) as HouseTypeId[];
@@ -96,12 +97,12 @@ function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
 const AUTO_TYPES: HouseTypeId[] = ["2-bed-terrace", "2-bed-semi", "2-bed-detached", "3-bed-terrace", "3-bed-semi", "3-bed-detached", "4-bed-terrace", "4-bed-semi", "4-bed-detached"];
 const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"];
 
-/** What was asked for, type by type: picked by hand, or what has been approved nearby. Null when only sizes are held. */
+/** What was asked for, type by type: picked by hand, or what has been built nearby. Null when only sizes are held. */
 function typesAsked(inputs: EngineInputs): Partial<Record<HouseTypeId, number>> | null {
   const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
   if (some(inputs.mix)) return inputs.mix!;
   if (some(inputs.sizeMix) || inputs.scheme !== "likely" || inputs.tenure === "social") return null;
-  return approvedNearby(resolveJurisdiction(inputs.localAuthority).localAuthority, inputs.ignoreApproved)?.mix ?? null;
+  return BUILT_NEARBY[resolveJurisdiction(inputs.localAuthority).localAuthority]?.homes ?? null;
 }
 
 /** Each part of the mix and the share of homes it should get, worked out from the inputs alone. Sizes picked as sizes are one part each, with bungalows apart. */
@@ -169,31 +170,12 @@ function checkChosenTypes(plots: PlacedPlot[], inputs: EngineInputs): InvariantR
   };
 }
 
-/**
- * The NDSS minimum GIA a house type is ACTUALLY placed at, mirroring
- * generateLayout.ts's own `ndssMinGia` exactly (jurisdiction-driven
- * market-size uplift applied to the default NDSS figure for "market"
- * tenure — the default tenure whenever inputs.tenure is unset — then
- * inputs.ndssMinGiaM2 overridden on top). Using the raw
- * rules.NDSS_MIN_GIA_M2 figure here instead (as earlier code in this
- * file did) makes every "smallest possible unit" dimension derived from
- * it — frontage width, footprint depth — SMALLER than any unit the
- * engine would ever actually place under market tenure, which can make
- * someUnitFitsInGap report a "fit" no real placement search could ever
- * produce. Confirmed directly on a fuzz-generated restricted shape
- * (irregular-5-8-26): the engine's own fitsSpurBlockAt correctly
- * rejected a 2-bed-terrace at the exact position this checker claimed
- * one fit, because its ACTUAL (uplifted) footprint was ~1.3m wider than
- * this function assumed before this fix.
- */
-function effectiveNdssMinGiaM2(inputs: EngineInputs, houseType: HouseTypeId): number {
-  const jurisdiction = resolveJurisdiction(inputs.localAuthority);
-  const marketSizeUpliftPercent =
-    (inputs.tenure ?? "market") === "social" ? 0 : (jurisdiction.localAppraisal?.typicalMarketSizeUpliftPercent.value ?? 0);
-  return (
-    inputs.ndssMinGiaM2?.[houseType] ??
-    Math.round(rules.NDSS_MIN_GIA_M2[houseType] * (1 + marketSizeUpliftPercent / 100))
-  );
+/** The floor area each type should be built at, worked out here rather than taken from the engine: the size built nearby, lifted to the smallest the standard allows, or the standard's own figure for social homes and councils with no evidence. */
+function expectedGiaM2(inputs: EngineInputs, houseType: HouseTypeId): number {
+  if (inputs.ndssMinGiaM2?.[houseType]) return inputs.ndssMinGiaM2[houseType]!;
+  const nearby = BUILT_NEARBY[resolveJurisdiction(inputs.localAuthority).localAuthority];
+  if (inputs.tenure === "social" || !nearby) return NDSS_MIN_GIA_M2[houseType].value;
+  return Math.max(NDSS_SMALLEST_GIA_M2[houseType], nearby.medianGiaM2[houseType] ?? 0);
 }
 
 /** Where homes may go: the site less its boundary offset, worked out from scratch. */
@@ -238,7 +220,7 @@ export function checkInvariants(
       nothingHere: everythingRestrictionPolygons(inputs),
       noHomes: hardRestrictionPolygons(inputs),
       due,
-      types: (requestedTypes(inputs) ?? AUTO_TYPES).map((type) => ({ type, giaM2: effectiveNdssMinGiaM2(inputs, type) })),
+      types: (requestedTypes(inputs) ?? AUTO_TYPES).map((type) => ({ type, giaM2: expectedGiaM2(inputs, type) })),
     })];
   }
 
@@ -366,9 +348,8 @@ export function checkInvariants(
   });
 
   // 4. NDSS GIA, garden depth, back-to-back — recomputed from geometry, not the engine's claimed metrics.
-  const ndss: Record<HouseTypeId, number> = { ...rules.NDSS_MIN_GIA_M2, ...inputs.ndssMinGiaM2 };
   const ndssOk = plots.every((p) => {
-    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= ndss[p.houseType] - 1e-6;
+    return rules.internalAreaM2(p.houseType, geo.area(p.footprintBng)) >= expectedGiaM2(inputs, p.houseType) - 1e-6;
   });
   results.push({
     id: "ndss",
@@ -513,7 +494,7 @@ export function checkInvariants(
   // 7. No gap between blocks big enough that a smaller unit could have fit and didn't.
   const smallestFrontageWidthM = Math.min(
     ...(requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).map((t) => {
-      const giaM2 = effectiveNdssMinGiaM2(inputs, t);
+      const giaM2 = expectedGiaM2(inputs, t);
       const footprintWidthM = rules.footprintM(t, giaM2).widthM;
       const parkingWidthM = (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M;
       return Math.max(footprintWidthM, parkingWidthM);
@@ -575,10 +556,10 @@ export function checkInvariants(
         if (output.layout.greensBng?.some((g) => geo.convexPolygonsOverlap(g, gapRect))) continue;
         const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).filter((t) => due.includes(t)).some((t) => {
           const width = Math.max(
-            rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[t] === 1 ? 3.4 : 0),
+            rules.footprintM(t, expectedGiaM2(inputs, t)).widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[t] === 1 ? 3.4 : 0),
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
           );
-          const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).depthM + gardenDepthRequired;
+          const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, expectedGiaM2(inputs, t)).depthM + gardenDepthRequired;
           const front = sideSign > 0 ? depthMin : depthMax;
           for (let y = sideBlocks[i].yEnd + rules.SIDE_GAP_M; y + width + probeStepM + rules.SIDE_GAP_M <= sideBlocks[i + 1].yStart; y += probeStepM) {
             const home = [corner(front, y), corner(front, y + width + probeStepM), corner(front + sideSign * depth, y + width + probeStepM), corner(front + sideSign * depth, y)];

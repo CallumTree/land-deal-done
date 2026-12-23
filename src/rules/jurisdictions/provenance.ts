@@ -4,6 +4,8 @@
 // source citation to reveal on click. Pure data — no React/DOM — so it's
 // safe to import from either a server or client component.
 
+import { homeGiaM2 } from "../../engine/rules";
+import { BUILT_NEARBY } from "./builtNearby";
 import { classifySource, type SchemeSizeBand, type MarketBand } from "./types";
 import type { ResolvedJurisdiction } from "./index";
 
@@ -50,10 +52,10 @@ export function appraisalProvenance(
     );
     push("land-fees", "Land acquisition fees", `${local.landAcquisitionFeesPercent.value}% + LTT`, local.landAcquisitionFeesPercent.source);
     push(
-      "market-size-uplift",
-      "Typical market size above NDSS minimum",
-      `+${local.typicalMarketSizeUpliftPercent.value}%`,
-      local.typicalMarketSizeUpliftPercent.source
+      "home-sizes",
+      "Home sizes",
+      `3-bed semi ${homeGiaM2("3-bed-semi", {}, jurisdiction.localAuthority)} m²`,
+      BUILT_NEARBY[jurisdiction.localAuthority]?.source ?? "Nationally Described Space Standard"
     );
     push("bungalow-premium", "Bungalow sales premium", `+${local.bungalowSalesPremiumPercent.value}%`, local.bungalowSalesPremiumPercent.source);
     push("small-site-premium", "Small-site sales premium (≤10 units)", `+${local.smallSitePremiumPercent.value}%`, local.smallSitePremiumPercent.source);
