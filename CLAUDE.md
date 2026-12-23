@@ -48,13 +48,13 @@ Run 23 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 | Meads | 2.93 ha | 59 | 62 | 87 | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
-- **By that measure we don't beat a real architect yet.** Same land and same mix, Arnor is about 10% short on Nant y Dderwen and 13% short on Beaconing Fields. Closing that gap, then passing it, is the engine's target.
+- **By that measure we don't beat a real architect yet.** With the real mix and fair land, Arnor is short on all four schemes we can check: Slade Lane 14%, Beaconing Fields 13%, Fern Rise 11%, Nant y Dderwen 10%. Slade Lane's "within 2%" above comes from the default mix and hides it. Oversized homes are the main suspect. Closing that gap, then passing it, is the engine's target.
 - **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **Nothing finds unbuildable land for the user, and nothing sets land aside for drainage or a pumping station.** All of it has to be marked by hand. At Nant y Dderwen the drainage strip, the pumping station and one unused corner were worth about 7 homes.
-- **The app doesn't show the likely scheme yet.** The default packs in the most homes the rules allow, using a mix with no bungalows. Don't show it to users as what they'd get.
+- **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
+- **The likely scheme is built but switched off** (`scheme: "likely"`, evidence in `approvedSchemes.ts`). First test: 21% average miss, against 30% for today's default and 18% for a flat density guess. Don't switch it on until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then the app shows the default, which packs in the most homes with no bungalows: don't present it as what a user would get.
 - The search picks layouts on homes in the mix, not on money or on the viability test.
 - Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
 - The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
@@ -65,7 +65,7 @@ Run 23 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 - Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
-- Homes are built 25% above the space standard, from one bungalow scheme. Slade Lane's approved house plans are nearer 6% below it. Under review.
+- **Homes are built 25% above the space standard, on evidence from one bungalow scheme, partly misread.** Dropping to the minimum added 12 to 28% more homes on four sites, so this matters as much as the mix. Needs real floor areas (energy certificates). Don't change it to make a scorecard number fit.
 - **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, prices and build costs wherever the site is.
 
 ## Users

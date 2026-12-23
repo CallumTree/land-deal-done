@@ -8,6 +8,7 @@ import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, Pla
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
 import { checkOpenSpace, checkRoadLayout } from "./invariants-roads";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
+import { approvedNearby } from "../src/rules/jurisdictions/approvedSchemes";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
 
 export interface InvariantResult {
@@ -78,10 +79,10 @@ function overlapsAnyHardRestrictionPoly(rect: BNGPolygon, hardPolys: BNGPolygon[
   return hardPolys.some((h) => geo.convexPolygonsOverlap(rect, h));
 }
 
-/** The house types this run was asked for, worked out from the inputs alone. Null when no mix was picked by hand (the council mix, whose smallest type is the 2-bed terrace). */
+/** The house types this run was asked for, worked out from the inputs alone. Null when neither picked by hand nor taken from approved schemes (the council mix, whose smallest type is the 2-bed terrace). */
 function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
   const pick = (mix: object | undefined) => Object.entries(mix ?? {}).filter(([, w]) => (w ?? 0) > 0).map(([k]) => k);
-  const byType = pick(inputs.mix) as HouseTypeId[];
+  const byType = pick(typesAsked(inputs) ?? undefined) as HouseTypeId[];
   if (byType.length > 0) return byType;
   const tiers = pick(inputs.sizeMix) as SizeTier[];
   if (tiers.length === 0) return null;
@@ -95,11 +96,20 @@ function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
 const AUTO_TYPES: HouseTypeId[] = ["2-bed-terrace", "2-bed-semi", "2-bed-detached", "3-bed-terrace", "3-bed-semi", "3-bed-detached", "4-bed-terrace", "4-bed-semi", "4-bed-detached"];
 const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached", "3-bed-bungalow"];
 
+/** What was asked for, type by type: picked by hand, or what has been approved nearby. Null when only sizes are held. */
+function typesAsked(inputs: EngineInputs): Partial<Record<HouseTypeId, number>> | null {
+  const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
+  if (some(inputs.mix)) return inputs.mix!;
+  if (some(inputs.sizeMix) || inputs.scheme !== "likely" || inputs.tenure === "social") return null;
+  return approvedNearby(resolveJurisdiction(inputs.localAuthority).localAuthority, inputs.ignoreApproved)?.mix ?? null;
+}
+
 /** Each part of the mix and the share of homes it should get, worked out from the inputs alone. Sizes picked as sizes are one part each, with bungalows apart. */
 function wantedShares(inputs: EngineInputs): { types: HouseTypeId[]; share: number }[] {
   const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
   const parts: { types: HouseTypeId[]; share: number }[] = [];
-  if (some(inputs.mix)) for (const [t, w] of Object.entries(inputs.mix!)) parts.push({ types: [t as HouseTypeId], share: w ?? 0 });
+  const asked = typesAsked(inputs);
+  if (asked) for (const [t, w] of Object.entries(asked)) parts.push({ types: [t as HouseTypeId], share: w ?? 0 });
   else {
     const council = resolveJurisdiction(inputs.localAuthority).localAppraisal?.defaultAutoSizeMixPercent;
     for (const tier of ["Small", "Medium", "Large", "XL"] as SizeTier[]) {
