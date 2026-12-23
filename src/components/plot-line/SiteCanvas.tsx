@@ -649,6 +649,11 @@ export function SiteCanvas({
             })
           );
           source.addFeature(footprint);
+          if (plot.garageBng) {
+            const garage = new Feature(new Polygon(closed(plot.garageBng)));
+            garage.setStyle(new Style({ fill: new Fill({ color: "rgba(166,176,200,0.55)" }), stroke: new Stroke({ color: "rgba(232,236,255,0.3)", width: 0.5 }) }));
+            source.addFeature(garage);
+          }
         }
 
         for (const p of l?.parkingSpacesBng ?? []) {

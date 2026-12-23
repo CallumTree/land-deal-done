@@ -64,6 +64,20 @@ for (const [id, mix] of [
   check(`sizes are kept to as well (${JSON.stringify(got)})`, over.length === 0, over.join("; "));
 }
 
+// Garages: only when asked for, and only on homes that stand alone. (The checker measures them.)
+{
+  const site = JSON.parse(readFileSync("test-sites/beaconing-fields-milford-haven.json", "utf8"));
+  const base = { ...site.inputs, mix: { "3-bed-bungalow": 5, "4-bed-detached": 2, "3-bed-semi": 3 }, effort: QUICK };
+  const without = generateLayout(site.boundaryBng, site.entranceBng, base);
+  const inputs = { ...base, garages: true };
+  const out = generateLayout(site.boundaryBng, site.entranceBng, inputs);
+  const alone = out.layout.plots.filter((p) => p.blockSize === 1 && p.houseType !== "3-bed-semi");
+  const bad = checkInvariants(out, site.boundaryBng, site.entranceBng, inputs).filter((r) => !r.pass);
+  check("no garages unless asked for", without.layout.plots.every((p) => !p.garageBng), "");
+  check(`every detached home and bungalow gets one (${alone.length} of ${out.metrics.totalUnits})`, alone.length > 0 && alone.every((p) => p.garageBng) && out.layout.plots.filter((p) => p.garageBng).length === alone.length, "");
+  check("layouts with garages pass the checker", bad.length === 0, bad.map((r) => `${r.label}: ${r.detail}`).join("; "));
+}
+
 // Random hand-picked mixes on random shapes, through the independent checker.
 const shapes = generateShapes(42, 300, true);
 let bad = 0;
@@ -71,7 +85,7 @@ let notes = 0;
 shapes.forEach((shape, i) => {
   const picked = SIZE_TIERS.filter((_, t) => ((i % 15) + 1) & (1 << t));
   const sizeMix = Object.fromEntries(picked.map((t) => [t, 1])) as Partial<Record<SizeTier, number>>;
-  const inputs: EngineInputs = { effort: QUICK, sizeMix, includeBungalows: i % 2 === 1, restrictions: shape.restrictions };
+  const inputs: EngineInputs = { effort: QUICK, sizeMix, includeBungalows: i % 2 === 1, garages: i % 4 >= 2, restrictions: shape.restrictions };
   const out = generateLayout(shape.boundaryBng, shape.entranceBng, inputs);
   if (out.metrics.mixNote) notes++;
   const fails = checkInvariants(out, shape.boundaryBng, shape.entranceBng, inputs).filter((r) => !r.pass);

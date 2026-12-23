@@ -224,7 +224,9 @@ function headPositions(path: BNGPoint[]): BNGPolygon[] {
 
 export interface HomeShape {
   houseType: HouseTypeId;
+  /** House, plus the garage beside it if it has one. */
   frontageWidthM: number;
+  garageWidthM: number;
   drivewayDepthM: number;
   footprintDepthM: number;
   totalDepthM: number;
@@ -234,6 +236,7 @@ export interface PlacedHome {
   houseType: HouseTypeId;
   plot: BNGPolygon;
   footprint: BNGPolygon;
+  garage?: BNGPolygon;
   garden: BNGPolygon;
   block: number;
   blockPosition: number;
@@ -482,7 +485,9 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
         homes.push({
           houseType: shape.houseType,
           plot: rect(x, x + w, 0, shape.totalDepthM),
-          footprint: rect(x, x + w, shape.drivewayDepthM, houseBack),
+          footprint: rect(x, x + w - shape.garageWidthM, shape.drivewayDepthM, houseBack),
+          // Its front lines up with the house, so a car can stand in front of it.
+          ...(shape.garageWidthM > 0 && { garage: rect(x + w - shape.garageWidthM, x + w, shape.drivewayDepthM, shape.drivewayDepthM + rules.GARAGE_DEPTH_M) }),
           garden: rect(x, x + w, houseBack, shape.totalDepthM),
           block: blocks.length,
           blockPosition: k,

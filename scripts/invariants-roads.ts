@@ -277,7 +277,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const garden = inputs.minGardenDepthM ?? rules.MIN_GARDEN_DEPTH_M;
   const b2b = inputs.backToBackM ?? rules.BACK_TO_BACK_M;
   const sideGap = rules.SIDE_GAP_TIER_M[inputs.sideGapTier ?? "tighter"];
-  const back = (p: PlacedPlot) => geo.normalize(geo.sub(mean(p.gardenBng!), mean(p.footprintBng)));
+  // From the whole plot, not the house: a garage puts the house to one side.
+  const back = (p: PlacedPlot) => geo.normalize(geo.sub(mean(p.gardenBng!), mean(p.plotBng)));
   const spread = (poly: BNGPolygon, axis: BNGPoint) => {
     const v = poly.map((q) => geo.dot(q, axis));
     return [Math.min(...v), Math.max(...v)];
@@ -333,6 +334,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     }
     if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(p.plotBng, z) || geo.convexPolygonsOverlap(strip, z))) zones = `${p.id} is on "Nothing here" land.`;
     if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.footprintBng, z))) zones = `${p.id}'s house is in a keep-clear zone.`;
+    if (p.garageBng && ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.garageBng!, z))) zones = `${p.id}'s garage is in a keep-clear zone.`;
 
     const gia = allowed.get(p.houseType);
     if (gia === undefined) home = `${p.id} is a type the mix didn't ask for.`;
@@ -346,6 +348,20 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     const ratio = inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT;
     if (w1 - w0 < ratio * rules.PARKING_SPACE_WIDTH_M - 1e-3) home = `${p.id} is too narrow for its parking.`;
     if (parkingSpacesBng.filter((s) => geo.pointInPolygon(s, p.plotBng)).length !== Math.max(1, Math.round(ratio))) home = `${p.id} has the wrong number of parking spaces.`;
+
+    // Garages: on every home that stands alone when asked for, on nothing else.
+    const wantsGarage = inputs.garages === true && rules.MAX_BLOCK_UNITS[p.houseType] === 1;
+    if (wantsGarage !== (p.garageBng !== undefined)) home = `${p.id} ${wantsGarage ? "has no garage" : "has a garage nobody asked for"}.`;
+    if (p.garageBng) {
+      const g = p.garageBng;
+      const [gx0, gx1] = spread(g, across);
+      const [gy0, gy1] = spread(g, out);
+      const [hx0, hx1] = spread(p.footprintBng, across);
+      const beside = gx0 >= hx1 - 1e-3 || gx1 <= hx0 + 1e-3;
+      if (gx1 - gx0 < 3.4 - 1e-3 || gy1 - gy0 < 6.4 - 1e-3) home = `${p.id}'s garage is too small for a car.`;
+      if (!beside || gx0 < w0 - 1e-3 || gx1 > w1 + 1e-3 || gy1 > g0 + 1e-3) home = `${p.id}'s garage is on its house, its garden or next door.`;
+      if (gy0 - p0 < rules.PARKING_SPACE_DEPTH_M - 1e-3) home = `${p.id} has no room for a car in front of its garage.`;
+    }
 
     const view = beyond(p.footprintBng, out, b2b - 0.01);
     plots.forEach((q, j) => {
@@ -380,7 +396,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const wouldFit = ({ p, dir, along }: Walk, lengthM: number, s: 1 | -1, type: HouseTypeId, giaM2: number): boolean => {
     const out: BNGPoint = [-dir[1] * s, dir[0] * s];
     const f = rules.footprintM(type, giaM2);
-    const half = Math.max(f.widthM, (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M) / 2 + SPARE;
+    const half = Math.max(f.widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[type] === 1 ? 3.4 : 0), (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M) / 2 + SPARE;
     if (along < half || lengthM - along < half) return false;
     const at = (x: number, y: number): BNGPoint => geo.add(p, geo.add(geo.scale(dir, x), geo.scale(out, y)));
     const rect = (y0: number, y1: number) => [at(-half, y0), at(half, y0), at(half, y1), at(-half, y1)];

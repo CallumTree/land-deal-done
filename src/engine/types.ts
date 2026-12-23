@@ -118,6 +118,8 @@ export interface EngineInputs {
   sizeMix?: Partial<Record<SizeTier, number>>;
   /** The single bungalow on/off switch — applies to the Medium (3-bed) tier only; see sizeTiers.ts BUNGALOW_TIER for why. Defaults to false. */
   includeBungalows?: boolean;
+  /** A single garage beside every detached house and bungalow. Off unless asked for: of two approved schemes measured, one has them and one had them all taken out. */
+  garages?: boolean;
   /** Off-street parking spaces required per unit. Overrides rules.ts default. */
   parkingRatioPerUnit?: number;
   /** Minimum private garden depth in metres. Overrides rules.ts default. */
@@ -242,6 +244,8 @@ export interface PlacedPlot {
   plotBng: BNGPolygon;
   /** House footprint, BNG polygon. */
   footprintBng: BNGPolygon;
+  /** Garage beside the house, when it has one. */
+  garageBng?: BNGPolygon;
   /** Private garden area, BNG polygon, or null if none could be fitted. */
   gardenBng: BNGPolygon | null;
   /** Gross internal area, m². */

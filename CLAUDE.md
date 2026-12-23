@@ -50,11 +50,13 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **The app doesn't show the likely scheme yet.** The default packs in the most homes the rules allow, using a mix with no bungalows and no garages. Don't show it to users as what they'd get.
+- **The app doesn't show the likely scheme yet.** The default packs in the most homes the rules allow, using a mix with no bungalows. Don't show it to users as what they'd get.
 - The search picks layouts on homes in the mix, not on money or on the viability test.
 - Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
 - The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
-- No garages.
+- Garages are off unless asked for (`garages` input: one beside each detached house and bungalow). No screen offers them yet. The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
+- With the real mix **and** garages, Beaconing Fields gives 69 against 81. Known reasons to check: the second entrance, and our bungalows being bigger than theirs.
+- A semi can end up standing alone when its other half doesn't fit.
 - Only one entrance is possible.
 - Roads can't loop round and rejoin yet: every road is a dead end.
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.

@@ -76,9 +76,11 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     HOUSE_TYPES.map((houseType): [HouseTypeId, HomeShape] => {
       const { widthM, depthM } = rules.footprintM(houseType, giaM2(houseType));
       const drivewayDepthM = rules.PARKING_SPACE_DEPTH_M;
+      const garageWidthM = inputs.garages && rules.canHaveGarage(houseType) ? rules.GARAGE_WIDTH_M : 0;
       return [houseType, {
         houseType,
-        frontageWidthM: Math.max(widthM, parkingRatio * rules.PARKING_SPACE_WIDTH_M),
+        garageWidthM,
+        frontageWidthM: Math.max(widthM + garageWidthM, parkingRatio * rules.PARKING_SPACE_WIDTH_M),
         drivewayDepthM,
         footprintDepthM: depthM,
         totalDepthM: drivewayDepthM + depthM + gardenDepthM,
@@ -178,6 +180,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       houseType: h.houseType,
       plotBng: h.plot.map(toWorld),
       footprintBng: h.footprint.map(toWorld),
+      ...(h.garage && { garageBng: h.garage.map(toWorld) }),
       gardenBng: h.garden.map(toWorld),
       giaM2: giaM2(h.houseType),
       blockId: `block-${h.block + 1}`,

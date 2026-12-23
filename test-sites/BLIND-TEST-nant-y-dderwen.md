@@ -2,7 +2,7 @@
 
 Written 22 Dec 2026, when Callum added the folder to the Drive case study library. **Only the file names have been read. Nothing in it has been opened.** Don't open any of it until the engine is ready and its commit is written below.
 
-- **Not to be used until:** the engine keeps to the mix (done), draws garages, and allows a second entrance. A sealed site can only be spent once.
+- **Not to be used until:** the engine keeps to the mix (done), draws garages (done), and allows a second entrance. A sealed site can only be spent once.
 - **Engine under test:** commit to be written here before anything is opened. No engine change after that until both runs are recorded.
 - **Open first, for the land only:** `Location Plan and Topographic Survey Plan.PDF`, then `Appenix_2_-_Tree_Constraints_Plan.pdf`. Between them they should give the boundary, levels, hedges and trees.
 - **Stay shut until run A is pushed:** everything else. That includes the decision letters, both Section 106 agreements, the phase plan, the 3D views, the Savills and sales agent reports, and the drainage drawings, which show the layout.
@@ -11,7 +11,7 @@ Written 22 Dec 2026, when Callum added the folder to the Drive case study librar
 ## Two runs, same engine, inputs locked in git first
 
 - **Run A, blind:** nothing but the land. This is the number a user would see first.
-- **Run B, real mix:** open the schedule, give the engine the real proportions of each type, change nothing else. This tests the layout on its own.
+- **Run B, real mix:** open the schedule, give the engine the real proportions of each type, turn garages on if most of its detached homes have them, change nothing else. This tests the layout on its own.
 
 Each is one run of 6000 tries with no time limit, and the first result stands.
 

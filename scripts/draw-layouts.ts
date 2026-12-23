@@ -28,7 +28,7 @@ ${zones.map((z) => poly(z, 'fill="#6f9a63" fill-opacity="0.75"')).join("")}
 ${pavementPolygons(output.layout, boundary, zones).map((rings) => `<path d="${rings.map((r) => `M${r.map(at).join("L")}Z`).join("")}" fill="#c9ccd1" fill-rule="evenodd"/>`).join("")}
 ${heads.map((p) => poly(p, 'fill="#8d929b"')).join("")}
 ${roads.map((r) => `<polyline points="${r.centerlineBng.map(at).join(" ")}" fill="none" stroke="#8d929b" stroke-width="${rules.ROAD_WIDTH_M}" stroke-linejoin="round"/>`).join("")}
-${plots.map((p) => poly(p.plotBng, 'fill="#eef4e6" stroke="#a9b59b" stroke-width="0.25"') + poly(p.footprintBng, `fill="${COLOUR[p.houseType[0]]}" stroke="#26324d" stroke-width="0.3"`)).join("")}
+${plots.map((p) => poly(p.plotBng, 'fill="#eef4e6" stroke="#a9b59b" stroke-width="0.25"') + (p.garageBng ? poly(p.garageBng, 'fill="#b9c0cc" stroke="#26324d" stroke-width="0.2"') : "") + poly(p.footprintBng, `fill="${COLOUR[p.houseType[0]]}" stroke="#26324d" stroke-width="0.3"`)).join("")}
 <circle cx="${at(entrance).split(",")[0]}" cy="${at(entrance).split(",")[1]}" r="2" fill="#d6453d"/>
 <text x="4" y="12" font-size="8" fill="#222">${title}</text>
 </svg>`;

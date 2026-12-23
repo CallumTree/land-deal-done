@@ -565,7 +565,7 @@ export function checkInvariants(
         if (output.layout.greensBng?.some((g) => geo.convexPolygonsOverlap(g, gapRect))) continue;
         const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).filter((t) => due.includes(t)).some((t) => {
           const width = Math.max(
-            rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM,
+            rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[t] === 1 ? 3.4 : 0),
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
           );
           const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, effectiveNdssMinGiaM2(inputs, t)).depthM + gardenDepthRequired;

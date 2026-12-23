@@ -51,7 +51,7 @@ function appraise(
   const totalUnits = layout.plots.length;
 
   const netAreaM2 = layout.plots.reduce((sum, p) => {
-    const footprintArea = geo.area(p.footprintBng);
+    const footprintArea = geo.area(p.footprintBng) + (p.garageBng ? geo.area(p.garageBng) : 0);
     const gardenArea = p.gardenBng ? geo.area(p.gardenBng) : 0;
     return sum + footprintArea + gardenArea;
   }, 0);
