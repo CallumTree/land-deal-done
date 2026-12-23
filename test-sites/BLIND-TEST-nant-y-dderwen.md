@@ -30,3 +30,8 @@ The same site gives answers about 5% apart depending on how long the search runs
 - Neither drawing shows a proposed home, road or entrance. No home count, plot number or site area has been seen.
 - Traced area 2.04 ha, so the yardstick is 22 x 2.04 = **45 homes**.
 - The entrance is our own guess by a stated rule, because the real one isn't known yet. If it's wrong, that is reported beside the result, not corrected in it. All judgement calls are in `nant-y-dderwen-saundersfoot.json`.
+
+## Run A (recorded before the answer was opened)
+
+- 23 Dec 2026, engine identical to `bf2ecb2`, inputs locked in commit `a5a2e70`, one run of 6000 tries, 8.3 seconds.
+- **58 homes, 331m of road, 35% open land, 0 rule breaks.** Drawing: `source/nant-y-dderwen/run-a-result.svg`.
