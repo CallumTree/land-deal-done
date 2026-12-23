@@ -46,3 +46,31 @@ The same site gives answers about 5% apart depending on how long the search runs
 - Mix: 3-bed-bungalow 11, 2-bed-semi 6, 3-bed-semi 10, 3-bed-detached 2, 4-bed-detached 3, 2-bed-terrace 4, 3-bed-terrace 3. The engine has one size of bungalow, so all 11 use it.
 - Garages off: the report says a single home has one.
 - Everything else as run A. Passes at 35 to 43 homes (39, give or take 10%).
+
+## Run B
+
+- One run, engine still identical to `bf2ecb2`: **44 homes, 354m of road, 0 rule breaks.** Drawing: `source/nant-y-dderwen/run-b-result.svg`.
+- Mix delivered: 10 bungalows, 7 two-bed semis, 11 three-bed semis, 2 three-bed detached, 3 four-bed detached, 6 two-bed terraces, 5 three-bed terraces.
+
+## Result: NOT A PASS
+
+| | Arnor | Real | |
+|---|---|---|---|
+| Run A, blind | 58 | 39 houses and bungalows (47 with the flats) | 49% over (23% over with the flats). Further out than the 22 per hectare yardstick (45) whichever way it's counted. **Fail** |
+| Run B, real mix | 44 | 39 | 13% over; the limit was 10%, or 43 homes. **Fail, by one home** |
+
+Rule breaks: 0 in both.
+
+## Reported beside the result, not corrected in it
+
+- **Tracing miss, mine.** The real scheme keeps a belt of trees along the north and west and leaves the north-east corner unbuilt. The green infrastructure statement puts the field at about 1.8 ha; the red line traced here is 2.04 ha. The belt was visible in green on page 1 of the tree plan and should have been marked as not buildable.
+- The real scheme's 8 flats stand on some of the land Arnor gave to houses, so 39 slightly understates what the land carries.
+- The entrance rule worked: the guess came out within a few metres of the real one (judged by eye against plan R548 P-42).
+- The road pattern is close to the real one: in from the east, along the south, with a spur north through the middle.
+
+## What it tells us
+
+1. **The layout side is close.** Across the two blind sites with the real mix it is 13% under (Beaconing Fields, by then no longer blind) and 13% over (here), so there is no steady lean to tune out.
+2. **The default mix is the real problem.** It failed both blind tests by far more than the layout did.
+3. **Land that can't be built on has to be found first.** Trees and tree belts matter as much as the road pattern.
+4. The sales agent's note (September 2025) says buyers want garages, four-bed detached homes and small bungalows, and that three and four-bed semis fall between markets. Savills (July 2025) says two and three-bed houses sell fastest and flats slowest. That is direct evidence for the likely scheme here.

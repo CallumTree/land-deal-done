@@ -1,6 +1,6 @@
 {
   "id": "nant-y-dderwen-saundersfoot",
-  "description": "Real scheme, Nant y Dderwen, land north of Whitlow, Saundersfoot (SA69 9AE). BLIND TEST: see BLIND-TEST-nant-y-dderwen.md. The number of homes is left out until run A is recorded.",
+  "description": "Real scheme, Nant y Dderwen, land north of Whitlow, Saundersfoot (SA69 9AE), NP/25/0614/FUL, a revision of NP/23/0168/FUL. Used once as a blind test on 23 Dec 2026 (see BLIND-TEST-nant-y-dderwen.md); now open, so no longer a hold-out.",
   "boundaryBng": [
     [
       213405.2,
@@ -159,10 +159,10 @@
     213450.3,
     205308.7
   ],
-  "expectedUnits": null,
-  "expectedUnitsMethod": "Sealed until run A is recorded.",
-  "confidence": "sealed",
-  "informed": false,
+  "expectedUnits": 39,
+  "expectedUnitsMethod": "39 houses and bungalows, from the schedule in the National Park committee report for NP/25/0614/FUL (recommended for approval; no decision notice in the folder). The scheme is 47 homes including 8 flats, which are left out.",
+  "confidence": "approved_unit_count",
+  "informed": true,
   "inputs": {
     "restrictions": [
       {
@@ -856,5 +856,5 @@
       }
     ]
   },
-  "notes": "TRACING (done before any engine run):\n- Boundary: the red line on R548 S-01 B (survey drawing, 1:500), taken from the drawing's own line work. The drawing is labelled with Ordnance Survey grid positions, so it sits at true coordinates.\n- Traced area 2.04 ha. No stated area has been seen to check it against.\n- Trees: root areas of category A and B trees and groups that reach into the site, shapes slightly squared off. Homes are kept out of them; gardens and roads are not. Category C and U trees are left out, as they aren't normally a reason to refuse. The tree plan was lined up with the survey by the south-west and south-east corners.\n- Entrance: the real one is not known. The only public road touching the site is the B4316 on the east side, so the entrance is the middle of the longest stretch of that frontage clear of the category A and B root areas. That rule was written before looking at anything that shows the real one.\n- NOT modelled: slope (about 15m of fall, north to south, on the drawn section); the hedge crossing the site near its north edge; the stream outside the west edge; any sewer, drainage or visibility splay; the site being in the National Park, so the council rules used are Pembrokeshire County Council's, not the Park's."
+  "notes": "TRACING (done before any engine run):\n- Boundary: the red line on R548 S-01 B (survey drawing, 1:500), taken from the drawing's own line work. The drawing is labelled with Ordnance Survey grid positions, so it sits at true coordinates.\n- Traced area 2.04 ha. No stated area has been seen to check it against.\n- Trees: root areas of category A and B trees and groups that reach into the site, shapes slightly squared off. Homes are kept out of them; gardens and roads are not. Category C and U trees are left out, as they aren't normally a reason to refuse. The tree plan was lined up with the survey by the south-west and south-east corners.\n- Entrance: the real one is not known. The only public road touching the site is the B4316 on the east side, so the entrance is the middle of the longest stretch of that frontage clear of the category A and B root areas. That rule was written before looking at anything that shows the real one.\n- NOT modelled: slope (about 15m of fall, north to south, on the drawn section); the hedge crossing the site near its north edge; the stream outside the west edge; any sewer, drainage or visibility splay; the site being in the National Park, so the council rules used are Pembrokeshire County Council's, not the Park's.\n- KNOWN MISS, found after the run and left as it was: the tree belt along the north and west is not marked as unbuildable. The usable field is about 1.8 ha."
 }
