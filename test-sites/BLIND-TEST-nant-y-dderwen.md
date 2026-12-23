@@ -35,3 +35,14 @@ The same site gives answers about 5% apart depending on how long the search runs
 
 - 23 Dec 2026, engine identical to `bf2ecb2`, inputs locked in commit `a5a2e70`, one run of 6000 tries, 8.3 seconds.
 - **58 homes, 331m of road, 35% open land, 0 rule breaks.** Drawing: `source/nant-y-dderwen/run-a-result.svg`.
+
+## The answer (opened after run A was pushed)
+
+- Committee report for NP/25/0614/FUL (recommended for approval): **47 homes: 39 houses and bungalows, 8 flats.** The first permission, NP/23/0168/FUL (February 2024), was 54, with 19 market apartments in the middle. The later scheme is used because it is the one made of houses. No decision notice for it is in the folder.
+- Houses and bungalows: 11 bungalows (2 one-bed, 1 two-bed, 8 three-bed), 6 two-bed semis, 10 three-bed semis, 2 three-bed detached, 3 four-bed detached, 4 two-bed terraces, 3 three-bed terraces.
+
+## Run B inputs (locked before running)
+
+- Mix: 3-bed-bungalow 11, 2-bed-semi 6, 3-bed-semi 10, 3-bed-detached 2, 4-bed-detached 3, 2-bed-terrace 4, 3-bed-terrace 3. The engine has one size of bungalow, so all 11 use it.
+- Garages off: the report says a single home has one.
+- Everything else as run A. Passes at 35 to 43 homes (39, give or take 10%).
