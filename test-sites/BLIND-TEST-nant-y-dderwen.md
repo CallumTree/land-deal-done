@@ -74,3 +74,25 @@ Rule breaks: 0 in both.
 2. **The default mix is the real problem.** It failed both blind tests by far more than the layout did.
 3. **Land that can't be built on has to be found first.** Trees and tree belts matter as much as the road pattern.
 4. The sales agent's note (September 2025) says buyers want garages, four-bed detached homes and small bungalows, and that three and four-bed semis fall between markets. Savills (July 2025) says two and three-bed houses sell fastest and flats slowest. That is direct evidence for the likely scheme here.
+
+## Follow-up, 23 Dec: where did the extra homes come from?
+
+Callum's challenge: going over the real count isn't a fail if the extra homes come from using the space better. Fair, so it was checked. The results above stand; this is separate, and no longer blind.
+
+**Correction to "Tracing miss" above.** Lining plan R548 P-42 up with the trace (six shared corners, within 0.4m) shows the belt along the west was never inside the traced site. The miss is one corner past the hedge, in the north-east: 0.19 ha. The real scheme leaves it empty; the reason hasn't been found in the documents.
+
+Same engine (`bf2ecb2`), two search lengths each (6000 and 4000 tries), 0 rule breaks. Areas traced by eye from the plan, saved in `source/nant-y-dderwen/usable-land.json`.
+
+| Land given to Arnor | Mix | Homes |
+|---|---|---|
+| As traced, 2.04 ha | default | 58 |
+| As traced, 2.04 ha | real | 44 |
+| Corner past the hedge out, 1.85 ha | real | 41, 40 |
+| Drainage strip and pumping station out too, 1.72 ha | real | 37, 38 |
+| Land under the 8 flats out too, 1.60 ha | real | **35, 35** (the real scheme has 39) |
+| Same 1.60 ha | default | 42, 44 |
+| Same 1.60 ha, homes at the minimum size instead of 25% above | real | 41, 36 |
+
+- **The extra homes were not better use of space.** They were a different mix, plus land the real scheme couldn't or didn't build on.
+- **On the same land with the same mix, the real architect beats Arnor by about 4 homes (10%).** Beaconing Fields was about 13% short on the same basis. So "no steady lean" above is wrong: on both sites Arnor comes out short once the land and mix match.
+- House size may be part of it, but 41 and 36 from the same inputs is too noisy to say.

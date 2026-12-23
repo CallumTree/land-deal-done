@@ -44,14 +44,16 @@ Run 23 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 | Fern Rise | 0.51 ha | 9 | 7 | 8 | One short |
 | Gibbas Way | 2.70 ha | 50 | 49 | 68 | Far above: audit before believing it |
 | **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 119 | **Failed the blind test: 112, 38% over.** 39 of the real homes are bungalows, our default mix has none. Now has its second entrance too. Given the real mix and garages: 71 |
-| **Nant y Dderwen (blind)** | 2.04 ha | 39 | not run | 58 | **Failed the blind test: 49% over** (23% if the 8 flats count). Given the real mix: 44, 13% over. Site traced about 0.24 ha too big: a tree belt was missed |
+| **Nant y Dderwen (blind)** | 2.04 ha | 39 | not run | 58 | **Failed the blind test: 49% over** (23% if the 8 flats count). Given the real mix: 44, 13% over. On the land the real scheme actually used, with the real mix: 35, 10% short |
 | Meads | 2.93 ha | 59 | 62 | 87 | Not comparable: the real scheme includes 30 flats |
 
-- **Two blind tests, two fails, for the same reason: the default mix.** With the real mix the layout is about 13% out both times, once under and once over, so there is no steady lean to correct. Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
+- **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
+- **By that measure we don't beat a real architect yet.** Same land and same mix, Arnor is about 10% short on Nant y Dderwen and 13% short on Beaconing Fields. Closing that gap, then passing it, is the engine's target.
+- **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **Nothing finds unbuildable land for the user.** Trees, belts and buffers have to be marked by hand, and missing one inflates the count.
+- **Nothing finds unbuildable land for the user, and nothing sets land aside for drainage or a pumping station.** All of it has to be marked by hand. At Nant y Dderwen the drainage strip, the pumping station and one unused corner were worth about 7 homes.
 - **The app doesn't show the likely scheme yet.** The default packs in the most homes the rules allow, using a mix with no bungalows. Don't show it to users as what they'd get.
 - The search picks layouts on homes in the mix, not on money or on the viability test.
 - Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
