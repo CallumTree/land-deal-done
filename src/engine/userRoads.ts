@@ -7,7 +7,7 @@
 
 import * as geo from "./geometry";
 import * as rules from "./rules";
-import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutline, tightestRadius } from "./roadPath";
+import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE, tightestRadius } from "./roadPath";
 import type { Clearance } from "./clearance";
 import type { MixShare } from "./mixPlan";
 import { leaveOpenSpace, type OpenSpaceRule } from "./openSpace";
@@ -57,8 +57,11 @@ export function checkRoads(
 
   function roadFault(i: number): string | null {
     const path = paths[i];
-    const side = i > 0 ? sideRoads[i - 1] : null;
-    const The = side ? "This side road" : "The road";
+    const second = i > 0 && sideRoads[i - 1].from === SECOND_ENTRANCE;
+    // The road from the second entrance is held to the same rules as the main road.
+    const side = i > 0 && !second ? sideRoads[i - 1] : null;
+    const The = side ? "This side road" : second ? "The road from the second entrance" : "The road";
+    if (second && sideRoads.findIndex((s) => s.from === SECOND_ENTRANCE) !== i - 1) return "Only one road can start at the second entrance.";
     const lengthM = pathLength(path);
     const end = path[path.length - 1];
 
@@ -90,7 +93,7 @@ export function checkRoads(
     }
     for (let j = 0; j < i; j++) if (roadsCollide(i, j)) return `${The} runs into another road here.`;
 
-    if (!needsTurningCircle(i > 0, lengthM)) headChoices.push(null);
+    if (!needsTurningCircle(side !== null, lengthM)) headChoices.push(null);
     else {
       const choices = headPositions(path).filter(
         (sq) =>
@@ -151,7 +154,7 @@ function pathTouches(path: BNGPoint[], polygon: BNGPolygon): boolean {
  * but only across that edge, never round a corner onto the land next door.
  */
 function staysOnSite(path: BNGPoint[], boundary: BNGPolygon, isAccess: boolean, clearance?: Clearance): { ok: boolean; hugsEdge: boolean } {
-  // Only the main road may come in across the boundary.
+  // Only a road from an entrance may come in across the boundary.
   const edges = (isAccess ? boundary : [])
     .map((a, i) => [a, boundary[(i + 1) % boundary.length]] as const)
     .filter(([a, b]) => geo.distancePointToSegment(path[0], a, b) <= 0.5);

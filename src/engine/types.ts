@@ -198,6 +198,12 @@ export interface EngineInputs {
    */
   restrictions?: Restriction[];
   /**
+   * A second place a road may come in, on the boundary. The engine uses it
+   * only if that gives a better layout. It can't tell where the public
+   * road is, so it never makes one up.
+   */
+  secondEntrance?: BNGPoint;
+  /**
    * The far end of a road the user has placed by hand: one straight road
    * from the entrance to exactly this point, turning circle included.
    * The engine never moves it. If the position breaks a rule, the result
@@ -214,7 +220,7 @@ export interface EngineInputs {
 
 /** A side road placed by hand, dead-ending at `end`. */
 export interface SideRoad {
-  /** The road it leaves: 0 = the main road, n = the nth side road. Always an earlier one. */
+  /** The road it leaves: 0 = the main road, n = the nth side road, always an earlier one. SECOND_ENTRANCE (-1) = none: it comes in from outside at EngineInputs.secondEntrance. */
   from: number;
   /** How far along that road it leaves, 0 to 1. */
   at: number;

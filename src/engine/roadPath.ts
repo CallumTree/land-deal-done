@@ -100,10 +100,17 @@ export function tightestRadius(path: BNGPoint[]): number {
   return tightest;
 }
 
+/** `SideRoad.from` for the road that starts at the second entrance rather than off another road. */
+export const SECOND_ENTRANCE = -1;
+
 /** Centrelines of the main road (first) and every side road, in order. */
-export function layRoads(entrance: BNGPoint, end: BNGPoint, bend: BNGPoint | null | undefined, sideRoads: SideRoad[] = []): BNGPoint[][] {
+export function layRoads(entrance: BNGPoint, end: BNGPoint, bend: BNGPoint | null | undefined, sideRoads: SideRoad[] = [], secondEntrance?: BNGPoint): BNGPoint[][] {
   const paths = [roadPath(entrance, end, bend)];
   for (const side of sideRoads) {
+    if (side.from === SECOND_ENTRANCE && secondEntrance) {
+      paths.push(roadPath(secondEntrance, side.end, side.bend));
+      continue;
+    }
     const parent = paths[side.from] ?? paths[0];
     paths.push(roadPath(pathAt(parent, side.at * pathLength(parent)).point, side.end, side.bend));
   }

@@ -5,7 +5,8 @@
 // Run with: npm run test:road
 
 import { generateLayout, geo } from "../src/engine";
-import type { BNGPoint, BNGPolygon, EngineInputs } from "../src/engine/types";
+import type { BNGPoint, BNGPolygon, EngineInputs, SideRoad } from "../src/engine/types";
+import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
 
@@ -36,6 +37,35 @@ for (const [name, out, words] of [
   ["a road that no longer starts on the boundary", run([200040, 200100], {}, [200040, 200005]), "no longer starts on the boundary"],
 ] as const) {
   check(`${name} is refused with a reason`, out.metrics.totalUnits === 0 && out.metrics.zeroHomesCause === "road-breaks-rule" && out.metrics.zeroHomesReason!.includes(words), String(out.metrics.zeroHomesReason));
+}
+
+// --- A second entrance ---
+{
+  // Two fields joined by a neck too narrow for a road with its pavements: one way in can only ever reach one of them.
+  const pair: BNGPolygon = [[200000, 200000], [200080, 200000], [200080, 200060], [200088, 200060], [200088, 200000], [200168, 200000], [200168, 200110], [200088, 200110], [200088, 200066], [200080, 200066], [200080, 200110], [200000, 200110]];
+  const [west, east]: BNGPoint[] = [[200040, 200000], [200128, 200000]];
+  const one = generateLayout(pair, west, { effort: QUICK });
+  const inputs: EngineInputs = { effort: QUICK, secondEntrance: east };
+  const two = generateLayout(pair, west, inputs);
+  const eastHomes = (o: typeof one) => o.layout.plots.filter((p) => p.plotBng[0][0] > 200088).length;
+  check("one entrance can't reach the far field", one.metrics.totalUnits > 0 && eastHomes(one) === 0, `${eastHomes(one)} homes there`);
+  check(`a second entrance opens it up (${one.metrics.totalUnits} homes, then ${two.metrics.totalUnits})`, eastHomes(two) > 0 && two.metrics.totalUnits > one.metrics.totalUnits * 1.6, `${eastHomes(two)} homes there`);
+  const fails = checkInvariants(two, pair, west, inputs).filter((r) => !r.pass);
+  check("a design with two entrances passes the checker", fails.length === 0, fails.map((f) => f.detail).join("; "));
+  const again = generateLayout(pair, west, { ...inputs, ...two.plan });
+  check("the design can be handed back and rebuilt the same", again.metrics.totalUnits === two.metrics.totalUnits, `${again.metrics.totalUnits} homes`);
+
+  const side = (secondEntrance: BNGPoint, end: BNGPoint, more: SideRoad[] = []) =>
+    generateLayout(pair, west, { roadEnd: [200040, 200100], secondEntrance, sideRoads: [{ from: -1, at: 0, end }, ...more] });
+  for (const [name, out, words] of [
+    ["a second entrance off the boundary", side([200128, 200010], [200128, 200100]), "no longer starts on the boundary"],
+    ["a second road too short to turn in", side(east, [200128, 200008]), "too short"],
+    ["a second road running off the site", side(east, [200128, 200130]), "outside the site"],
+    ["two roads from the second entrance", side(east, [200128, 200100], [{ from: -1, at: 0, end: [200110, 200080] }]), "Only one road"],
+    ["entrances on top of each other", side([200046, 200000], [200060, 200090]), "runs into another road"],
+  ] as const) {
+    check(`${name} is refused with a reason`, out.metrics.totalUnits === 0 && out.metrics.zeroHomesReason!.includes(words), String(out.metrics.zeroHomesReason));
+  }
 }
 
 // --- Random roads on random sites up to 3ha, both quality levels ---
@@ -70,6 +100,17 @@ for (const [s, shape] of SEEDS.flatMap((s) => shapes.map((shape, i) => [i === 0 
       roadEnd = geo.add(entrance, geo.add(geo.scale(normal, reach), geo.scale(tangent, reach * (rand() - 0.5) * 0.6)));
     }
     const inputs: EngineInputs = { roadEnd, restrictions: shape.restrictions, quality: k % 5 === 0 ? "draft" : "full" };
+    if (k % 3 === 0) {
+      // A third of them with a road from a second entrance as well, roughly straight in.
+      const j = Math.floor(rand() * b.length);
+      const e = b[(j + 1) % b.length];
+      const at = 0.1 + rand() * 0.8;
+      const second: BNGPoint = [b[j][0] + (e[0] - b[j][0]) * at, b[j][1] + (e[1] - b[j][1]) * at];
+      const { normal, tangent } = geo.entranceEdgeFrame(b, second);
+      const reach = Math.sqrt(shape.areaHectares * 10000) * (0.15 + rand() * 0.5);
+      inputs.secondEntrance = second;
+      inputs.sideRoads = [{ from: -1, at: 0, end: geo.add(second, geo.add(geo.scale(normal, reach), geo.scale(tangent, reach * (rand() - 0.5) * 0.6))) }];
+    }
     const t0 = performance.now();
     const out = generateLayout(b, entrance, inputs);
     times.push(performance.now() - t0);

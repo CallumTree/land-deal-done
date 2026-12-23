@@ -47,3 +47,5 @@ Written before any file for this site was opened.
 ## Afterwards
 
 22 Dec 2026: the engine was changed to keep to the mix it's given. With the real mix it now gives 77 homes in close to the real proportions (37 bungalows, 22 semis, 9 four-beds, 4 and 5 terraces), and 109 on the default mix. This site is no longer blind, so neither number is a test result.
+
+23 Dec 2026: with garages and the real second entrance added as well, the real mix gives 71 homes and the default mix 119.

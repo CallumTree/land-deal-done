@@ -126,6 +126,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const report = (id: string, label: string, problem: string | null) => results.push({ id, label, pass: problem === null, detail: problem ?? "ok" });
   const { plots, roads, turningHeadsBng: heads = [], parkingSpacesBng } = output.layout;
   const sides = inputs.sideRoads ?? [];
+  /** Where each road comes in from outside, or null for one that leaves another road. */
+  const comesInAt = [entrance, ...sides.map((s) => (s.from === -1 ? (inputs.secondEntrance ?? null) : null))];
   const lines = roads.map((r) => r.centerlineBng);
   const walks = lines.map((l) => walk(l, 0.5));
   const lengths = walks.map((w) => w[w.length - 1]?.along ?? 0);
@@ -137,13 +139,15 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (moved) return;
     if (dist(l[l.length - 1], wanted[i].end) > 1e-6) moved = `Road ${i + 1} ends somewhere else.`;
     if (wanted[i].bend && toLine(wanted[i].bend!, l) > 0.25) moved = `Road ${i + 1} misses its bend.`;
-    if (i === 0 ? dist(l[0], entrance) > 1e-6 : toLine(l[0], lines[sides[i - 1].from]) > 1e-3) moved = `Road ${i + 1} starts somewhere else.`;
-    if (i > 0) {
+    const inAt = comesInAt[i];
+    if (inAt ? dist(l[0], inAt) > 1e-6 : !lines[sides[i - 1].from] || toLine(l[0], lines[sides[i - 1].from]) > 1e-3) moved = `Road ${i + 1} starts somewhere else.`;
+    if (!inAt && !moved) {
       const parent = walks[sides[i - 1].from];
       const at = parent.reduce((a, b) => (dist(a.p, l[0]) < dist(b.p, l[0]) ? a : b)).along / (lengths[sides[i - 1].from] || 1);
       if (Math.abs(at - sides[i - 1].at) * lengths[sides[i - 1].from] > 0.6) moved = `Road ${i + 1} leaves its road at the wrong place.`;
     }
   });
+  if (sides.filter((s) => s.from === -1).length > 1) moved = "Two roads start at the second entrance.";
   report("user-roads", "Roads kept exactly as drawn", moved);
   if (roads.length !== sides.length + 1) return results;
 
@@ -152,21 +156,25 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const fault = (kind: RegExp, certain: boolean, text: string) => faults.push({ kind, certain, text });
   // The access edge(s), and whether a point is off site on the street side of one rather than on the land next door.
   const clockwise = boundary.reduce((s, a, i) => s + (boundary[(i + 1) % boundary.length][0] - a[0]) * (boundary[(i + 1) % boundary.length][1] + a[1]), 0) > 0;
-  const access = boundary
+  const accessAt = (at: BNGPoint) => boundary
     .map((a, i) => [a, boundary[(i + 1) % boundary.length]])
-    .filter(([a, b]) => geo.distancePointToSegment(entrance, a, b) <= 0.5);
+    .filter(([a, b]) => geo.distancePointToSegment(at, a, b) <= 0.5);
   const acrossAccess = (q: BNGPoint, [a, b]: BNGPoint[]) => {
     const left = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b);
     return (clockwise ? left : -left) > -0.05;
   };
-  const onEdge = Math.min(...boundary.map((a, i) => geo.distancePointToSegment(entrance, a, boundary[(i + 1) % boundary.length])));
-  if (onEdge > 0.5) fault(/no longer starts/, true, "doesn't start on the boundary");
+  for (const at of comesInAt) {
+    const onEdge = at ? Math.min(...boundary.map((a, i) => geo.distancePointToSegment(at, a, boundary[(i + 1) % boundary.length]))) : 0;
+    if (onEdge > 0.5) fault(/no longer starts/, true, "doesn't start on the boundary");
+  }
   walks.forEach((w, i) => {
     const line = lines[i];
     const lengthM = lengths[i];
     const which = `road ${i + 1}`;
-    if (i > 0 && lengthM < 10.1) fault(/too short/, lengthM < 9.9, `${which} is very short`);
-    if (i === 0 && lengthM < HEAD + 0.1) fault(/too short/, lengthM < HEAD - 0.1, `${which} is too short to turn in`);
+    const inAt = comesInAt[i];
+    const access = inAt ? accessAt(inAt) : [];
+    if (!inAt && lengthM < 10.1) fault(/too short/, lengthM < 9.9, `${which} is very short`);
+    if (inAt && lengthM < HEAD + 0.1) fault(/too short/, lengthM < HEAD - 0.1, `${which} is too short to turn in`);
 
     // Kerbs on site; the main road's mouth may be skewed for one road width.
     // On a corner either edge may be the access, but only one of them: both kerbs are judged against the same one.
@@ -189,13 +197,13 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       }
       return outside;
     };
-    const outside = Math.min(...(i === 0 && access.length > 0 ? access : [null]).map(outsideFrom));
+    const outside = Math.min(...(access.length > 0 ? access : [null]).map(outsideFrom));
     const poke = boundary.some((c) => {
       const near = w.reduce((a, b) => (dist(a.p, c) < dist(b.p, c) ? a : b));
       return near.along > rules.ROAD_WIDTH_M - 0.5 && near.along < lengthM - 0.01 && toLine(c, line) < HALF - 0.2;
     });
     // The engine measures along the kerb, this along the centreline: on a bend the outer kerb is up to a seventh longer.
-    if (i === 0 && latest > rules.ROAD_WIDTH_M * 0.85) fault(/outside the site|along the edge/, false, `${which} takes ${latest.toFixed(1)}m to get on site`);
+    if (inAt && latest > rules.ROAD_WIDTH_M * 0.85) fault(/outside the site|along the edge/, false, `${which} takes ${latest.toFixed(1)}m to get on site`);
     if (outside > 0 || poke) fault(/outside the site|along the edge/, outside > 0.41, `${which} leaves the site`);
 
     let tight = Infinity;
@@ -209,7 +217,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     });
     if (surface.some((s) => ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(s, z)))) fault(/Nothing here/, true, `${which} crosses "Nothing here" land`);
 
-    if (i > 0) {
+    if (!inAt) {
       const from = sides[i - 1].from;
       // Direction across 4m of the road it leaves: a bend is drawn in short straight pieces, so one piece alone can be 4 degrees out.
       const parent = walks[from];
@@ -232,7 +240,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     }
 
     // Is there anywhere for a turning circle at the end?
-    if (i === 0 || lengthM > 20 + HALF) {
+    if (inAt || lengthM > 20 + HALF) {
       const { p: end, dir } = w[w.length - 1];
       const spot = (x: number, back: number): BNGPoint => [end[0] - dir[1] * x - dir[0] * back, end[1] + dir[0] * x - dir[1] * back];
       let found = false;
@@ -257,7 +265,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   // 3. Turning circles that were built.
   let headProblem: string | null = null;
   lines.forEach((l, i) => {
-    if (i > 0 && lengths[i] <= 20 + HALF) return;
+    if (!comesInAt[i] && lengths[i] <= 20 + HALF) return;
     const end = l[l.length - 1];
     if (output.metrics.zeroHomesCause !== "boundary-too-complex" && !heads.some((h) => Math.min(...segments([...h, h[0]]).map(([a, b]) => geo.distancePointToSegment(end, a, b))) < 0.01)) headProblem = `Road ${i + 1} has no turning circle.`;
   });

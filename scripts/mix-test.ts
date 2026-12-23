@@ -86,6 +86,12 @@ shapes.forEach((shape, i) => {
   const picked = SIZE_TIERS.filter((_, t) => ((i % 15) + 1) & (1 << t));
   const sizeMix = Object.fromEntries(picked.map((t) => [t, 1])) as Partial<Record<SizeTier, number>>;
   const inputs: EngineInputs = { effort: QUICK, sizeMix, includeBungalows: i % 2 === 1, garages: i % 4 >= 2, restrictions: shape.restrictions };
+  // Every third site can also be entered from the middle of its longest side.
+  if (i % 3 === 0) {
+    const b = shape.boundaryBng;
+    const longest = b.map((p, k) => [p, b[(k + 1) % b.length]]).reduce((m, e) => (Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) > Math.hypot(m[1][0] - m[0][0], m[1][1] - m[0][1]) ? e : m));
+    inputs.secondEntrance = [(longest[0][0] + longest[1][0]) / 2, (longest[0][1] + longest[1][1]) / 2];
+  }
   const out = generateLayout(shape.boundaryBng, shape.entranceBng, inputs);
   if (out.metrics.mixNote) notes++;
   const fails = checkInvariants(out, shape.boundaryBng, shape.entranceBng, inputs).filter((r) => !r.pass);

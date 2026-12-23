@@ -137,7 +137,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     const p = toPlan(d);
     return { end: toLocal(p.roadEnd), bend: p.roadBend ? toLocal(p.roadBend) : null, sideRoads: (p.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
   };
-  const designs = designRoads({ rules: { ...placing, clearance: clearanceMap(buildable) }, tries, timeBudgetMs, finalists: draft ? 1 : tries >= 3000 ? 8 : 2, snapped });
+  const designs = designRoads({ rules: { ...placing, clearance: clearanceMap(buildable) }, tries, timeBudgetMs, finalists: draft ? 1 : tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
 
   // Homes straight onto the road that's already there: no new road to pay for.
   const front = placeHomes([existingRoadPath(site)], [null], { ...placing, existingRoad: true });
@@ -151,7 +151,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   // ------------------------------------------------------ 3. the homes
   function build(plan: RoadPlan, byHand: boolean): EngineOutput {
     const sideRoads = plan.sideRoads ?? [];
-    const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads);
+    const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads, inputs.secondEntrance);
     const paths = worldPaths.map((p) => p.map(toLocal));
     const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere);
     const roads: RoadSegment[] = worldPaths.map((centerlineBng, i) => ({
@@ -200,7 +200,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       pass("turning-head", "Turning head at road end", `Manual for Streets (DfT, 2007) 6.8.3 — ${rules.TURNING_HEAD_DIAMETER_M}m turning circle on dead ends over ${rules.MAX_REVERSE_M}m`, `${placed.heads.length} turning circle(s) fit.`);
       pass("road-width", "Road carriageway width", `Manual for Streets (DfT, 2007) — ${rules.ROAD_WIDTH_M}m`, `Every road is ${rules.ROAD_WIDTH_M}m wide.`);
       pass("pavement", "Pavements", `Manual for Streets (DfT, 2007) 6.3.22 — ${rules.PAVEMENT_WIDTH_M}m`, `Every new road has a ${rules.PAVEMENT_WIDTH_M}m pavement each side.`);
-      pass("road-connects-entrance", "Road connects to entrance", "Brief requirement — road-to-entrance connector", "The main road starts at the entrance and every side road joins it.");
+      pass("road-connects-entrance", "Road connects to entrance", "Brief requirement — road-to-entrance connector", "Every road starts at an entrance or joins a road that does.");
     }
     if (plots.length > 0) {
       pass("plot-frontage", "Every plot has road frontage", "Brief requirement — every plot must front a road", `${plots.length} plot(s) front a road.`);

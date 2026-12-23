@@ -12,7 +12,7 @@
 import * as geo from "./geometry";
 import * as rules from "./rules";
 import { clearanceMap, type Clearance } from "./clearance";
-import { layRoads, pathAt, pathLength } from "./roadPath";
+import { layRoads, pathAt, pathLength, SECOND_ENTRANCE } from "./roadPath";
 import { checkRoads, MIN_SIDE_ROAD_M, placeHomes, type Placement, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
@@ -42,6 +42,8 @@ export interface DesignerInput {
   finalists: number;
   /** The design moved onto the grid it will be saved and dragged on. */
   snapped: (d: RoadDesign) => RoadDesign;
+  /** Another place a road may come in. Only used where it helps. */
+  secondEntrance?: BNGPoint;
 }
 
 /** Most side roads one site can have. Matches what dragging and share links allow. */
@@ -95,12 +97,13 @@ export function designRoads(input: DesignerInput): Designed[] {
     return hit === Infinity ? 0 : hit;
   };
 
+  const second = input.secondEntrance;
   const onSite = clearanceMap(boundary);
   const rough: PlacementRules = { ...rule, probeStepM: 2, draft: true, unchosenTypes: [] };
   const seen = new Map<string, number>();
   let tried = 0;
 
-  const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads);
+  const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, second);
   const score = (homes: number, roadM: number) => homes - ROAD_COST * roadM;
 
   const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; placed: Placement } | null => {
@@ -197,11 +200,38 @@ export function designRoads(input: DesignerInput): Designed[] {
     }
   }
 
+  // The second entrance: its road tried on top of the best patterns so far.
+  const secondRoads: SideRoad[] = [];
+  if (second) {
+    const into = geo.entranceEdgeFrame(boundary, second, Infinity).normal;
+    const straight = Math.atan2(into[0], into[1]);
+    const ways = [straight];
+    boundary.forEach((a, i) => {
+      const e = geo.sub(boundary[(i + 1) % boundary.length], a);
+      if (geo.length(e) < 12) return;
+      for (const v of [e, geo.scale(e, -1)]) {
+        const h = Math.atan2(v[0], v[1]);
+        if (geo.dot(unit(h), into) > 0.36 && !ways.some((o) => Math.abs(o - h) < 0.05)) ways.push(h);
+      }
+    });
+    for (const h of ways) {
+      const far = run(second, unit(h));
+      for (const f of [0.2, 0.35, 0.5, 0.7, 0.9, 1]) {
+        const lengthM = far * f - 0.5;
+        if (lengthM >= rules.TURNING_HEAD_DIAMETER_M) secondRoads.push({ from: SECOND_ENTRANCE, at: 0, end: geo.add(second, geo.scale(unit(h), lengthM)) });
+      }
+    }
+    for (const { design } of [...pool]) {
+      if (outOfTime()) break;
+      if (design.sideRoads.length < MAX_SIDE_ROADS) for (const s of secondRoads) consider({ ...design, sideRoads: [...design.sideRoads, s] });
+    }
+  }
+
   // ------------------------------------------------ 2. keep improving
   const pick = <T,>(list: T[]): T => list[Math.floor(rand() * list.length)];
   const nudge = (p: BNGPoint, m: number): BNGPoint => [p[0] + (rand() - 0.5) * 2 * m, p[1] + (rand() - 0.5) * 2 * m];
   const drop = (d: RoadDesign, road: number): RoadDesign => {
-    const index = new Map([[0, 0]]);
+    const index = new Map([[0, 0], [SECOND_ENTRANCE, SECOND_ENTRANCE]]);
     const sideRoads: SideRoad[] = [];
     d.sideRoads.forEach((s, i) => {
       const from = index.get(s.from);
@@ -215,6 +245,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     const roll = rand();
     const step = pick([1.5, 4, 10, 25]);
     const n = d.sideRoads.length;
+    if (secondRoads.length > 0 && n < MAX_SIDE_ROADS && !d.sideRoads.some((s) => s.from === SECOND_ENTRANCE) && rand() < 0.15) return { ...d, sideRoads: [...d.sideRoads, pick(secondRoads)] };
     const swap = (i: number, s: SideRoad) => ({ ...d, sideRoads: d.sideRoads.map((o, k) => (k === i ? s : o)) });
     if (roll < 0.12) return { ...d, end: nudge(d.end, step) };
     if (roll < 0.2) {
@@ -238,9 +269,10 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (roll < 0.56) return drop(d, i + 1);
     const start = lay(d)[i + 1][0];
     if (roll < 0.7) {
-      // Slide the whole side road along the road it leaves.
+      // Slide the whole side road along the road it leaves. The second entrance stays put.
+      if (s.from === SECOND_ENTRANCE) return swap(i, { ...s, end: nudge(s.end, step) });
       const at = Math.max(0, Math.min(1, s.at + ((rand() - 0.5) * 2 * step) / Math.max(20, pathLength(lay(d)[s.from]))));
-      const moved = layRoads(ORIGIN, d.end, d.bend, [...d.sideRoads.slice(0, i), { ...s, at }])[i + 1][0];
+      const moved = layRoads(ORIGIN, d.end, d.bend, [...d.sideRoads.slice(0, i), { ...s, at }], second)[i + 1][0];
       const by = geo.sub(moved, start);
       return swap(i, { ...s, at, end: geo.add(s.end, by), ...(s.bend && { bend: geo.add(s.bend, by) }) });
     }

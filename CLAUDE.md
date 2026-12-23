@@ -34,7 +34,7 @@ New ideas go on the parked list. This section changes only when Callum agrees an
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
+Run 23 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
 | Scheme | Site | Real | Old engine | Arnor | Reading |
 |---|---|---|---|---|---|
@@ -43,7 +43,7 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 | Sageston | 0.65 ha | 12 | 11 | 13 | One more |
 | Fern Rise | 0.51 ha | 9 | 7 | 8 | One short |
 | Gibbas Way | 2.70 ha | 50 | 49 | 68 | Far above: audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 109 | **Failed the blind test: 112, 38% over.** 39 of the real homes are bungalows, our default mix has none. Given the real mix: 77 |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | not run | 119 | **Failed the blind test: 112, 38% over.** 39 of the real homes are bungalows, our default mix has none. Now has its second entrance too. Given the real mix and garages: 71 |
 | Meads | 2.93 ha | 59 | 62 | 87 | Not comparable: the real scheme includes 30 flats |
 
 - **Beaconing Fields was the only blind test, and it failed.** Rules, run and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md`. The other six were in front of us while the engine was built. **Nant y Dderwen (Drive) is sealed for the next one: don't open it.** Rules: `test-sites/BLIND-TEST-nant-y-dderwen.md`.
@@ -55,10 +55,10 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 - Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
 - The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
 - Garages are off unless asked for (`garages` input: one beside each detached house and bungalow). No screen offers them yet. The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
-- With the real mix **and** garages, Beaconing Fields gives 69 against 81. Known reasons to check: the second entrance, and our bungalows being bigger than theirs.
+- **Like for like we come out about 13% short on Beaconing Fields:** real mix, garages and both entrances give 69 to 71 against 81. No single cause found. Tried one at a time (23 Dec): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
 - A semi can end up standing alone when its other half doesn't fit.
-- Only one entrance is possible.
-- Roads can't loop round and rejoin yet: every road is a dead end.
+- Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
+- Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - Homes are built 25% above the space standard, from one bungalow scheme. Slade Lane's approved house plans are nearer 6% below it. Under review.
