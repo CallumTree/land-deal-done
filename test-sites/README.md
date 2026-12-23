@@ -131,10 +131,10 @@ of plots — the unit count and site haven't changed between those.
 9 detached 3-bed bungalows with garages, Fern Rise, Honeyborough Road,
 Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
 
-- **Informed, not a hold-out (`informed: true`):** the 25% market-size
-  uplift in `pembrokeshire.ts` and the 86m² bungalow size both came from
-  this scheme's own floor plans. All nine plans measured together support
-  about 17%, not 25% (see that file's note).
+- **Informed, not a hold-out (`informed: true`):** its floor plans once
+  set the size of every home (25% above the space standard, since dropped
+  for real sizes from energy certificates) and still inform the bungalow
+  depth.
 - **Unit count (9):** confirmed three independent ways in the source
   documents — the decision notice's own title ("9 No. Residential
   Bungalows & Garages"), the 2004 application form's plot list (Plots

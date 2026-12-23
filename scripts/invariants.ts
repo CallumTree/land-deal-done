@@ -258,8 +258,16 @@ export function checkInvariants(
   // 1. All plots fully inside the boundary and clear of the boundary offset.
   const erodedBoundary = geo.offsetPolygonInward(boundary, rules.BOUNDARY_OFFSET_M);
   const erosionValid = geo.isValidOffsetResult(boundary, erodedBoundary);
+  // Corners are pulled in 0.1mm first: a plot standing exactly on the line reads as crossing it through rounding alone (fuzz shape irregular-5-8-10).
+  const nudgedIn = (rect: BNGPolygon): BNGPolygon => {
+    const c = [0, 1].map((k) => rect.reduce((sum, q) => sum + q[k], 0) / rect.length);
+    return rect.map((q) => {
+      const d = Math.hypot(q[0] - c[0], q[1] - c[1]);
+      return [q[0] + ((c[0] - q[0]) * 1e-4) / d, q[1] + ((c[1] - q[1]) * 1e-4) / d];
+    });
+  };
   const insideBoundary =
-    erosionValid && plots.every((p) => geo.convexPolygonFullyInside(fullPlotRect(p), erodedBoundary));
+    erosionValid && plots.every((p) => geo.convexPolygonFullyInside(nudgedIn(fullPlotRect(p)), erodedBoundary));
   results.push({
     id: "inside-boundary",
     label: "All plots inside boundary, clear of setbacks",

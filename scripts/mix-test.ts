@@ -19,7 +19,7 @@ function check(name: string, ok: boolean, detail: string) {
 const rect = (w: number, d: number): BNGPolygon => [[200000, 200000], [200000 + w, 200000], [200000 + w, 200000 + d], [200000, 200000 + d]];
 
 {
-  const out = generateLayout(rect(38, 27.5), [200019, 200000], { mix: { "3-bed-bungalow": 1 }, effort: QUICK });
+  const out = generateLayout(rect(41, 27.5), [200020.5, 200000], { mix: { "3-bed-bungalow": 1 }, effort: QUICK });
   const n = out.metrics.totalUnits;
   check("bungalows only places only bungalows", n > 0 && out.metrics.mix["3-bed-bungalow"] === n, JSON.stringify(out.metrics.mix));
   check("...and says how many fit", out.metrics.mixNote?.startsWith(`Only ${n} of your bungalows fit.`) === true, String(out.metrics.mixNote));

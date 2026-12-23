@@ -1,4 +1,44 @@
-# Likely scheme: first test, 23 Dec 2026
+# Likely scheme: tests, 23 Dec 2026
+
+## Second test: real sizes and mix from energy certificates
+
+**Result: still not good enough to show users. It stays switched off.**
+
+Two things changed since the first test below: homes are drawn at the middle size really built in Pembrokeshire (`builtNearby.ts`, 2,532 estate homes since 2013) and the mix is what those homes were. The rules didn't change and were committed with the change, before the run. 0 checker failures.
+
+| Site | Real | Likely | Today's default | Yardstick |
+|---|---|---|---|---|
+| Pond Bridge | 123 | 125 (+2%) | 150 (+22%) | 98 (-20%) |
+| Slade Lane | 105 | 107 (+2%) | 125 (+19%) | 83 (-21%) |
+| Beaconing Fields | 81 | 122 (+51%) | 140 (+73%) | 92 (+14%) |
+| Nant y Dderwen | 39 | 56 (+44%) | 66 (+69%) | 45 (+15%) |
+| Gibbas Way (not known to be approved) | 50 | 76 (+52%) | 88 (+76%) | 58 (+16%) |
+| Sageston (not known to be approved) | 12 | 13 (+8%) | 14 (+17%) | 14 (+17%) |
+| Fern Rise | 9 | 16 (+78%) | 19 (+111%) | 11 (+22%) |
+| **Average miss** | | **34%** | **55%** | **18%** |
+
+**It got worse on average because the old homes were too big, and that was hiding how much the engine packs in.** The two dense estates now land within 2%. The bungalow-led and edge-of-village ones are far over: what got approved there is well below what the rules would let you fit.
+
+### The layout on its own
+
+Real mix, on the land the scheme really used:
+
+| Site | Real | Arnor | Homes drawn at |
+|---|---|---|---|
+| Slade Lane | 105 | 117 (+11%) | its own real sizes. 10 flats also stand on the real site, so roughly level |
+| Beaconing Fields, with garages | 81 | 75 (-7%) | sizes from a run of certificates that probably is this scheme (its 28 three-beds and 4 two-bed terraces match exactly; bungalows and four-beds less surely). 85 at county sizes |
+| Nant y Dderwen | 39 | 44 (+13%) | county sizes; its own aren't known |
+| Fern Rise, with garages | 9 | 8 (-11%) | county sizes; the real ones are about 100 m2, so this flatters us |
+
+So the layout is about level with a real architect, over on two and under on two. The earlier finding that we were 10 to 14% short everywhere was mostly oversized homes.
+
+### What's missing
+
+How dense the approvals really are in a given place. The four approved schemes run from 18 to 27 homes per hectare, flats included; Arnor's likely scheme on the same land runs from 25 to 32 without any. More homes that fit is the "most you could fit" answer, not the likely one.
+
+---
+
+## First test: mix from four approved schemes
 
 **Result: not good enough to show users yet. It is built (`scheme: "likely"`) but the app does not use it.**
 
