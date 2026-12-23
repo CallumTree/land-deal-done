@@ -9,8 +9,11 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 
 The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
 
-## Settled with Callum, 22 Dec 2026
+## Settled with Callum, 22 and 23 Dec 2026
 - **The user never has to draw a road.** The engine designs; dragging is optional.
+- **Show the likely scheme first (23 Dec):** the one most likely to get planning that is also viable. The most homes that fit is one tap away, never the headline. Why: on Beaconing Fields the most that fit was 38% over what was approved, and it wasn't the scheme worth most either.
+  - *Viable* is the council's own test (`Metrics.viable`): the target profit is met **and** what's left for the land is enough for the owner to sell.
+  - *Likely to get planning* has to come from what has actually been approved and built nearby, not from our opinion. That evidence isn't in the app yet.
 - UK-wide from the start. Pembrokeshire is where we test, not the product.
 - Houses only. Commercial and industrial come later and need their own layout engine.
 - One project at two depths: a quick check before buying, a full pack before borrowing.
@@ -47,7 +50,9 @@ Run 22 Dec 2026, 0 checker failures. `npm run test:scorecard`, or `npx tsx scrip
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **The default count is a ceiling, not a likely number.** It packs in the most homes the rules allow, using a mix with no bungalows and no garages. Don't show it to users as what they'd get.
+- **The app doesn't show the likely scheme yet.** The default packs in the most homes the rules allow, using a mix with no bungalows and no garages. Don't show it to users as what they'd get.
+- The search picks layouts on homes in the mix, not on money or on the viability test.
+- Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
 - The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
 - No garages.
 - Only one entrance is possible.

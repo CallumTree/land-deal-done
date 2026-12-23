@@ -287,6 +287,10 @@ export interface Metrics {
   /** Target developer profit deducted in arriving at residualLandValue (not a cash cost line, but shown for transparency). */
   developerProfit: number;
   residualLandValue: number;
+  /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
+  landValueNeeded: number | null;
+  /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */
+  viable: boolean | null;
   /** Number of the totalUnits notionally treated as affordable, per the resolved jurisdiction's affordable-housing-% table. Note: v0's layout doesn't tag any specific physical plot as "affordable" — this is a financial overlay on the whole scheme, not a per-plot flag. */
   affordableUnits: number;
   /** The % actually used (0 if the resolved table had no on-site figure for this band/size, e.g. because the source says "off-site contribution" instead — see jurisdiction pack comments). */

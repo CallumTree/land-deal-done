@@ -114,7 +114,7 @@ export interface LocalAppraisalDefaults {
   legalCostPerDwelling: Sourced<number>;
   sudsPerDwelling: Sourced<number>;
   landAcquisitionFeesPercent: Sourced<number>;
-  /** +% on sales price for bungalow-dominated schemes vs 2-storey, same band */
+  /** +% on a bungalow's sales price per m² vs 2-storey, same band */
   bungalowSalesPremiumPercent: Sourced<number>;
   /** +% on sales price for sites of ≤10 dwellings, reflecting "individual" plot character */
   smallSitePremiumPercent: Sourced<number>;

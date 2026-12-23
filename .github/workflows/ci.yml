@@ -29,6 +29,7 @@ jobs:
       - run: npm run test:share-link
       # A chosen mix is never silently swapped: fixed cases plus random
       # mixes on random shapes, all through the independent checker.
+      - run: npm run test:appraisal
       - run: npm run test:mix
       # Roads placed by hand: random positions on random sites, never
       # moved, always checked.

@@ -93,17 +93,18 @@ function appraise(
   const openMarketGiaM2 = avgGiaPerUnit * openMarketUnits;
   const affordableGiaM2 = avgGiaPerUnit * affordableUnits;
 
-  // Sales-price premiums (§5.7, §5.10 — see pembrokeshire.ts): bungalow
-  // premium applies when every unit in the mix is the bungalow type;
+  // Sales-price premiums (§5.7, §5.10 — see pembrokeshire.ts): the bungalow
+  // premium applies to each bungalow's own floor area (the source says
+  // bungalows sell for more per m², not that all-bungalow schemes do);
   // small-site premium applies at ≤10 total units. Modelled as
   // independent multiplicative premiums on the open-market £/m² rate —
   // the source states each individually but doesn't say how they'd
   // combine if both applied at once, so "multiply both" is this engine's
   // own modelling choice, not a sourced figure.
   let adjustedGdvPerSqm = resolvedGdvPerSqm;
-  const allBungalow = totalUnits > 0 && mix["3-bed-bungalow"] === totalUnits;
-  if (allBungalow && localAppraisal) {
-    adjustedGdvPerSqm *= 1 + localAppraisal.bungalowSalesPremiumPercent.value / 100;
+  const bungalowGiaM2 = layout.plots.reduce((sum, p) => (p.houseType === "3-bed-bungalow" ? sum + p.giaM2 : sum), 0);
+  if (bungalowGiaM2 > 0 && localAppraisal) {
+    adjustedGdvPerSqm *= 1 + (localAppraisal.bungalowSalesPremiumPercent.value / 100) * (bungalowGiaM2 / totalGiaM2);
   }
   if (totalUnits > 0 && totalUnits <= 10 && localAppraisal) {
     adjustedGdvPerSqm *= 1 + localAppraisal.smallSitePremiumPercent.value / 100;
@@ -173,6 +174,12 @@ function appraise(
   const rawResidual = gdv - totalCostsExclProfitAndLand - developerProfit;
   const residualLandValue = rawResidual / (1 + landAcqFeesPercent);
 
+  // "Sufficient to encourage a land owner to sell" (FVR §5.38), per net acre of the site.
+  const landValueNeeded =
+    bandRow && sizeRow && totalUnits > 0
+      ? (boundaryAreaM2 / 4046.8564) * sizeRow.netToGrossRatio.value * bandRow.landValuePerNetAcre.value
+      : null;
+
   const affordableValueOverstated = affordableUnits > 0 && (localAppraisal?.acgApproximatedAsOmv ?? true);
 
   const metrics: Metrics = {
@@ -185,6 +192,8 @@ function appraise(
     buildCost,
     developerProfit,
     residualLandValue,
+    landValueNeeded,
+    viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,
     affordablePercentOnSite,
     localAuthority: jurisdiction.localAuthority,
