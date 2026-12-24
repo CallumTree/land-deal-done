@@ -4,6 +4,7 @@
 import { pavementPolygons } from "@/engine/pavements";
 import { roadOutline } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
+import { greenShapes } from "@/map/greens";
 import { extentOf } from "@/map/PlanSvg";
 import { homeColour, LIGHT_MAP as c } from "@/map/palette";
 import { ridge } from "@/map/ridge";
@@ -25,7 +26,7 @@ export function HeroPlan({ boundary, pond, layout, label, className }: { boundar
         <path d={[...roads, ...(layout.turningHeadsBng ?? [])].map(d).join("")} fill={c.road} />
       </g>
       <g className="draw-in" style={{ animationDelay: "1.3s" }}>
-        <path d={(layout.greensBng ?? []).map(d).join("")} fill={c.green} />
+        <path d={greenShapes(layout).map(d).join("")} fill={c.green} />
         <path d={d(pond)} fill={c.keepClear} fillOpacity={0.25} stroke={c.keepClear} strokeWidth={0.5} strokeDasharray="2 1.5" />
       </g>
       {layout.plots.map((p) => {

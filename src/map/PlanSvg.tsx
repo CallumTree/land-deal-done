@@ -4,6 +4,7 @@
 import { pavementPolygons } from "@/engine/pavements";
 import { roadOutline } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
+import { greenShapes } from "./greens";
 import { homeColour, type MapPalette } from "./palette";
 import { ridge } from "./ridge";
 import type { MapZone } from "./SiteCanvas";
@@ -48,9 +49,9 @@ export function PlanSvg({ boundary, layout, zones = [], palette: c, marginM = 6,
     <svg viewBox={`${(e.width - width) / 2} ${(e.height - height) / 2} ${width} ${height}`} className={className} role="img" aria-label={label}>
       {ground && <image href={ground.src} x={e.width / 2 - ground.sizeM / 2} y={e.height / 2 - ground.sizeM / 2} width={ground.sizeM} height={ground.sizeM} />}
       <path d={d(boundary)} fill={c.siteWash} />
+      <path d={all(greenShapes(layout))} fill={c.green} />
       <path d={pavementPolygons(layout, boundary, zones.map((z) => z.polygon)).map(all).join("")} fill={c.pavement} fillRule="evenodd" />
       <path d={all([...roads, ...(layout.turningHeadsBng ?? [])])} fill={c.road} />
-      <path d={all(layout.greensBng ?? [])} fill={c.green} />
       <path d={all(layout.plots.map((p) => p.plotBng))} fill={c.drive} stroke={c.plotLine} strokeWidth={0.25} />
       <path d={all(layout.plots.map((p) => p.gardenBng).filter((g) => g !== null))} fill={c.garden} />
       {[...byColour].map(([colour, rings]) => (

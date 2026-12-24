@@ -41,16 +41,17 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
       {s.homes > 0 && (
         <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
           {s.options.length > 1 && (
-            <div className="mb-3 grid grid-cols-3 gap-2">
+            <div className={`mb-3 grid grid-cols-3 gap-2 transition-opacity ${s.optionsAreOld ? "opacity-40" : ""}`}>
               {s.options.map((d) => (
                 <button
                   key={d.label}
                   type="button"
                   aria-pressed={d.showing}
+                  disabled={s.optionsAreOld}
                   onClick={() => s.chooseDesign(d)}
-                  className={`rounded-md border p-2 text-left transition-colors ${d.showing ? "border-blue bg-blue-soft" : "border-rule hover:border-edge"}`}
+                  className={`rounded-md border p-2 text-left transition-colors ${d.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
                 >
-                  {s.entrance && <RoadsSvg boundary={s.site.boundary} roads={handRoadPaths(fromPlan(s.entrance, d.plan))} palette={palette} className="mb-2 h-16 w-full" />}
+                  <RoadsSvg boundary={d.boundary} roads={handRoadPaths(fromPlan(d.entrance, d.plan))} palette={palette} className="mb-2 h-16 w-full" />
                   <span className="block leading-tight font-medium">{d.label}</span>
                   <span className="block text-ink-2">{d.homes} homes</span>
                   <span className="block text-ink-2">{Math.round(d.roadM)} m of road</span>
@@ -132,7 +133,15 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
 /** The count, set against what councils here have actually approved. */
 function HowMany({ s }: { s: Site }) {
   if (!s.output && !s.error) return <p className="working text-ink-2">Designing roads and homes</p>;
-  if (s.error) return <Note kind="fail" role="alert">The design didn’t finish. Move a corner slightly to try again.</Note>;
+  if (s.error)
+    return (
+      <>
+        <Note kind="fail" role="alert">The design didn’t finish.</Note>
+        <div className="mt-3">
+          <Button onClick={s.retry}>Try again</Button>
+        </div>
+      </>
+    );
   if (s.homes === 0) return <Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note>;
   const { low, high, schemes, homesLow, homesHigh } = s.approvedRange!;
   const dph = s.homes / s.areaHa;

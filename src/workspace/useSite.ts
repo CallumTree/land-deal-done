@@ -9,11 +9,11 @@ import { ACCOUNTS_ON } from "@/account/config";
 import { keepCopy, lastWasSaved, readSaved, readUnsaved } from "@/account/thisBrowser";
 import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
-import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, RestrictionBars, RoadPlan } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
 import { checkRoads } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
-import { useLiveLayout } from "@/hooks/useLiveLayout";
+import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import type { ExampleSite } from "@/lib/examples";
 import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
@@ -22,6 +22,7 @@ import { COUNCIL_PACK, moneyInputs, roadsToShare, siteEngineInputs } from "@/lib
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
+import { sameLand } from "@/lib/land";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
@@ -310,17 +311,16 @@ export function useSite() {
   );
 
   // The engine's designs for this land, kept while the user tries them out or drags one about.
-  const landKey = useMemo(() => {
-    const land: EngineInputs = { ...inputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined };
-    return JSON.stringify([boundary, entranceShown, land]);
-  }, [boundary, entranceShown, inputs]);
-  const [designs, setDesigns] = useState<{ key: string; options: DesignOption[] } | null>(null);
+  const landKey = useMemo(() => questionKey(boundary, entranceShown, { ...inputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined }), [boundary, entranceShown, inputs]);
+  const [designs, setDesigns] = useState<{ key: string; boundary: BNGPolygon; entrance: BNGPoint; options: DesignOption[] } | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (output?.options && !live.isComputing && !isDragging) setDesigns({ key: landKey, options: output.options });
-  }, [output, landKey, live.isComputing, isDragging]);
+    if (output?.options && live.answers === landKey && entranceShown) setDesigns({ key: landKey, boundary, entrance: entranceShown, options: output.options });
+  }, [output, landKey, live.answers, boundary, entranceShown]);
   const planOnScreen: RoadPlan | undefined = roadEnd ? { roadEnd, ...(roadBend && { roadBend }), ...(sideRoads.length > 0 && { sideRoads }) } : output?.plan;
-  const options = (designs?.key === landKey ? designs.options : []).map((d) => ({ ...d, showing: JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
+  // After a change the last ones stay in place, greyed, until the new ones come: a panel that jumps about is hard to use.
+  const optionsAreOld = designs !== null && designs.key !== landKey && !roadEnd && sameLand(designs.boundary, boundary);
+  const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
 
   // --- Rules ---
   const checks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
@@ -351,7 +351,9 @@ export function useSite() {
   // The entrance and roads on screen go into links and saved sites. The search
   // has a time limit, so another device could otherwise design it differently.
   const asShown = useMemo((): SiteState => ({ ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) }), [site, entranceShown, output]);
-  const isWorking = live.isComputing || suggested.isSuggesting;
+  const question = useMemo(() => questionKey(boundary, entranceShown, inputs), [boundary, entranceShown, inputs]);
+  // Mid-drag the figures are always a frame behind, and that's fine.
+  const isWorking = live.isComputing || suggested.isSuggesting || (output !== null && !isDragging && live.answers !== question && !live.error);
   /** The site as saved text, once there's a settled design to save. */
   const packed = useMemo(() => (ready && hasSite && !isWorking && !isDragging ? encodeSiteStateToHash(asShown) : null), [ready, hasSite, isWorking, isDragging, asShown]);
 
@@ -418,7 +420,9 @@ export function useSite() {
     isWorking,
     isImproving: live.isImproving,
     error: live.error,
+    retry: live.retry,
     options,
+    optionsAreOld,
     chooseDesign: (d: DesignOption) => {
       if (entranceShown) setRoads(fromPlan(entranceShown, d.plan));
       setSelectedRoad(null);

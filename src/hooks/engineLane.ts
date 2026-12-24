@@ -18,7 +18,11 @@ export class EngineLane {
   }
 
   warm() {
-    this.worker ??= new Worker(new URL("../engine/worker-entry.ts", import.meta.url));
+    if (!this.worker) {
+      this.worker = new Worker(new URL("../engine/worker-entry.ts", import.meta.url));
+      // Failed to load while nobody was waiting on it: the next job starts another.
+      this.worker.onerror = () => this.close();
+    }
     return this.worker;
   }
 

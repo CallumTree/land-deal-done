@@ -12,7 +12,7 @@
 // - A design already found is remembered, so undo brings back exactly what
 //   was there.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "@/engine/types";
 import { sameLand } from "@/lib/land";
 import { EngineLane, searchLanes } from "./engineLane";
@@ -27,6 +27,8 @@ export interface UseLiveLayoutOptions {
 
 export interface UseLiveLayoutResult {
   output: EngineOutput | null;
+  /** The question `output` answers, as `questionKey` writes it. For a moment after a change, that's still the last one. */
+  answers: string;
   /** Only a first idea, for the map to show while the search gets going. Its figures aren't worth reading yet. */
   isRough: boolean;
   /** Nothing on screen yet answers the question being asked. */
@@ -34,7 +36,12 @@ export interface UseLiveLayoutResult {
   /** A good design is showing, and a better one is being looked for. */
   isImproving: boolean;
   error: string | null;
+  /** After an error: ask the same question again. */
+  retry: () => void;
 }
+
+export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, inputs]);
+const NOTHING = { output: null, answers: "", isRough: false, isComputing: false, isImproving: false, error: null };
 
 interface Asked {
   key: string;
@@ -63,7 +70,7 @@ class Designer {
   private atRest = false;
   private known = new Map<string, { output: EngineOutput; finished: boolean }>();
 
-  constructor(private tell: (s: Partial<UseLiveLayoutResult>) => void) {
+  constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry">>) => void) {
     this.live.warm();
     for (const lane of this.search) lane.warm();
   }
@@ -78,7 +85,7 @@ class Designer {
     this.halt();
     this.current = "";
     this.shown = this.anchor = this.next = null;
-    this.tell({ output: null, isRough: false, isComputing: false, isImproving: false, error: null });
+    this.tell(NOTHING);
   }
 
   private halt() {
@@ -87,7 +94,7 @@ class Designer {
 
   private show(asked: Asked, output: EngineOutput) {
     this.shown = { ...asked, output };
-    this.tell({ output });
+    this.tell({ output, answers: asked.key });
   }
 
   private from(s: Shown | null, to: Asked): EngineInputs["startFrom"] {
@@ -133,7 +140,7 @@ class Designer {
 
   // --- At rest ---
 
-  async settle(asked: Asked) {
+  async settle(asked: Asked, again = false): Promise<void> {
     if (asked.key === this.current && this.atRest) return;
     this.atRest = true;
     this.halt();
@@ -189,13 +196,15 @@ class Designer {
     } catch (e) {
       if (stale()) return;
       this.current = "";
+      // A worker can fail for no fault of the site, such as the connection dropping while it loads.
+      if (!again) return this.settle(asked, true);
       this.tell({ isComputing: false, isImproving: false, error: e instanceof Error ? e.message : String(e) });
     }
   }
 }
 
 export function useLiveLayout({ boundary, entrance, inputs, isDragging }: UseLiveLayoutOptions): UseLiveLayoutResult {
-  const [state, setState] = useState<UseLiveLayoutResult>({ output: null, isRough: false, isComputing: false, isImproving: false, error: null });
+  const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry">>(NOTHING);
   const designer = useRef<Designer | null>(null);
   useEffect(() => {
     const d = new Designer((s) => setState((was) => ({ ...was, ...s })));
@@ -206,16 +215,22 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging }: UseLiv
     };
   }, []);
 
+  const last = useRef<Asked | null>(null);
+  const retry = useCallback(() => {
+    if (last.current) void designer.current?.settle(last.current, true);
+  }, []);
+
   const isValid = boundary.length >= 3 && entrance !== null;
   useEffect(() => {
     const d = designer.current;
     if (!d) return;
     if (!isValid) return d.nothing();
     // The same question asked again, however it came about, needs no new answer.
-    const asked: Asked = { key: JSON.stringify([boundary, entrance, inputs]), boundary, entrance, inputs };
+    const asked: Asked = { key: questionKey(boundary, entrance, inputs), boundary, entrance, inputs };
+    last.current = asked;
     if (isDragging) d.drag(asked);
     else void d.settle(asked);
   }, [isValid, boundary, entrance, inputs, isDragging]);
 
-  return isValid ? state : { output: null, isRough: false, isComputing: false, isImproving: false, error: null };
+  return isValid ? { ...state, retry } : { ...NOTHING, retry };
 }

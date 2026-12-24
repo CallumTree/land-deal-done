@@ -34,13 +34,15 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, { en
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsSuggesting(true);
     let left = false;
+    const pick = (entrance: BNGPoint) => {
+      if (left) return;
+      setPicked({ entrance, boundary });
+      setIsSuggesting(false);
+    };
     lane.current?.run({ kind: "entrance", boundary, inputs: latest.current }).then(
-      ({ entrance }) => {
-        if (left) return;
-        setPicked({ entrance, boundary });
-        setIsSuggesting(false);
-      },
-      () => !left && setIsSuggesting(false)
+      ({ entrance }) => pick(entrance),
+      // Couldn't look for the best place: start from the longest side, and the user can drag it.
+      () => pick(middleOfLongestSide(boundary))
     );
     return () => {
       left = true;
@@ -50,4 +52,10 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, { en
 
   const entrance = useMemo(() => (enabled && known ? followEntrance(picked.entrance, picked.boundary, boundary) : null), [enabled, known, picked, boundary]);
   return { entrance, isSuggesting: enabled && isSuggesting && !known };
+}
+
+function middleOfLongestSide(boundary: BNGPolygon): BNGPoint {
+  const sides = boundary.map((a, i) => ({ a, b: boundary[(i + 1) % boundary.length] }));
+  const { a, b } = sides.reduce((best, side) => (Math.hypot(side.b[0] - side.a[0], side.b[1] - side.a[1]) > Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]) ? side : best));
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }

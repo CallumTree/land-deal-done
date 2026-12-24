@@ -10,6 +10,7 @@ import { pavementPolygons } from "@/engine/pavements";
 import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import { greenShapes } from "./greens";
 import { OsMapBasemap } from "./OsMapBasemap";
 import { homeColour, mapPalette } from "./palette";
 import { ridge } from "./ridge";
@@ -452,6 +453,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
         const road = fill(c.road);
         if (l && !problem) {
+          const green = fill(c.green);
+          for (const ring of greenShapes(l)) paint([ring], green);
           const drawn = roads && like ? { ...l, roads: lines.map((centerlineBng) => ({ ...like, centerlineBng })) } : l;
           const pavement = fill(c.pavement);
           // Cutting them to shape is the slowest part of drawing the map. Roads
@@ -473,8 +476,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
           });
         }
         if (!problem) {
-          const green = fill(c.green);
-          for (const ring of l?.greensBng ?? []) paint([ring], green);
           for (const ring of l?.turningHeadsBng ?? []) paint([ring], road);
         }
 

@@ -178,6 +178,19 @@ await test("dragging a corner: the homes keep up, and going back brings back the
   assert.equal(await homes(page), before);
 });
 
+await test("the engine fails to load: says so, and Try again works", async (page) => {
+  let blocked = true;
+  // A worker's own script is the only one asked for by a worker.
+  await page.context().route("**/_next/static/**", (r) => (blocked && r.request().resourceType() === "script" && /worker/i.test(r.request().url()) ? r.abort() : r.fallback()));
+  await page.reload();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await page.getByText("The design didn’t finish.").waitFor({ timeout: 20_000 });
+  blocked = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await designed(page);
+  assert.ok((await homes(page)) > 5);
+});
+
 await test("land marked as off limits is kept, listed and can be removed", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);

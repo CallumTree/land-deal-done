@@ -85,7 +85,7 @@ export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props
     <>
       <div ref={containerRef} className="absolute inset-0" />
       {problem && (
-        <p role="status" className="absolute top-10 left-1/2 z-10 -translate-x-1/2 rounded-md bg-warn-soft px-3 py-2 text-warn shadow-lift">
+        <p role="status" className="pointer-events-none absolute top-3 right-32 left-3 z-10 rounded-md md:top-10 md:right-auto md:left-1/2 md:-translate-x-1/2 bg-warn-soft px-3 py-2 text-warn shadow-lift">
           {problem === "no-key" ? "The background map isn’t set up here. You can still draw." : "Some of the map didn’t load. Check your connection."}
         </p>
       )}
