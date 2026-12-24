@@ -15,13 +15,14 @@ import { join } from "node:path";
 import { generateLayout, suggestEntrance } from "../src/engine";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import {
+  DEFAULT_MONEY,
   decodeHashToSiteState,
   decodeStoredSiteState,
   encodeSiteStateToHash,
   encodeStoredSiteState,
   quantizePoint,
   type SiteState,
-} from "../src/components/plot-line/siteState";
+} from "../src/lib/siteState";
 import { roadsToShare, siteEngineInputs } from "../src/lib/siteEngineInputs";
 import type { SiteLayers } from "../src/lib/siteLayers/types";
 
@@ -30,7 +31,6 @@ const recorded = JSON.parse(readFileSync(join(process.cwd(), "test-sites/site-la
   response: SiteLayers;
 };
 const zones = recorded.response.flood.zones;
-const MARKET_BAND = 2 as const;
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -52,7 +52,7 @@ function b64url(s: string): string {
 /** Runs the engine exactly as a browser holding `state` would, once its site layers have loaded. */
 function homes(state: SiteState) {
   assert.ok(state.entrance, "state must carry an entrance (share links pin it)");
-  const inputs = siteEngineInputs(state, zones, MARKET_BAND);
+  const inputs = siteEngineInputs(state, zones);
   return generateLayout(state.boundary, state.entrance, { ...inputs, quality: "full" });
 }
 
@@ -69,9 +69,11 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
   const base: SiteState = {
     boundary: rawClicks.map(quantizePoint),
     entrance: null,
-    mixMode: "auto",
+    mixMode: "council",
     sizeMix: { Small: 1, Medium: 1, Large: 1, XL: 1 },
-    includeBungalows: false,
+    bungalows: 0,
+    garages: false,
+    money: DEFAULT_MONEY,
     restrictions: [
       {
         polygon: [[195230.04, 215900.01], [195245.02, 215900.03], [195245.01, 215915.04], [195230.03, 215915.02]].map((p) => quantizePoint(p as BNGPoint)),
@@ -86,7 +88,7 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
     roadBend: null,
     sideRoads: [],
   };
-  const inputs = siteEngineInputs(base, zones, MARKET_BAND);
+  const inputs = siteEngineInputs(base, zones);
   const suggested = suggestEntrance(base.boundary, { ...inputs, quality: "full" });
   return { ...base, entrance: quantizePoint(suggested.entrance) };
 }
@@ -210,6 +212,38 @@ test("a damaged v7 link is rejected, not misread", () => {
   const road = [...V1_PAYLOAD, 0, 0, 1, 700, 810];
   for (const tail of [[1, 5], [0, 1, 0, 500, 100], [0, 1, 1, 500, 100, 100, 0], [0, 1, 0, 1500, 100, 100, 0], [0, 99], [2, 0]]) {
     assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 7, ...road, ...tail]))), null, JSON.stringify(tail));
+  }
+});
+
+// --- v8: homes, garages and money ---
+
+test("the mix, garages and money assumptions survive the link and the auto-save", () => {
+  const sender: SiteState = {
+    ...senderState(OVERRIDES),
+    mixMode: "picked",
+    sizeMix: { Small: 3, Medium: 5, Large: 0, XL: 1 },
+    bungalows: 2,
+    garages: true,
+    money: { salesPerSqm: 3150, buildPerSqm: null, affordablePercent: 0, profitPercent: 17.5, band: 3 },
+  };
+  assert.deepStrictEqual(decodeHashToSiteState(encodeSiteStateToHash(sender)), sender);
+  assert.deepStrictEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
+  assert.deepStrictEqual(decodeHashToSiteState(encodeSiteStateToHash({ ...sender, mixMode: "nearby" }))?.mixMode, "nearby");
+});
+
+test("a v7 link keeps its mix, with a quarter of its 3-beds as bungalows when the old switch was on", () => {
+  const old = (auto: number, bungalows: number) => decodeHashToSiteState(b64url(JSON.stringify([-1, 7, 1, auto, bungalows, 0, 4, 0, 0, ...V1_PAYLOAD.slice(7), 0, 0, 0])));
+  const picked = old(0, 1);
+  assert.ok(picked);
+  assert.deepStrictEqual([picked.mixMode, picked.sizeMix.Medium, picked.bungalows, picked.garages], ["picked", 3, 1, false]);
+  assert.deepStrictEqual(picked.money, DEFAULT_MONEY);
+  assert.equal(old(1, 0)?.mixMode, "council");
+});
+
+test("a damaged v8 link is rejected, not misread", () => {
+  const good = [...V1_PAYLOAD, 0, 0, 0];
+  for (const tail of [[0, 0, 0, 0, 0, 0, 9], [0, 0, 1, -5, 0, 0, 0, 2], [0, 0, 0, 0]]) {
+    assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 8, ...good, ...tail]))), null, JSON.stringify(tail));
   }
 });
 

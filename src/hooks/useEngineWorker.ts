@@ -3,12 +3,11 @@
 // Low-level transport hook: owns a single engine Web Worker instance and
 // exposes promise-based request/response calls over it. No debouncing,
 // no latest-wins logic here — that's the job of the hooks built on top
-// (useLiveLayout, useOptimizer), which know what "latest" means for
+// (useLiveLayout, useAutoEntrance), which know what "latest" means for
 // their own use case. This hook only knows how to talk to the worker.
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "@/engine/types";
-import type { OptimizerResult } from "@/engine/optimizer";
 import type { EntranceSuggestion } from "@/engine/autoEntrance";
 import type { WorkerRequestMessage, WorkerResponseMessage } from "@/engine/workerProtocol";
 
@@ -19,7 +18,7 @@ function nextRequestId(): string {
 }
 
 interface PendingEntry {
-  resolve: (value: EngineOutput | OptimizerResult | EntranceSuggestion) => void;
+  resolve: (value: EngineOutput | EntranceSuggestion) => void;
   reject: (reason: Error) => void;
 }
 
@@ -29,8 +28,6 @@ export interface UseEngineWorkerResult {
   /** Keeps searching for a better design on a worker of its own. Starting another, or cancelling, stops it at once. */
   requestDeepLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs): Promise<EngineOutput>;
   cancelDeepLayout(): void;
-  /** Runs the mix optimiser on the worker. Rejects only on an unexpected engine throw — "no compliant mix found" is a normal OptimizerResult, not a rejection. */
-  requestOptimize(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, timeBudgetMs?: number): Promise<OptimizerResult>;
   /** Suggests an entrance point on the worker — see autoEntrance.ts. Rejects only on an unexpected engine throw. */
   requestSuggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, maxCandidates?: number): Promise<EntranceSuggestion>;
 }
@@ -54,7 +51,6 @@ export function useEngineWorker(): UseEngineWorkerResult {
         if (msg.ok) entry.resolve(msg.result);
         else entry.reject(new Error(msg.error));
       }
-      // (optimize and suggestEntrance both carry `result` + `ok`, so the branch above handles both — kept as one `else` rather than a third branch for exactly that reason.)
     };
     worker.onerror = (e) => {
       // A worker-level error (e.g. a syntax/load failure) has no requestId
@@ -122,23 +118,6 @@ export function useEngineWorker(): UseEngineWorkerResult {
     [cancelDeepLayout]
   );
 
-  const requestOptimize = useCallback(
-    (boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, timeBudgetMs?: number): Promise<OptimizerResult> => {
-      return new Promise((resolve, reject) => {
-        const worker = workerRef.current;
-        if (!worker) {
-          reject(new Error("Engine worker not ready"));
-          return;
-        }
-        const requestId = nextRequestId();
-        pendingRef.current.set(requestId, { resolve: resolve as PendingEntry["resolve"], reject });
-        const msg: WorkerRequestMessage = { kind: "optimize", requestId, boundary, entrance, inputs, timeBudgetMs };
-        worker.postMessage(msg);
-      });
-    },
-    []
-  );
-
   const requestSuggestEntrance = useCallback(
     (boundary: BNGPolygon, inputs: EngineInputs, maxCandidates?: number): Promise<EntranceSuggestion> => {
       return new Promise((resolve, reject) => {
@@ -156,16 +135,10 @@ export function useEngineWorker(): UseEngineWorkerResult {
     []
   );
 
-  // Memoized: requestLayout/requestOptimize/requestSuggestEntrance are
-  // individually stable (useCallback, empty deps), but without this the
-  // WRAPPING object would still be a fresh literal every render — and
-  // useLiveLayout's effect takes this whole object as a dependency, so
-  // an unstable reference here would retrigger it on every render of
-  // whatever consumes this hook, with no real input change behind it.
-  // Found via the same infinite-recompute-loop browser test that caught
-  // useMixState's identical issue — this was the OTHER half of it.
+  // Memoized: useLiveLayout takes this whole object as an effect dependency,
+  // so a fresh one each render would make it recompute for ever.
   return useMemo(
-    () => ({ requestLayout, requestDeepLayout, cancelDeepLayout, requestOptimize, requestSuggestEntrance }),
-    [requestLayout, requestDeepLayout, cancelDeepLayout, requestOptimize, requestSuggestEntrance]
+    () => ({ requestLayout, requestDeepLayout, cancelDeepLayout, requestSuggestEntrance }),
+    [requestLayout, requestDeepLayout, cancelDeepLayout, requestSuggestEntrance]
   );
 }

@@ -11,17 +11,6 @@
 // Pure data/logic, no React/DOM — importable from any UI component.
 
 import type { ComplianceCheck } from "@/engine/types";
-import { SIZE_TIERS, SIZE_TIER_DEFINITIONS, BUNGALOW_TIER, type SizeTier } from "@/engine/sizeTiers";
-
-/**
- * Plain-English label for each size tier — "Small/Medium/Large/XL" on its
- * own is already simple, but pairing it with the bedroom count it maps to
- * (sizeTiers.ts's own definitional mapping, not a separate guess) makes it
- * concrete without the user needing to know the tier names are arbitrary.
- */
-export const SIZE_TIER_LABEL: Record<SizeTier, string> = Object.fromEntries(
-  SIZE_TIERS.map((t) => [t, `${SIZE_TIER_DEFINITIONS[t].bedrooms}-bed (${t})`])
-) as Record<SizeTier, string>;
 
 export interface ComplianceCopyEntry {
   /** Short plain-English name for the default view, replacing ComplianceCheck.label. */
@@ -202,37 +191,3 @@ export function getComplianceCopy(check: ComplianceCheck): { title: string; deta
     detail: entry?.copy[check.status] ?? check.detail,
   };
 }
-
-/**
- * Plain-English one-liner describing a size-tier mix, for the optimiser's
- * three ranked cards. Deliberately does NOT surface MixCandidate.label
- * (e.g. "Skewed 3/2/1/0 (S/M/L/XL)" or "Random seed-1337 #17") — those are
- * internal search-bookkeeping names for ~70 of the 71 candidates tried,
- * never meant to be user-facing. This instead describes the mix's actual
- * composition, which is meaningful regardless of which internal candidate
- * produced it.
- */
-export function describeSizeMix(sizeMix: Partial<Record<SizeTier, number>>, includeBungalows: boolean): string {
-  const entries = SIZE_TIERS.map((t) => [t, sizeMix[t] ?? 0] as const).filter(([, w]) => w > 0);
-  const total = entries.reduce((sum, [, w]) => sum + w, 0);
-  if (total <= 0) return "No homes";
-
-  const bungalowSuffix = includeBungalows ? " — Includes bungalows" : "";
-
-  if (entries.length === 1) {
-    const [tier] = entries[0];
-    return `All ${SIZE_TIER_LABEL[tier]} homes${bungalowSuffix}`;
-  }
-
-  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
-  const parts = sorted.map(([tier, w]) => `${Math.round((w / total) * 100)}% ${SIZE_TIER_LABEL[tier]}`);
-  return `${parts.join(", ")}${bungalowSuffix}`;
-}
-
-/** Plain-English title + one-line explanation for the optimiser's single result card. */
-export const MIX_CARD_COPY = {
-  best: { title: "Best mix within council policy", explain: "The compliant mix, close to the council's own evidence-based dwelling mix, with the highest residual land value." },
-};
-
-/** Bungalow tier note, for wherever the "Include bungalows" toggle is shown — explains in one line why it only ever affects the Medium (3-bed) tier. */
-export const BUNGALOW_TOGGLE_HELP = `Only applies to ${SIZE_TIER_LABEL[BUNGALOW_TIER]} homes — the only size this engine has real, sourced bungalow data for.`;

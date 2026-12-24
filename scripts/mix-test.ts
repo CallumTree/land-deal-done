@@ -96,7 +96,7 @@ let notes = 0;
 shapes.forEach((shape, i) => {
   const picked = SIZE_TIERS.filter((_, t) => ((i % 15) + 1) & (1 << t));
   const sizeMix = Object.fromEntries(picked.map((t) => [t, 1])) as Partial<Record<SizeTier, number>>;
-  const inputs: EngineInputs = { effort: QUICK, sizeMix, includeBungalows: i % 2 === 1, garages: i % 4 >= 2, restrictions: shape.restrictions };
+  const inputs: EngineInputs = { effort: QUICK, sizeMix, bungalows: i % 2, garages: i % 4 >= 2, restrictions: shape.restrictions };
   // Every third site can also be entered from the middle of its longest side.
   if (i % 3 === 0) {
     const b = shape.boundaryBng;
@@ -107,7 +107,7 @@ shapes.forEach((shape, i) => {
   if (out.metrics.mixNote) notes++;
   const fails = checkInvariants(out, shape.boundaryBng, shape.entranceBng, inputs).filter((r) => !r.pass);
   const beds = picked.map((t) => SIZE_TIER_DEFINITIONS[t].bedrooms);
-  if (out.layout.plots.some((p) => !beds.includes(Number(p.houseType[0])))) fails.push({ id: "beds", label: "bedroom count not chosen", pass: false, detail: "" });
+  if (out.layout.plots.some((p) => (p.houseType === "3-bed-bungalow" ? !inputs.bungalows : !beds.includes(Number(p.houseType[0]))))) fails.push({ id: "beds", label: "a home nobody chose", pass: false, detail: "" });
   if (fails.length > 0) {
     bad++;
     console.log(`  ${shape.id} ${picked.join("+")}: ${fails.map((f) => `${f.label} ${f.detail}`).join("; ")}`);

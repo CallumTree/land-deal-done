@@ -30,16 +30,16 @@ export const HOUSE_TYPES: HouseTypeId[] = [
  */
 export function resolveEffectiveHouseMix(inputs: EngineInputs, jurisdiction: ResolvedJurisdiction): { mix: Partial<Record<HouseTypeId, number>>; from: Metrics["mixFrom"] } {
   const some = (weights: object | undefined) => Object.values(weights ?? {}).some((w) => (w ?? 0) > 0);
-  const includeBungalows = inputs.includeBungalows ?? false;
   if (some(inputs.mix)) return { mix: inputs.mix!, from: "picked" };
-  if (some(inputs.sizeMix)) return { mix: expandSizeMixToHouseMix(inputs.sizeMix!, includeBungalows), from: "picked" };
+  const bungalows = Math.max(0, inputs.bungalows ?? 0);
+  if (some(inputs.sizeMix) || bungalows > 0) return { mix: { ...expandSizeMixToHouseMix(inputs.sizeMix ?? {}), ...(bungalows > 0 && { [BUNGALOW_HOUSE_TYPE]: bungalows }) }, from: "picked" };
   if (inputs.scheme === "likely" && inputs.tenure !== "social") {
     const built = BUILT_NEARBY[jurisdiction.localAuthority];
     if (built) return { mix: built.homes, from: "nearby" };
   }
-  if (!jurisdiction.localAppraisal) return { mix: expandSizeMixToHouseMix({ Small: 1, Medium: 1, Large: 1, XL: 0 }, includeBungalows), from: "none" };
+  if (!jurisdiction.localAppraisal) return { mix: expandSizeMixToHouseMix({ Small: 1, Medium: 1, Large: 1, XL: 0 }), from: "none" };
   const council = Object.fromEntries(SIZE_TIERS.map((t) => [t, jurisdiction.localAppraisal!.defaultAutoSizeMixPercent[t].value]));
-  return { mix: expandSizeMixToHouseMix(council, includeBungalows), from: "council" };
+  return { mix: expandSizeMixToHouseMix(council), from: "council" };
 }
 
 const DEFAULT_HOUSE_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-detached"];

@@ -1,0 +1,468 @@
+// A site as saved in the browser and carried in a share link.
+//
+// - Auto-save: one slot in localStorage, restored silently on load.
+// - Share link: the same state packed into the URL hash, so it never
+//   reaches a server log. A link always wins over the auto-save.
+//
+// Packed as a plain number array. Coordinates are National Grid metres to
+// 0.1m, stored as whole numbers and each as the difference from the point
+// before, which keeps links short.
+
+import type { BNGPoint, BNGPolygon, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
+import { MAX_SIDE_ROADS } from "@/lib/handRoads";
+import { SIZE_TIERS, type SizeTier } from "@/engine/sizeTiers";
+import type { MarketBand } from "@/rules/jurisdictions/types";
+import { FLOOD_ZONE_IDS, type FloodOverrides } from "@/lib/siteLayers/floodPolicy";
+
+/** "nearby": what has been built locally. "council": the council's evidence. "picked": sizeMix and bungalows. */
+export type MixMode = "nearby" | "council" | "picked";
+
+export interface SiteState {
+  boundary: BNGPolygon;
+  entrance: BNGPoint | null;
+  mixMode: MixMode;
+  /** Weights, used when mixMode is "picked". */
+  sizeMix: Partial<Record<SizeTier, number>>;
+  /** Bungalow weight beside sizeMix. */
+  bungalows: number;
+  garages: boolean;
+  /** The user's own money assumptions; null = ours. */
+  money: Money;
+  /** Drawn keep-clear zones. Always hard and "choice", so only the shape and what it bars are packed. */
+  restrictions: Restriction[];
+  /**
+   * Site Layers "No homes here" switches the user has CHANGED from their
+   * default (see floodPolicy.ts) — a zone absent here follows its
+   * default. Stored as overrides, not the resolved on/off list, so the
+   * link carries the sender's choices, not a snapshot of which zones
+   * happened to be on their site at the time. Added in v5.
+   */
+  floodOverrides: FloodOverrides;
+  /** Far end of a road the user dragged into place (EngineInputs.roadEnd); null = the engine chooses. Added in v6. */
+  roadEnd: BNGPoint | null;
+  /** Point the middle of that road bends through; null = straight. Added in v7. */
+  roadBend: BNGPoint | null;
+  /** Side roads the user added. Added in v7. */
+  sideRoads: SideRoad[];
+}
+
+export interface Money {
+  salesPerSqm: number | null;
+  buildPerSqm: number | null;
+  affordablePercent: number | null;
+  profitPercent: number | null;
+  /** The council's price band for the area. */
+  band: MarketBand;
+}
+export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, band: 2 };
+
+const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
+const COORD_SCALE = 10; // 0.1m precision
+
+function round10(n: number): number {
+  return Math.round(n * COORD_SCALE);
+}
+
+/**
+ * Snaps a point to the 0.1m grid the share link stores. Applied to every
+ * point the moment the user places or drags it (see workspace/useSite.ts), so the
+ * sender's own in-memory site is EXACTLY what a recipient decodes — not
+ * a value up to 5cm away, which could tip an engine threshold and give
+ * the recipient a different home count.
+ */
+export function quantizePoint(p: BNGPoint): BNGPoint {
+  return [round10(p[0]) / COORD_SCALE, round10(p[1]) / COORD_SCALE];
+}
+
+/** Packed by position: append only. */
+const MIX_MODES: readonly MixMode[] = ["picked", "council", "nearby"];
+
+/**
+ * Packs SiteState into a flat number array:
+ *   [hasEntrance, mixModeFlag, bungalowFlag, small, medium, large, xl,
+ *    boundaryPointCount,
+ *    originE, originN, dE1, dN1, dE2, dN2, ...,
+ *    (if hasEntrance) entranceDE, entranceDN]
+ * Boundary points are delta-encoded against the PREVIOUS boundary point
+ * (first point is absolute). The entrance is delta-encoded against the
+ * first boundary point — always present whenever an entrance is, and as
+ * good a nearby reference as any other.
+ */
+function packSiteState(state: SiteState): number[] {
+  const out: number[] = [
+    state.entrance ? 1 : 0,
+    MIX_MODES.indexOf(state.mixMode),
+    0, // was a bungalow switch, up to v7
+    ...SIZE_TIERS.map((t) => state.sizeMix[t] ?? 0),
+    state.boundary.length,
+  ];
+
+  let prevE = 0;
+  let prevN = 0;
+  state.boundary.forEach(([e, n], i) => {
+    const re = round10(e);
+    const rn = round10(n);
+    out.push(i === 0 ? re : re - prevE, i === 0 ? rn : rn - prevN);
+    prevE = re;
+    prevN = rn;
+  });
+
+  if (state.entrance && state.boundary.length > 0) {
+    const [originE, originN] = state.boundary[0];
+    out.push(round10(state.entrance[0]) - round10(originE), round10(state.entrance[1]) - round10(originN));
+  }
+
+  // v3: restriction zones, appended after everything above —
+  // [zoneCount, (per zone) pointCount, barsFlag, originE, originN, dE1,
+  // dN1, ...]. Each zone is delta-encoded against ITS OWN first point,
+  // not the site boundary's, so a zone stays self-contained regardless
+  // of where the boundary happens to sit. barsFlag (v4+, see
+  // HASH_FORMAT_VERSION's own history note): 1 = "everything" ("Nothing
+  // here"), 0 = "buildings" ("No homes here"). Only the polygon + bars
+  // are persisted — see SiteState.restrictions' own doc comment for why
+  // label/hardness/reason don't need a field here too.
+  out.push(state.restrictions.length);
+  for (const r of state.restrictions) {
+    out.push(r.polygon.length, r.bars === "everything" ? 1 : 0);
+    let pe = 0;
+    let pn = 0;
+    r.polygon.forEach(([e, n], i) => {
+      const re = round10(e);
+      const rn = round10(n);
+      out.push(i === 0 ? re : re - pe, i === 0 ? rn : rn - pn);
+      pe = re;
+      pn = rn;
+    });
+  }
+
+  // v5: flood-zone overrides, appended after the zones —
+  // [overrideCount, (per override) zoneCode, noHomesFlag]. zoneCode is
+  // the zone's index in FLOOD_ZONE_IDS (a fixed, append-only list).
+  const overrides = FLOOD_ZONE_IDS.flatMap((id, code) => {
+    const v = state.floodOverrides[id];
+    return v === undefined ? [] : [[code, v ? 1 : 0]];
+  });
+  out.push(overrides.length);
+  for (const [code, flag] of overrides) out.push(code, flag);
+
+  // v6: hand-placed road, appended last — [hasRoad, (if so) endDE,
+  // endDN], relative to the first boundary point like the entrance.
+  if (state.roadEnd && state.entrance && state.boundary.length > 0) {
+    const [originE, originN] = state.boundary[0];
+    const offset = (p: BNGPoint) => [round10(p[0]) - round10(originE), round10(p[1]) - round10(originN)];
+    out.push(1, ...offset(state.roadEnd));
+    // v7: its bend, then side roads — [hasBend, (if so) dE, dN,
+    // sideRoadCount, (per side road) from, at x 1000, endDE, endDN,
+    // hasBend, (if so) dE, dN]. All relative to the first boundary point.
+    const bend = (p: BNGPoint | null | undefined) => (p ? [1, ...offset(p)] : [0]);
+    out.push(...bend(state.roadBend), state.sideRoads.length);
+    for (const r of state.sideRoads) out.push(r.from, Math.round(r.at * 1000), ...offset(r.end), ...bend(r.bend));
+  } else {
+    out.push(0);
+  }
+
+  // v8: bungalow weight, garages, then the money assumptions, each as
+  // [given, value], and the price band.
+  const { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, band } = state.money;
+  out.push(state.bungalows, state.garages ? 1 : 0);
+  for (const v of [salesPerSqm, buildPerSqm, affordablePercent, profitPercent]) out.push(...(v === null ? [0] : [1, v]));
+  out.push(band);
+
+  return out;
+}
+
+/**
+ * `formatVersion` gates how much of the trailing zones section (see
+ * packSiteState above) is even attempted: < 3 skips it entirely
+ * (including legacy unversioned links), regardless of what numbers
+ * happen to be left over, so an old link's leftover bytes (there
+ * normally are none) can never be misread as a zones section. < 4 reads
+ * the zones but NOT each one's barsFlag (that sub-field didn't exist
+ * yet) — those zones default to bars: "everything", exactly what they
+ * always meant back when every drawn zone was unconditionally fully
+ * blocking (see Restriction.bars' own doc comment: omitted = enforced
+ * as "everything"). The localStorage path always passes the CURRENT
+ * HASH_FORMAT_VERSION: it always WRITES the full current section going
+ * forward, and an old save with nothing left to read decodes to zero
+ * zones via the same `zoneCount === undefined` check below.
+ */
+function unpackSiteState(nums: number[], formatVersion: number): SiteState | null {
+  if (nums.length < 8) return null;
+  const [hasEntrance, mixModeFlag, bungalowFlag, small, medium, large, xl, pointCount, ...rest] = nums;
+  if (pointCount < 0 || pointCount > 200) return null; // sanity bound — a real boundary never has this many points
+
+  const boundary: BNGPolygon = [];
+  let cursor = 0;
+  let e = 0;
+  let n = 0;
+  for (let i = 0; i < pointCount; i++) {
+    const de = rest[cursor++];
+    const dn = rest[cursor++];
+    if (de === undefined || dn === undefined) return null;
+    e = i === 0 ? de : e + de;
+    n = i === 0 ? dn : n + dn;
+    boundary.push([e / COORD_SCALE, n / COORD_SCALE]);
+  }
+
+  let entrance: BNGPoint | null = null;
+  if (hasEntrance) {
+    const dE = rest[cursor++];
+    const dN = rest[cursor++];
+    if (dE === undefined || dN === undefined || boundary.length === 0) return null;
+    entrance = [boundary[0][0] + dE / COORD_SCALE, boundary[0][1] + dN / COORD_SCALE];
+  }
+
+  const sizeMix: Partial<Record<SizeTier, number>> = { Small: small, Medium: medium, Large: large, XL: xl };
+
+  const restrictions: Restriction[] = [];
+  if (formatVersion >= 3) {
+    const zoneCount = rest[cursor++];
+    // undefined = nothing left to read, i.e. an old (pre-v3) payload
+    // that still reached here somehow (today, only via the tolerant
+    // localStorage path) — zero zones, not a decode failure.
+    if (zoneCount !== undefined) {
+      if (zoneCount < 0 || zoneCount > 50) return null; // sanity bound
+      for (let z = 0; z < zoneCount; z++) {
+        const ptCount = rest[cursor++];
+        if (ptCount === undefined || ptCount < 3 || ptCount > 200) return null;
+        // v4+ only: a barsFlag sits right after pointCount, before the
+        // coordinate deltas. A v3 zone has no such field — its own
+        // enforcement was always full ("everything"), so that's the
+        // default here too, not the UI's current "buildings" default.
+        let bars: RestrictionBars = "everything";
+        if (formatVersion >= 4) {
+          const barsFlag = rest[cursor++];
+          if (barsFlag === undefined) return null;
+          bars = barsFlag === 1 ? "everything" : "buildings";
+        }
+        const polygon: BNGPolygon = [];
+        let ze = 0;
+        let zn = 0;
+        for (let i = 0; i < ptCount; i++) {
+          const de = rest[cursor++];
+          const dn = rest[cursor++];
+          if (de === undefined || dn === undefined) return null;
+          ze = i === 0 ? de : ze + de;
+          zn = i === 0 ? dn : zn + dn;
+          polygon.push([ze / COORD_SCALE, zn / COORD_SCALE]);
+        }
+        const label = bars === "buildings" ? "No homes here" : "Nothing here";
+        restrictions.push({ polygon, label, hardness: "hard", reason: "choice", bars });
+      }
+    }
+  }
+
+  const floodOverrides: FloodOverrides = {};
+  if (formatVersion >= 5) {
+    const overrideCount = rest[cursor++];
+    // undefined = nothing left to read: an older auto-save read on the
+    // tolerant localStorage path — no overrides, not a decode failure.
+    if (overrideCount !== undefined) {
+      if (overrideCount < 0 || overrideCount > FLOOD_ZONE_IDS.length) return null;
+      for (let i = 0; i < overrideCount; i++) {
+        const code = rest[cursor++];
+        const flag = rest[cursor++];
+        const id = FLOOD_ZONE_IDS[code];
+        if (id === undefined || (flag !== 0 && flag !== 1)) return null;
+        floodOverrides[id] = flag === 1;
+      }
+    }
+  }
+
+  let roadEnd: BNGPoint | null = null;
+  let roadBend: BNGPoint | null = null;
+  const sideRoads: SideRoad[] = [];
+  // Missing flag = an older auto-save on the tolerant localStorage path.
+  if (formatVersion >= 6 && rest[cursor++] === 1) {
+    const dE = rest[cursor++];
+    const dN = rest[cursor++];
+    if (dE === undefined || dN === undefined || !entrance) return null;
+    const from = (e: number, n: number): BNGPoint => [(round10(boundary[0][0]) + e) / COORD_SCALE, (round10(boundary[0][1]) + n) / COORD_SCALE];
+    roadEnd = from(dE, dN);
+
+    if (formatVersion >= 7) {
+      const next = () => rest[cursor++];
+      /** A point, null for "no bend", or undefined if the numbers run out. */
+      const readBend = (): BNGPoint | null | undefined => {
+        const flag = next();
+        if (flag === 0) return null;
+        const [e, n] = [next(), next()];
+        return flag !== 1 || e === undefined || n === undefined ? undefined : from(e, n);
+      };
+      // Nothing left = a v6-era auto-save: a straight road, no side roads.
+      if (rest[cursor] !== undefined) {
+        const bend = readBend();
+        const count = next();
+        if (bend === undefined || count === undefined || count < 0 || count > MAX_SIDE_ROADS) return null;
+        roadBend = bend;
+        for (let i = 0; i < count; i++) {
+          const [parent, at, e, n] = [next(), next(), next(), next()];
+          const sideBend = readBend();
+          if (n === undefined || sideBend === undefined) return null;
+          if (!Number.isInteger(parent) || parent < 0 || parent > i || at < 0 || at > 1000) return null;
+          sideRoads.push({ from: parent, at: at / 1000, end: from(e, n), ...(sideBend && { bend: sideBend }) });
+        }
+      }
+    }
+  }
+
+  const mixMode = MIX_MODES[mixModeFlag];
+  if (!mixMode) return null;
+  // Before v8 a switch turned a quarter of the 3-beds into bungalows.
+  let bungalows = bungalowFlag ? medium / 4 : 0;
+  if (bungalowFlag) sizeMix.Medium = medium * 0.75;
+  let garages = false;
+  let money = DEFAULT_MONEY;
+  // Nothing left = an older auto-save.
+  if (formatVersion >= 8 && rest[cursor] !== undefined) {
+    const next = () => rest[cursor++];
+    bungalows = next();
+    garages = next() === 1;
+    const given = [0, 1, 2, 3].map(() => (next() === 1 ? next() : null));
+    const band = next();
+    if (![1, 2, 3, 4].includes(band) || given.some((v) => v === undefined || (v !== null && v < 0))) return null;
+    const [salesPerSqm, buildPerSqm, affordablePercent, profitPercent] = given;
+    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, band: band as MarketBand };
+  }
+
+  return {
+    boundary,
+    entrance,
+    mixMode,
+    sizeMix,
+    bungalows,
+    garages,
+    money,
+    restrictions,
+    floodOverrides,
+    roadEnd,
+    roadBend,
+    sideRoads,
+  };
+}
+
+function base64UrlEncode(s: string): string {
+  const b64 = typeof window === "undefined" ? Buffer.from(s, "utf8").toString("base64") : btoa(s);
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(s: string): string {
+  const padded = s.replace(/-/g, "+").replace(/_/g, "/").padEnd(s.length + ((4 - (s.length % 4)) % 4), "=");
+  return typeof window === "undefined" ? Buffer.from(padded, "base64").toString("utf8") : atob(padded);
+}
+
+// Share-link format version marker. Old links (encoded before this marker
+// existed) are a plain number array starting with hasEntrance (always 0 or
+// 1) — VERSION_SENTINEL (-1) can never appear there, so prepending
+// [VERSION_SENTINEL, HASH_FORMAT_VERSION] to every NEW encoding gives new
+// links a tag old links don't have, without touching old links' own
+// layout or breaking their decode path at all. Bump HASH_FORMAT_VERSION
+// whenever a future change actually alters the payload layout below it.
+// History: 1 = no marker at all (pre-marker links). 2 = marker added, no
+// payload change. 3 = restriction zones appended to the payload's tail
+// (see packSiteState/unpackSiteState) — versions 1 and 2 never read that
+// tail, so a zone-less link at either version still decodes correctly
+// with zero zones. 4 = each zone gets its own barsFlag (Restriction.bars
+// — "No homes here" vs "Nothing here"), inserted right after that
+// zone's point count — a version-3 link has no such field, so its zones
+// decode with bars: "everything", matching what they always enforced
+// back when every drawn zone was unconditionally fully blocking.
+// 5 = Site Layers flood-zone "No homes here" overrides appended after
+// the zones (see packSiteState) — a v1-4 link decodes with no overrides,
+// i.e. every flood zone on its default.
+// 6 = a hand-placed road's far end appended last — a v1-5 link decodes
+// with none, i.e. the engine chooses the road, as it always did.
+// 8 = bungalow weight, garages and money assumptions appended last.
+// 7 = that road's bend and any side roads appended last — a v6 link
+// decodes to the same one straight road.
+const VERSION_SENTINEL = -1;
+export const HASH_FORMAT_VERSION = 8;
+
+/** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
+export function encodeSiteStateToHash(state: SiteState): string {
+  return base64UrlEncode(JSON.stringify([VERSION_SENTINEL, HASH_FORMAT_VERSION, ...packSiteState(state)]));
+}
+
+/**
+ * Decodes a URL hash fragment value back into SiteState. Returns null on
+ * ANYTHING malformed (bad base64, invalid JSON, wrong shape, corrupted
+ * numbers) — callers fall back to localStorage or a blank site, exactly
+ * as if no hash were present. Never throws.
+ *
+ * Backward-compatible with links encoded before HASH_FORMAT_VERSION
+ * existed: those decode as version 1, payload = the whole array. A
+ * version-tagged link's own payload is everything after the
+ * [VERSION_SENTINEL, version] prefix. unpackSiteState itself gates how
+ * much of the zones tail a given version actually has (see its own doc
+ * comment) — a version 1 or 2 link always decodes to zero zones, and a
+ * version 3 link's zones decode with bars: "everything".
+ */
+export function decodeHashToSiteState(hash: string): SiteState | null {
+  if (!hash) return null;
+  try {
+    const parsed: unknown = JSON.parse(base64UrlDecode(hash));
+    if (!Array.isArray(parsed) || !parsed.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    const isVersioned = parsed[0] === VERSION_SENTINEL;
+    const version = isVersioned ? parsed[1] : 1;
+    const payload = isVersioned ? parsed.slice(2) : parsed;
+    return unpackSiteState(payload, version);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the current page's location.hash (minus "#") and decodes it, or null if absent/invalid. SSR-safe: returns null server-side. */
+export function readHashSiteState(): SiteState | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash.replace(/^#/, "");
+  return decodeHashToSiteState(hash);
+}
+
+/** Writes state into the page's URL hash (replacing history, not pushing a new entry — this isn't "back button" navigation state). */
+export function writeHashSiteState(state: SiteState): void {
+  if (typeof window === "undefined") return;
+  const encoded = encodeSiteStateToHash(state);
+  window.history.replaceState(null, "", `#${encoded}`);
+}
+
+/** The one auto-save slot. SSR-safe: a no-op server-side, like every reader here. */
+export function readStoredSiteState(): SiteState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    return raw ? decodeStoredSiteState(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The auto-save slot's own format: the unversioned packed array, read at the CURRENT version (tolerant of an older, shorter save — see unpackSiteState). Pure, so it's testable outside a browser. */
+export function encodeStoredSiteState(state: SiteState): string {
+  return JSON.stringify(packSiteState(state));
+}
+
+export function decodeStoredSiteState(raw: string): SiteState | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    return unpackSiteState(parsed, HASH_FORMAT_VERSION);
+  } catch {
+    return null;
+  }
+}
+
+export function storeSiteState(state: SiteState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LOCAL_STORAGE_KEY, encodeStoredSiteState(state));
+  } catch {
+    // Storage can throw (quota, private mode) — saving is a convenience, never worth crashing the app over.
+  }
+}
+
+/** Builds the full, absolute shareable URL for the given state (origin + pathname + encoded hash). */
+export function buildShareUrl(state: SiteState): string {
+  const encoded = encodeSiteStateToHash(state);
+  if (typeof window === "undefined") return `#${encoded}`;
+  return `${window.location.origin}${window.location.pathname}#${encoded}`;
+}

@@ -1,0 +1,406 @@
+"use client";
+
+// Everything about the site on screen: what the user has set, the design the
+// engine gives back, and every change that can be made. The panels, the map
+// and the report all read from this one object.
+
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { getComplianceCopy } from "@/copy/labels";
+import { geo, reprice, unusedLandPercent } from "@/engine";
+import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, RestrictionBars, RoadPlan } from "@/engine/types";
+import { checkRoads } from "@/engine/userRoads";
+import { useAutoEntrance } from "@/hooks/useAutoEntrance";
+import { useEngineWorker } from "@/hooks/useEngineWorker";
+import { useLiveLayout } from "@/hooks/useLiveLayout";
+import { useSiteLayers } from "@/hooks/useSiteLayers";
+import type { ExampleSite } from "@/lib/examples";
+import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
+import { councilAt, type SiteCouncil } from "@/lib/places";
+import { COUNCIL_PACK, moneyInputs, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
+import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
+import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
+import type { FloodZoneId } from "@/lib/siteLayers/types";
+import { buildShareUrl, DEFAULT_MONEY, quantizePoint, readHashSiteState, readStoredSiteState, storeSiteState, writeHashSiteState, type Money, type SiteState } from "@/lib/siteState";
+import type { Drawing, MapView } from "@/map/SiteCanvas";
+import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
+import type { Verdict } from "@/ui/controls";
+
+export const EMPTY_SITE: SiteState = {
+  boundary: [],
+  entrance: null,
+  mixMode: "nearby",
+  sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 },
+  bungalows: 0,
+  garages: false,
+  money: DEFAULT_MONEY,
+  restrictions: [],
+  floodOverrides: {},
+  roadEnd: null,
+  roadBend: null,
+  sideRoads: [],
+};
+const NO_ROADS: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads"> = { roadEnd: null, roadBend: null, sideRoads: [] };
+
+/** The biggest real scheme the engine has been checked against is 4.55 ha. */
+const CHECKED_UP_TO_HA = 5;
+/** How much of a site has to be blocked by flooding before no homes is put down to that rather than its shape. Our judgement. */
+const FLOOD_BLOCKS_SITE_PCT = 90;
+/** Checks about one home rather than the scheme: a few of these is "tight", not broken. */
+const PER_PLOT_CHECKS = new Set(["ndss-gia", "garden-depth", "parking"]);
+/** About the money, so shown with the costs. */
+const MONEY_CHECKS = new Set(["appraisal-sourcing", "acg-approximation"]);
+
+// --- Undo ---
+
+interface History {
+  past: SiteState[];
+  now: SiteState;
+  future: SiteState[];
+}
+type Step =
+  | { do: "edit"; change: (s: SiteState) => SiteState; quiet?: boolean }
+  /** Remember where things are before a drag, so the whole drag is one undo. */
+  | { do: "mark" }
+  | { do: "load"; site: SiteState }
+  | { do: "undo" }
+  | { do: "redo" };
+const KEEP = 60;
+
+function history(h: History, step: Step): History {
+  switch (step.do) {
+    case "edit": {
+      const now = step.change(h.now);
+      if (now === h.now) return h;
+      return step.quiet ? { ...h, now } : { past: [...h.past, h.now].slice(-KEEP), now, future: [] };
+    }
+    case "mark":
+      return { ...h, past: [...h.past, h.now].slice(-KEEP), future: [] };
+    case "load":
+      return { past: [], now: step.site, future: [] };
+    case "undo": {
+      // A drag that went nowhere leaves the same site twice.
+      const past = h.past.at(-1) === h.now ? h.past.slice(0, -1) : h.past;
+      if (past.length === 0) return h;
+      return { past: past.slice(0, -1), now: past[past.length - 1], future: [h.now, ...h.future] };
+    }
+    case "redo":
+      return h.future.length === 0 ? h : { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) };
+  }
+}
+
+const NAME_KEY = "arnor.siteName";
+
+export function useSite() {
+  const [{ past, now: site, future }, step] = useReducer(history, { past: [], now: EMPTY_SITE, future: [] });
+  const edit = useCallback((change: Partial<SiteState> | ((s: SiteState) => SiteState), quiet = false) => {
+    step({ do: "edit", quiet, change: typeof change === "function" ? change : (s) => ({ ...s, ...change }) });
+  }, []);
+  const [isDragging, setIsDragging] = useState(false);
+  const [view, setView] = useState<MapView | null>(null);
+  const viewKey = useRef(0);
+  const show = useCallback((v: { center: BNGPoint; resolution: number } | { fit: BNGPolygon }) => setView({ ...v, key: ++viewKey.current }), []);
+  const { boundary, entrance, roadEnd } = site;
+  const hasSite = boundary.length >= 3;
+
+  // --- Opening: a shared link wins over the last site in this browser ---
+  const [name, setNameState] = useState("");
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const shared = readHashSiteState();
+    const opened = shared ?? readStoredSiteState();
+    if (opened) {
+      step({ do: "load", site: opened });
+      if (shared) storeSiteState(shared);
+      if (opened.boundary.length >= 3) show({ fit: opened.boundary });
+    }
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (!shared) setNameState(localStorage.getItem(NAME_KEY) ?? "");
+    } catch {}
+    setReady(true);
+  }, [show]);
+  // `ready` is state, not a ref, so the first save can only happen in a
+  // render that already holds the restored site.
+  useEffect(() => {
+    if (ready && !isDragging) storeSiteState(site);
+  }, [ready, isDragging, site]);
+  const setName = useCallback((n: string) => {
+    setNameState(n);
+    try {
+      localStorage.setItem(NAME_KEY, n);
+    } catch {}
+  }, []);
+
+  // --- Drawing ---
+  const [drawingZone, setDrawingZone] = useState<RestrictionBars | null>(null);
+  const [redrawing, setRedrawing] = useState(false);
+  const [draft, setDraft] = useState<BNGPolygon>([]);
+  const drawing: Drawing = drawingZone ? "zone" : ready && (!hasSite || redrawing) ? "boundary" : null;
+  const stopDrawing = useCallback(() => {
+    setDraft([]);
+    setDrawingZone(null);
+    setRedrawing(false);
+  }, []);
+  const draw = {
+    kind: drawing,
+    bars: drawingZone,
+    points: draft,
+    areaM2: draft.length >= 3 ? Math.abs(geo.area(draft)) : 0,
+    canCancel: drawing !== null && (hasSite || draft.length > 0),
+    startBoundary: () => {
+      stopDrawing();
+      setRedrawing(true);
+    },
+    startZone: (bars: RestrictionBars) => {
+      stopDrawing();
+      setDrawingZone(bars);
+    },
+    add: useCallback((p: BNGPoint) => setDraft((d) => [...d, quantizePoint(p)]), []),
+    undo: () => setDraft((d) => d.slice(0, -1)),
+    cancel: stopDrawing,
+    finish: () => {
+      if (draft.length < 3) return;
+      if (drawingZone) {
+        const label = drawingZone === "buildings" ? "No homes here" : "Nothing here";
+        edit((s) => ({ ...s, restrictions: [...s.restrictions, { polygon: draft, label, hardness: "hard", reason: "choice", bars: drawingZone }] }));
+      } else {
+        // A new red line is a new site. How the homes and money are set stays.
+        edit((s) => ({ ...s, boundary: draft, entrance: null, restrictions: [], floodOverrides: {}, ...NO_ROADS }));
+        show({ fit: draft });
+      }
+      stopDrawing();
+    },
+  };
+
+  // --- Facts about the land ---
+  const siteLayers = useSiteLayers(boundary, hasSite && !drawing && !isDragging);
+  const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
+  const mapFloodZones = useMemo(
+    () => floodZones.map((z) => ({ polygons: z.polygons, zone: z.zone, noHomes: isNoHomes(z, site.floodOverrides) })),
+    [floodZones, site.floodOverrides]
+  );
+  const areaM2 = useMemo(() => (hasSite ? Math.abs(geo.area(boundary)) : 0), [boundary, hasSite]);
+  // Which council, looked up once per place rather than on every nudge of a corner.
+  const near = hasSite ? boundary[0].map((v) => Math.round(v / 200) * 200).join() : "";
+  const [council, setCouncil] = useState<{ near: string; found: SiteCouncil | null } | null>(null);
+  useEffect(() => {
+    if (!near || isDragging) return;
+    const stop = new AbortController();
+    councilAt(near.split(",").map(Number) as BNGPoint, stop.signal)
+      .then((found) => setCouncil({ near, found }))
+      .catch(() => {});
+    return () => stop.abort();
+  }, [near, isDragging]);
+  const place = council?.near === near ? council.found : null;
+  /** Local prices and rules are Pembrokeshire's. Anywhere else, money waits for the user's own sales price. */
+  const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
+  const pricesKnown = !elsewhere || site.money.salesPerSqm !== null;
+
+  // --- The design ---
+  const { mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadBend, sideRoads } = site;
+  const inputs = useMemo(
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones),
+    [mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones]
+  );
+  const worker = useEngineWorker();
+  const suggested = useAutoEntrance(worker, boundary, inputs, { enabled: hasSite && entrance === null, isDragging });
+  // Snapped like everything else, so the share link carries exactly this point.
+  const suggestedEntrance = useMemo(() => (suggested.suggestion ? quantizePoint(suggested.suggestion.entrance) : null), [suggested.suggestion]);
+  const entranceShown = entrance ?? suggestedEntrance;
+  const live = useLiveLayout(worker, { boundary, entrance: entranceShown, inputs, isDragging });
+  const output = live.output;
+
+  const { money } = site;
+  // Prices never change a layout, so they reprice the one on screen.
+  const metrics = useMemo(
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }) }) : null),
+    [output, areaM2, inputs, money]
+  );
+  /** What each money figure would be if the user hadn't changed it. */
+  const defaults = useMemo(
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }) }).assumptions : null),
+    [output, areaM2, inputs, money.band]
+  );
+  const homes = metrics?.totalUnits ?? 0;
+
+  // --- Roads ---
+  const roads = useMemo((): HandRoads | null => {
+    if (!entranceShown) return null;
+    if (roadEnd) return { entrance: entranceShown, end: roadEnd, bend: roadBend, sideRoads };
+    return output?.plan && output.metrics.totalUnits > 0 ? fromPlan(entranceShown, output.plan) : null;
+  }, [entranceShown, roadEnd, roadBend, sideRoads, output]);
+  const roadProblem = roadEnd && metrics?.zeroHomesCause === "road-breaks-rule" ? metrics.zeroHomesReason : null;
+  const [selectedRoad, setSelectedRoad] = useState<number | null>(null);
+  const [addingSideRoad, setAddingSideRoad] = useState(false);
+  // An edit fixes every road: the parts not being held must stay where they can be seen.
+  const setRoads = useCallback(
+    (r: HandRoads, quiet = false) => edit((s) => ({ ...s, entrance: r.entrance, roadEnd: r.end, roadBend: r.bend, sideRoads: r.sideRoads }), quiet),
+    [edit]
+  );
+  const sideRoadAdded = useCallback(
+    (r: HandRoads, quiet = false) => {
+      setRoads(r, quiet);
+      setSelectedRoad(r.sideRoads.length);
+      setAddingSideRoad(false);
+    },
+    [setRoads]
+  );
+  const sideRoadTapped = useCallback(
+    (r: HandRoads, from: number, at: number) => {
+      // The longest one that fits, square to its road.
+      const nothingHere = inputs.restrictions.filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon);
+      const options = squareEnds(r, from, at).map((end) => addSideRoad(r, from, at, end));
+      const fits = options.find((o) => !checkRoads(handRoadPaths(o), o.sideRoads, boundary, nothingHere).fault);
+      sideRoadAdded(fits ?? options[options.length - 4]);
+    },
+    [boundary, inputs, sideRoadAdded]
+  );
+
+  // The engine's designs for this land, kept while the user tries them out or drags one about.
+  const landKey = useMemo(() => {
+    const land: EngineInputs = { ...inputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined };
+    return JSON.stringify([boundary, entranceShown, land]);
+  }, [boundary, entranceShown, inputs]);
+  const [designs, setDesigns] = useState<{ key: string; options: DesignOption[] } | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (output?.options && !live.isComputing && !isDragging) setDesigns({ key: landKey, options: output.options });
+  }, [output, landKey, live.isComputing, isDragging]);
+  const planOnScreen: RoadPlan | undefined = roadEnd ? { roadEnd, ...(roadBend && { roadBend }), ...(sideRoads.length > 0 && { sideRoads }) } : output?.plan;
+  const options = (designs?.key === landKey ? designs.options : []).map((d) => ({ ...d, showing: JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
+
+  // --- Rules ---
+  const checks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
+  const tightPlotIds = useMemo(() => new Set(checks.flatMap((c) => (PER_PLOT_CHECKS.has(c.id) ? (c.affectedPlotIds ?? []) : []))), [checks]);
+  const steep = siteLayers.status === "ok" && isSteepSite(siteLayers.slope.steeperThan1in15Pct);
+  const floodBlocks = floodZones.filter((z) => isNoHomes(z, floodOverrides)).reduce((max, z) => Math.max(max, z.percent), 0) >= FLOOD_BLOCKS_SITE_PCT;
+  const noHomesReason =
+    !metrics || homes > 0
+      ? null
+      : floodBlocks && !roadProblem
+        ? "This site is in a flood zone where Wales doesn’t allow new homes on greenfield land. Land that has been built on before can be treated differently. Turn the flood zones off under Site to see a layout anyway."
+        : metrics.zeroHomesReason;
+  const rules = ((): { verdict: Verdict; text: string } | null => {
+    if (!output) return null;
+    if (homes === 0) return { verdict: "fail", text: roadProblem ?? "No homes fit yet" };
+    const broken = checks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
+    if (broken) return { verdict: "fail", text: getComplianceCopy(broken).title };
+    if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
+    if (steep) return { verdict: "warn", text: "Steep site: check levels" };
+    return { verdict: "pass", text: "Every rule we check is met" };
+  })();
+
+  const density = APPROVED_DENSITY[COUNCIL_PACK];
+  const areaHa = areaM2 / 10000;
+
+  const share = useCallback(() => {
+    // The entrance and roads on screen go into the link. The search has a
+    // time limit, so another device could otherwise design it differently.
+    const state: SiteState = { ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) };
+    writeHashSiteState(state);
+    return buildShareUrl(state);
+  }, [site, entranceShown, output]);
+
+  return {
+    site,
+    hasSite,
+    ready,
+    edit,
+    setMoney: (m: Partial<Money>) => edit((s) => ({ ...s, money: { ...s.money, ...m } })),
+    name,
+    setName,
+    /** What to call the site when it has no name yet. */
+    defaultName: place?.parish ? `Land at ${place.parish}` : "Untitled site",
+    undo: past.length > 0 ? () => step({ do: "undo" }) : null,
+    redo: future.length > 0 ? () => step({ do: "redo" }) : null,
+    drag: useCallback((on: boolean) => {
+      if (on) step({ do: "mark" });
+      setIsDragging(on);
+    }, []),
+    isDragging,
+    view,
+    show,
+    draw,
+    areaM2,
+    areaHa,
+    tooBigToTrust: areaHa > CHECKED_UP_TO_HA,
+    place,
+    elsewhere,
+    pricesKnown,
+    siteLayers,
+    floodZones,
+    mapFloodZones,
+    /** What the map calls while something is being dragged: part of one undo. */
+    moveBoundary: useCallback((b: BNGPolygon) => edit((s) => ({ ...s, boundary: b.map(quantizePoint) }), true), [edit]),
+    moveEntrance: useCallback((p: BNGPoint) => edit((s) => ({ ...s, entrance: quantizePoint(p) }), true), [edit]),
+    dragRoads: useCallback((r: HandRoads) => setRoads(r, true), [setRoads]),
+    dropSideRoad: useCallback((r: HandRoads) => sideRoadAdded(r, true), [sideRoadAdded]),
+    mapZones: useMemo(() => restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })), [restrictions]),
+    zoneShapes: useMemo(() => restrictions.map((z) => z.polygon), [restrictions]),
+    setFloodZone: (id: FloodZoneId, noHomes: boolean) => edit((s) => ({ ...s, floodOverrides: { ...s.floodOverrides, [id]: noHomes } })),
+    removeZone: (i: number) => edit((s) => ({ ...s, restrictions: s.restrictions.filter((_, n) => n !== i) })),
+    entrance: entranceShown,
+    entranceIsOurs: entrance === null && suggestedEntrance !== null,
+    output,
+    metrics,
+    moneyDefaults: defaults,
+    homes,
+    /** Homes this site would have at the density of approved schemes nearby. */
+    approvedRange: hasSite ? { ...density, homesLow: Math.round(areaHa * density.low), homesHigh: Math.round(areaHa * density.high) } : null,
+    openPercent: useMemo(() => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null), [output, boundary]),
+    checks,
+    rules,
+    steep,
+    tightPlotIds,
+    noHomesReason,
+    isWorking: live.isComputing || suggested.isSuggesting,
+    isImproving: live.isImproving,
+    error: live.error,
+    options,
+    chooseDesign: (d: DesignOption) => {
+      if (entranceShown) setRoads(fromPlan(entranceShown, d.plan));
+      setSelectedRoad(null);
+    },
+    /** The user has moved a road, so the engine leaves them alone. */
+    roadsAreTheirs: roadEnd !== null && !options.some((o) => o.showing),
+    redesign: () => {
+      edit(NO_ROADS);
+      setSelectedRoad(null);
+      setAddingSideRoad(false);
+    },
+    roads,
+    setRoads,
+    roadProblem,
+    selectedRoad: selectedRoad !== null && roads?.sideRoads[selectedRoad - 1] ? selectedRoad : null,
+    selectRoad: setSelectedRoad,
+    removeSelectedRoad: () => {
+      if (roads && selectedRoad) setRoads(removeSideRoad(roads, selectedRoad));
+      setSelectedRoad(null);
+    },
+    addingSideRoad,
+    setAddingSideRoad,
+    sideRoadTapped,
+    share,
+    open: useCallback(
+      (e: ExampleSite) => {
+        step({
+          do: "edit",
+          change: (s) => ({
+            ...s,
+            ...NO_ROADS,
+            boundary: e.boundary,
+            entrance: e.entrance,
+            floodOverrides: {},
+            restrictions: e.zones.map((z) => ({ ...z, label: z.bars === "buildings" ? "No homes here" : "Nothing here", hardness: "hard", reason: "choice" })),
+          }),
+        });
+        setName(`${e.name}, ${e.place}`);
+        stopDrawing();
+        show({ fit: e.boundary });
+      },
+      [setName, show, stopDrawing]
+    ),
+  };
+}
+
+export type Site = ReturnType<typeof useSite>;

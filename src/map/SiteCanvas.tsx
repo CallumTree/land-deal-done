@@ -1,0 +1,618 @@
+"use client";
+
+// The map: the OS base with the site drawn on top in the same OpenLayers
+// map, so there is one coordinate system. Everything the user can take hold
+// of (corners, the entrance, any part of a road) is handled here; what the
+// drag means is decided by the parent.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { pavementPolygons } from "@/engine/pavements";
+import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
+import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
+import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import { OsMapBasemap } from "./OsMapBasemap";
+import { homeColour, mapPalette } from "./palette";
+import { ridge } from "./ridge";
+
+type OlMap = import("ol/Map").default;
+type OlVectorSource = import("ol/source/Vector").default;
+type OlVectorLayer = import("ol/layer/Vector").default;
+
+/** What clicks on the map are placing, if anything. */
+export type Drawing = "boundary" | "zone" | null;
+
+export interface MapZone {
+  polygon: BNGPolygon;
+  bars: RestrictionBars;
+}
+
+/** A flood zone to draw: polygons with holes, clipped to the site. */
+export interface MapFloodZone {
+  polygons: BNGPolygon[][];
+  zone: 2 | 3;
+  noHomes: boolean;
+}
+
+/** Somewhere to move the map to. A new `key` moves it even if the place is the same. */
+export type MapView = { key: number } & ({ center: BNGPoint; resolution: number } | { fit: BNGPolygon });
+
+/** Slanted lines for land kept clear, the other slant for flooding, so the two never look alike. Denser means stricter. */
+const hatches = new Map<string, CanvasPattern | null>();
+function hatch(colour: string, slant: 1 | -1, gapPx: number): CanvasPattern | string {
+  const key = `${colour}${slant}${gapPx}`;
+  if (!hatches.has(key)) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = gapPx;
+    const ctx = tile.getContext("2d");
+    if (ctx) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const shift of [-gapPx, 0, gapPx]) {
+        ctx.moveTo(shift, slant > 0 ? gapPx : 0);
+        ctx.lineTo(shift + gapPx, slant > 0 ? 0 : gapPx);
+      }
+      ctx.stroke();
+    }
+    hatches.set(key, ctx?.createPattern(tile, "repeat") ?? null);
+  }
+  return hatches.get(key) ?? "transparent";
+}
+
+/** Where the map opens before there is a site: Pembrokeshire, the first council we hold rules and prices for. */
+const OPENING_CENTER: [number, number] = [197000, 214000];
+const OPENING_RESOLUTION = 60;
+
+/** Nearest point to `click` on any edge of `boundary`, for snapping the entrance onto the boundary the user actually drew. */
+function nearestPointOnPolygon(click: BNGPoint, boundary: BNGPolygon): BNGPoint {
+  let best: BNGPoint = boundary[0];
+  let bestDist = Infinity;
+  for (let i = 0; i < boundary.length; i++) {
+    const a = boundary[i];
+    const b = boundary[(i + 1) % boundary.length];
+    const abx = b[0] - a[0];
+    const aby = b[1] - a[1];
+    const lenSq = abx * abx + aby * aby;
+    let t = lenSq > 0 ? ((click[0] - a[0]) * abx + (click[1] - a[1]) * aby) / lenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+    const px = a[0] + t * abx;
+    const py = a[1] + t * aby;
+    const d = (click[0] - px) ** 2 + (click[1] - py) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = [px, py];
+    }
+  }
+  return best;
+}
+
+interface SiteCanvasProps {
+  boundary: BNGPolygon;
+  entrance: BNGPoint | null;
+  layout: LayoutResult | null;
+  drawing: Drawing;
+  /** Points placed so far for whatever is being drawn. */
+  draft: BNGPolygon;
+  onDraftPoint: (p: BNGPoint) => void;
+  /** The first point was clicked again, or the last one twice. */
+  onDraftFinish: () => void;
+  /** Corners, entrance and roads can be dragged. */
+  editable: boolean;
+  zones: MapZone[];
+  floodZones: MapFloodZone[];
+  onBoundaryChange: (boundary: BNGPolygon) => void;
+  /** The entrance was dragged; already on the edge of the site. */
+  onEntranceChange: (entrance: BNGPoint) => void;
+  /** The site's roads, when there are any to drag. null = only the entrance can move. */
+  roads: HandRoads | null;
+  onRoadsChange: (roads: HandRoads) => void;
+  /** The highlighted side road (1 = the first), or null. */
+  selectedRoad: number | null;
+  onSelectRoad: (road: number | null) => void;
+  /** The next press on a road starts a side road there. */
+  addingSideRoad: boolean;
+  /** A new side road was dragged out and let go. */
+  onSideRoadAdded: (roads: HandRoads) => void;
+  /** A road was tapped, not dragged, while adding: the parent picks where the side road goes. */
+  onSideRoadTap: (roads: HandRoads, from: number, at: number) => void;
+  /** Why the road can't be where it is. Turns that road red. */
+  roadProblem: string | null;
+  /** True from the moment a drag starts until it is let go. */
+  onDragStateChange: (dragging: boolean) => void;
+  view: MapView | null;
+  /** Space to leave when fitting the site to the map: top, right, bottom, left. */
+  padding: [number, number, number, number];
+  /** Homes that break a rule for their own plot. */
+  tightPlotIds: ReadonlySet<string>;
+  theme: "light" | "dark";
+  onMap: (map: OlMap | null) => void;
+  /** Any tap on the map, before anything else it does. */
+  onTap: () => void;
+}
+
+/** Touch target around each road handle, px from its centre: a 56px circle, comfortably a thumb. */
+const HANDLE_HIT_PX = 28;
+/** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
+const CORNER_HIT_PX = 10;
+
+/** The handles to show and grab at this zoom. A short road drops its middle, then its start, so handles never sit on top of each other. */
+function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandle; pos: BNGPoint }[] {
+  return handRoadPaths(roads).flatMap((path, road) => {
+    const lengthPx = pathLength(path) / resolution;
+    return [
+      ...(road === 0 || lengthPx > 2 * HANDLE_HIT_PX ? [{ handle: { road, part: "start" as const }, pos: path[0] }] : []),
+      ...(lengthPx > 3.5 * HANDLE_HIT_PX
+        ? [{ handle: { road, part: "middle" as const }, pos: path.length > 2 ? bendPoint(roads, road) : pathAt(path, pathLength(path) / 2).point }]
+        : []),
+      { handle: { road, part: "end" as const }, pos: path[path.length - 1] },
+    ];
+  });
+}
+const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
+
+
+export function SiteCanvas(props: SiteCanvasProps) {
+  const { boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, view, padding, onMap } = props;
+  const [map, setMap] = useState<OlMap | null>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
+  // While a drag is on, the drawing follows the finger and must not be
+  // overwritten by an older position coming back from the parent.
+  const isDraggingRef = useRef(false);
+  // The map's own listeners are set up once and read the latest props here.
+  const propsRef = useRef(props);
+  useEffect(() => {
+    propsRef.current = props;
+  });
+
+  const handleMapChange = useCallback(
+    (m: OlMap | null) => {
+      setMap(m);
+      onMap(m);
+    },
+    [onMap]
+  );
+
+  useEffect(() => {
+    if (!map) return;
+    let cancelled = false;
+    let layer: OlVectorLayer | undefined;
+    let rubberLayer: OlVectorLayer | undefined;
+    let boundaryEditLayer: OlVectorLayer | undefined;
+    let modify: import("ol/interaction/Modify").default | undefined;
+    let roadHandles: import("ol/interaction/Pointer").default | undefined;
+    const listeners: import("ol/events").EventsKey[] = [];
+
+    (async () => {
+      const [
+        { default: VectorSource },
+        { default: VectorLayer },
+        { default: Feature },
+        { default: Polygon },
+        { default: LineString },
+        { default: MultiLineString },
+        { default: Point },
+        { default: Style },
+        { default: Fill },
+        { default: Stroke },
+        { default: CircleStyle },
+        { default: Modify },
+        { default: PointerInteraction },
+      ] = await Promise.all([
+        import("ol/source/Vector"),
+        import("ol/layer/Vector"),
+        import("ol/Feature"),
+        import("ol/geom/Polygon"),
+        import("ol/geom/LineString"),
+        import("ol/geom/MultiLineString"),
+        import("ol/geom/Point"),
+        import("ol/style/Style"),
+        import("ol/style/Fill"),
+        import("ol/style/Stroke"),
+        import("ol/style/Circle"),
+        import("ol/interaction/Modify"),
+        import("ol/interaction/Pointer"),
+      ]);
+      if (cancelled) return;
+
+      const source: OlVectorSource = new VectorSource();
+      layer = new VectorLayer({ source, zIndex: 10 });
+      map.addLayer(layer);
+
+      // The line from the last point to the pointer, so the next side of a
+      // shape can be seen before it is placed.
+      const rubberSource: OlVectorSource = new VectorSource();
+      rubberLayer = new VectorLayer({ source: rubberSource, zIndex: 12 });
+      map.addLayer(rubberLayer);
+
+      // Corners are dragged on an invisible copy of the boundary: Modify
+      // needs one lasting feature, and the drawing above is rebuilt on
+      // every change.
+      const invisible = new Style({});
+      const boundaryEditSource = new VectorSource();
+      const boundaryEditFeature = new Feature();
+      boundaryEditFeature.setStyle(invisible);
+      boundaryEditSource.addFeature(boundaryEditFeature);
+      boundaryEditLayer = new VectorLayer({ source: boundaryEditSource, zIndex: 11 });
+      map.addLayer(boundaryEditLayer);
+      modify = new Modify({ source: boundaryEditSource, style: invisible, insertVertexCondition: () => false });
+      modify.setActive(false);
+      map.addInteraction(modify);
+
+      // rAF-coalesced live updates while dragging — OL fires a geometry
+      // change on every pointermove, which is far more often than a
+      // React state update (and a worker request) needs to run.
+      let rafId: number | null = null;
+      function scheduleBoundaryChange() {
+        // Feedback-loop guard: redraw() below sets this SAME feature's
+        // geometry to sync it FROM props whenever boundary/entrance/
+        // layout/mode change — and Feature#setGeometry itself fires a
+        // 'change' event, which is what this listener is attached to.
+        // Without this guard, that prop-sync write would itself trigger
+        // this handler, which calls onBoundaryChange, which updates
+        // React state, which re-triggers redraw()'s sync, forever. Only
+        // forward changes outward while an actual user drag is the
+        // source of them.
+        if (!isDraggingRef.current) return;
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          const ring = (boundaryEditFeature.getGeometry() as InstanceType<typeof Polygon> | undefined)?.getCoordinates()[0];
+          if (!ring) return;
+          // Drop the closing duplicate vertex Polygon geometries carry.
+          const pts: BNGPolygon = ring.slice(0, -1) as BNGPolygon;
+          propsRef.current.onBoundaryChange?.(pts);
+        });
+      }
+
+      modify.on("modifystart", () => {
+        isDraggingRef.current = true;
+        propsRef.current.onDragStateChange?.(true);
+      });
+      listeners.push(boundaryEditFeature.on("change", scheduleBoundaryChange));
+      modify.on("modifyend", () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        const ring = (boundaryEditFeature.getGeometry() as InstanceType<typeof Polygon> | undefined)?.getCoordinates()[0];
+        if (ring) propsRef.current.onBoundaryChange?.(ring.slice(0, -1) as BNGPolygon);
+        isDraggingRef.current = false;
+        propsRef.current.onDragStateChange?.(false);
+      });
+
+      // --- Road handles: the entrance alone, or every part of roads that
+      // can be edited by hand, plus dragging out a new side
+      // road. Our own pointer interaction, so the press area is thumb-sized
+      // and claiming the press stops the map panning underneath it.
+      type Held =
+        | { kind: "entrance"; grabOffset: BNGPoint }
+        | { kind: "road"; handle: RoadHandle; base: HandRoads; grabOffset: BNGPoint }
+        | { kind: "new"; from: number; at: number; base: HandRoads; pressedPx: number[] };
+      let held: Held | null = null;
+      let latest: BNGPoint | null = null;
+      let handleRafId: number | null = null;
+      // A press on a handle also ends in a click, which must not then be
+      // read as a tap on the road underneath.
+      let ignoreNextClick = false;
+
+      const pxBetween = (p: BNGPoint, pixel: number[]) => {
+        const q = map!.getPixelFromCoordinate(p);
+        return q ? Math.hypot(q[0] - pixel[0], q[1] - pixel[1]) : Infinity;
+      };
+      /** What a press at `pixel` would take hold of, if anything. */
+      function holdAt(pixel: number[]): (Exclude<Held, { kind: "new" }> & { pos: BNGPoint }) | null {
+        const { drawing, editable, entrance: e, roads, boundary: b, selectedRoad: selected } = propsRef.current;
+        if (drawing || !editable) return null;
+        const resolution = map!.getView().getResolution() ?? 1;
+        const options = roads
+          ? shownHandles(roads, resolution).map(({ handle, pos }) => ({ kind: "road" as const, handle, base: roads, pos }))
+          : e
+            ? [{ kind: "entrance" as const, pos: e }]
+            : [];
+        const nearest = options
+          .map((o) => ({ ...o, grabOffset: [0, 0] as BNGPoint, px: pxBetween(o.pos, pixel) }))
+          .filter((o) => o.px <= HANDLE_HIT_PX)
+          // Where two handles sit close together, the highlighted road's wins.
+          .sort((p, q) => rank(p) - rank(q))[0];
+        if (!nearest) return null;
+        const corner = Math.min(...b.map((p) => pxBetween(p, pixel)));
+        if (corner <= CORNER_HIT_PX && corner < nearest.px) return null; // a boundary corner is nearer the finger
+        return nearest;
+        function rank(o: { kind: string; px: number; handle?: RoadHandle }) {
+          return o.px - (o.handle && o.handle.road === selected ? 12 : 0);
+        }
+      }
+      /** The road under a press, and how far along it. */
+      function roadAt(pixel: number[]): { from: number; at: number } | null {
+        const { roads } = propsRef.current;
+        const p = map!.getCoordinateFromPixel(pixel);
+        if (!roads || !p) return null;
+        const reachM = HANDLE_HIT_PX * (map!.getView().getResolution() ?? 1);
+        const nearest = handRoadPaths(roads)
+          .map((path, from) => ({ from, ...nearestOnPath(path, p as BNGPoint) }))
+          .sort((a, b) => a.distanceM - b.distanceM)[0];
+        return nearest.distanceM <= reachM ? nearest : null;
+      }
+      function sendHandle() {
+        if (!held || !latest) return;
+        const { boundary: b, onEntranceChange: moveEntrance, onRoadsChange: moveRoads } = propsRef.current;
+        if (held.kind === "entrance") {
+          if (b.length >= 3) moveEntrance?.(nearestPointOnPolygon(latest, b));
+        } else if (held.kind === "new") {
+          moveRoads?.(addSideRoad(held.base, held.from, held.at, latest));
+        } else {
+          const isEntrance = held.handle.road === 0 && held.handle.part === "start";
+          moveRoads?.(moveHandle(held.base, held.handle, isEntrance ? nearestPointOnPolygon(latest, b) : latest));
+        }
+      }
+      roadHandles = new PointerInteraction({
+        handleDownEvent: (evt) => {
+          latest = null;
+          ignoreNextClick = false;
+          const { addingSideRoad: adding, roads, drawing } = propsRef.current;
+          if (drawing) return false;
+          if (adding) {
+            const hit = roadAt(evt.pixel);
+            if (!hit || !roads) return false;
+            held = { kind: "new", from: hit.from, at: hit.at, base: roads, pressedPx: evt.pixel };
+            ignoreNextClick = true;
+            return true;
+          }
+          const hit = holdAt(evt.pixel);
+          if (!hit) return false;
+          // Keep the gap between finger and handle, so it doesn't jump on touch.
+          held = { ...hit, grabOffset: [hit.pos[0] - evt.coordinate[0], hit.pos[1] - evt.coordinate[1]] };
+          if (hit.kind === "road") {
+            propsRef.current.onSelectRoad?.(hit.handle.road || null);
+            ignoreNextClick = true;
+          }
+          return true;
+        },
+        handleDragEvent: (evt) => {
+          if (!held) return;
+          if (!isDraggingRef.current) {
+            isDraggingRef.current = true;
+            propsRef.current.onDragStateChange?.(true);
+          }
+          const grab = held.kind === "new" ? [0, 0] : held.grabOffset;
+          latest = [evt.coordinate[0] + grab[0], evt.coordinate[1] + grab[1]];
+          if (handleRafId !== null) return;
+          handleRafId = requestAnimationFrame(() => {
+            handleRafId = null;
+            sendHandle();
+          });
+        },
+        handleUpEvent: (evt) => {
+          if (handleRafId !== null) {
+            cancelAnimationFrame(handleRafId);
+            handleRafId = null;
+          }
+          if (held?.kind === "new") {
+            const { onSideRoadAdded: added, onSideRoadTap: tapped } = propsRef.current;
+            const movedPx = Math.hypot(evt.pixel[0] - held.pressedPx[0], evt.pixel[1] - held.pressedPx[1]);
+            if (!latest || movedPx < HANDLE_HIT_PX) tapped?.(held.base, held.from, held.at);
+            else added?.(addSideRoad(held.base, held.from, held.at, latest));
+          } else sendHandle();
+          held = null;
+          if (isDraggingRef.current) {
+            isDraggingRef.current = false;
+            propsRef.current.onDragStateChange?.(false);
+          }
+          return false;
+        },
+        handleMoveEvent: (evt) => {
+          const target = map?.getTargetElement();
+          if (!target || propsRef.current.drawing) return;
+          if (propsRef.current.addingSideRoad) target.style.cursor = roadAt(evt.pixel) ? "crosshair" : "";
+          else target.style.cursor = holdAt(evt.pixel) ? "grab" : "";
+        },
+      });
+      map.addInteraction(roadHandles);
+
+      // OpenLayers needs the first point repeated at the end; without it
+      // the last corner is dropped and a rectangle fills as a triangle.
+      const closed = (ring: BNGPolygon) => [...ring, ring[0]];
+      const dot = (radius: number, fill: string, rim: string, width: number, zIndex: number) =>
+        new Style({ image: new CircleStyle({ radius, fill: new Fill({ color: fill }), stroke: new Stroke({ color: rim, width }) }), zIndex });
+
+      function redraw() {
+        source.clear();
+        rubberSource.clear();
+        const { boundary: b, entrance: e, layout: l, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme } = propsRef.current;
+        const c = mapPalette(theme);
+        // Drawn from the handles when there are any, so a road stays under
+        // the finger while the homes catch up a moment later.
+        const lines = roads ? handRoadPaths(roads) : (l?.roads ?? []).map((r) => r.centerlineBng);
+        const like = l?.roads[0];
+        const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
+
+        modify?.setActive(!drawing && editable);
+        if (!isDraggingRef.current) {
+          boundaryEditFeature.setGeometry(!drawing && editable && b.length >= 3 ? new Polygon([closed(b)]) : undefined);
+        }
+
+        const paint = (rings: BNGPolygon[] | null, style: InstanceType<typeof Style> | InstanceType<typeof Style>[]) => {
+          if (!rings || rings[0].length < 3) return;
+          const f = new Feature(new Polygon(rings.map(closed)));
+          f.setStyle(style);
+          source.addFeature(f);
+        };
+        const fill = (color: string | CanvasPattern) => new Style({ fill: new Fill({ color }) });
+
+        // Ground first, then what is built on it, then the red line.
+        const hasSite = b.length >= 3;
+        if (hasSite) paint([b], fill(c.siteWash));
+        for (const fz of floods) {
+          const edge = new Stroke({ color: c.flood, width: fz.noHomes ? 1.5 : 1, lineDash: fz.noHomes ? undefined : [4, 4] });
+          for (const rings of fz.polygons) paint(rings, new Style({ fill: new Fill({ color: hatch(c.flood, -1, fz.zone === 3 ? 6 : 10) }), stroke: edge }));
+        }
+
+        const road = fill(c.road);
+        if (l && !problem) {
+          const drawn = roads && like ? { ...l, roads: lines.map((centerlineBng) => ({ ...like, centerlineBng })) } : l;
+          const pavement = fill(c.pavement);
+          for (const rings of pavementPolygons(drawn, b, zones.map((z) => z.polygon))) paint(rings, pavement);
+        }
+        if (like) {
+          lines.forEach((line, i) => {
+            const outline = roadOutline(line, like.widthM);
+            if (!outline) return;
+            if (i === broken) paint([outline], new Style({ fill: new Fill({ color: c.fault }), zIndex: 1 }));
+            else if (i === selected || adding) paint([outline], new Style({ fill: new Fill({ color: c.road }), stroke: new Stroke({ color: c.handle, width: 2 }) }));
+            else paint([outline], road);
+          });
+        }
+        if (!problem) {
+          const green = fill(c.green);
+          for (const ring of l?.greensBng ?? []) paint([ring], green);
+          for (const ring of l?.turningHeadsBng ?? []) paint([ring], road);
+        }
+
+        const drive = new Style({ fill: new Fill({ color: c.drive }), stroke: new Stroke({ color: c.plotLine, width: 1 }) });
+        const garden = fill(c.garden);
+        const garage = new Style({ fill: new Fill({ color: c.garage }), stroke: new Stroke({ color: c.wall, width: 0.75 }) });
+        const ridges: BNGPoint[][] = [];
+        for (const plot of l?.plots ?? []) {
+          paint([plot.plotBng], drive);
+          if (plot.gardenBng) paint([plot.gardenBng], garden);
+          const isTight = tight.has(plot.id);
+          paint(
+            [plot.footprintBng],
+            new Style({ fill: new Fill({ color: homeColour(c, plot.houseType) }), stroke: new Stroke({ color: isTight ? c.tight : c.wall, width: isTight ? 2.5 : 0.75 }) })
+          );
+          if (plot.garageBng) paint([plot.garageBng], garage);
+          const line = ridge(plot.footprintBng);
+          if (line) ridges.push(line);
+        }
+        if (ridges.length > 0) {
+          const f = new Feature(new MultiLineString(ridges));
+          const line = new Style({ stroke: new Stroke({ color: c.wall, width: 0.75 }) });
+          f.setStyle((_, resolution) => (resolution < 0.45 ? line : undefined));
+          source.addFeature(f);
+        }
+
+        // Land kept clear: open hatching for "no homes", close for "nothing".
+        const zoneStyle = (bars: RestrictionBars) =>
+          new Style({ fill: new Fill({ color: hatch(c.keepClear, 1, bars === "buildings" ? 10 : 6) }), stroke: new Stroke({ color: c.keepClear, width: 1.5, lineDash: [6, 4] }) });
+        for (const z of zones) paint([z.polygon], zoneStyle(z.bars));
+
+        const redLine = [new Style({ stroke: new Stroke({ color: c.handleRim, width: 5 }) }), new Style({ stroke: new Stroke({ color: c.siteLine, width: 2.5 }) })];
+        if (hasSite && drawing !== "boundary") paint([b], redLine);
+        const corner = dot(4, c.handleRim, c.siteLine, 2, 1);
+        if (hasSite && !drawing && editable) {
+          for (const p of b) {
+            const f = new Feature(new Point(p));
+            f.setStyle(corner);
+            source.addFeature(f);
+          }
+        }
+
+        if (drawing && draft.length > 0) {
+          const colour = drawing === "boundary" ? c.siteLine : c.keepClear;
+          if (draft.length >= 3) paint([draft], fill(drawing === "boundary" ? c.siteWash : (hatch(c.keepClear, 1, 10) as string)));
+          const f = new Feature(new LineString(draft));
+          f.setStyle(new Style({ stroke: new Stroke({ color: colour, width: 2.5 }) }));
+          source.addFeature(f);
+          draft.forEach((p, i) => {
+            const first = i === 0 && draft.length >= 3;
+            const point = new Feature(new Point(p));
+            // The first point grows once clicking it would close the shape.
+            point.setStyle(first ? dot(8, c.handleRim, colour, 3, 2) : dot(4.5, colour, c.handleRim, 1.5, 1));
+            source.addFeature(point);
+          });
+        }
+
+        if (drawing || !editable) return;
+        const entranceDot = dot(9, c.handle, c.handleRim, 2.5, 3);
+        if (e && !roads) {
+          const f = new Feature(new Point(e));
+          f.setStyle(entranceDot);
+          source.addFeature(f);
+        }
+        // Road handles: solid for the entrance, ringed for the other ends,
+        // small for the middle. Restyled on zoom, as a short road hides some.
+        if (roads && !adding) {
+          for (const { handle, pos } of shownHandles(roads, 1e-9)) {
+            const { road, part } = handle;
+            const colour = road === broken ? c.fault : c.handle;
+            const isEntrance = road === 0 && part === "start";
+            const style = isEntrance ? dot(9, colour, c.handleRim, 2.5, 3) : dot(part === "end" ? 7 : 4.5, c.handleRim, colour, part === "end" ? 3 : 2, 3);
+            const f = new Feature(new Point(pos));
+            f.setStyle((_, resolution) => (shownHandles(roads, resolution).some((h) => h.handle.road === road && h.handle.part === part) ? style : undefined));
+            source.addFeature(f);
+          }
+        }
+      }
+      redrawRef.current = redraw;
+      redraw();
+
+      // Drawing listens to every click, so points land at once. Outside
+      // drawing, "singleclick" waits to be sure it isn't a double-click zoom.
+      listeners.push(
+        map.on("click", (evt) => {
+          const { drawing, draft, onDraftPoint, onDraftFinish, onTap } = propsRef.current;
+          onTap();
+          if (!drawing) return;
+          const near = (p: BNGPoint | undefined, px: number) => p !== undefined && pxBetween(p, evt.pixel) <= px;
+          if (draft.length >= 3 && (near(draft[0], 14) || near(draft[draft.length - 1], 6))) onDraftFinish();
+          else if (!near(draft[draft.length - 1], 6)) onDraftPoint([evt.coordinate[0], evt.coordinate[1]]);
+        }),
+        map.on("singleclick", (evt) => {
+          // Tap a side road to highlight it; anywhere else to let go.
+          if (!propsRef.current.drawing && !ignoreNextClick) propsRef.current.onSelectRoad(roadAt(evt.pixel)?.from || null);
+          ignoreNextClick = false;
+        }),
+        map.on("pointermove", (evt) => {
+          const { drawing, draft, theme } = propsRef.current;
+          if (!drawing || draft.length === 0 || evt.dragging) return rubberSource.clear();
+          const c = mapPalette(theme);
+          const closing = draft.length >= 3 && pxBetween(draft[0], evt.pixel) <= 14;
+          const f = new Feature(new LineString([draft[draft.length - 1], closing ? draft[0] : evt.coordinate]));
+          f.setStyle(new Style({ stroke: new Stroke({ color: drawing === "boundary" ? c.siteLine : c.keepClear, width: 1.5, lineDash: [6, 5] }) }));
+          rubberSource.clear();
+          rubberSource.addFeature(f);
+        })
+      );
+    })();
+
+    return () => {
+      cancelled = true;
+      import("ol/Observable").then(({ unByKey }) => unByKey(listeners));
+      for (const l of [layer, rubberLayer, boundaryEditLayer]) if (l) map.removeLayer(l);
+      for (const i of [modify, roadHandles]) if (i) map.removeInteraction(i);
+      redrawRef.current = null;
+    };
+  }, [map]);
+
+  // A quick second click while drawing places a point rather than zooming.
+  useEffect(() => {
+    if (!map) return;
+    let live = true;
+    import("ol/interaction/DoubleClickZoom").then(({ default: DoubleClickZoom }) => {
+      if (live) map.getInteractions().forEach((i) => i instanceof DoubleClickZoom && i.setActive(!drawing));
+    });
+    map.getTargetElement()?.style.setProperty("cursor", drawing ? "crosshair" : "");
+    return () => {
+      live = false;
+    };
+  }, [map, drawing]);
+
+  useEffect(() => {
+    redrawRef.current?.();
+  }, [boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme]);
+
+  useEffect(() => {
+    if (!map || !view) return;
+    if ("center" in view) {
+      map.getView().animate({ center: view.center, resolution: view.resolution, duration: 500 });
+      return;
+    }
+    const xs = view.fit.map((p) => p[0]);
+    const ys = view.fit.map((p) => p[1]);
+    map.getView().fit([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { padding, duration: 500, minResolution: 0.1 });
+    // Only a new request moves the map, never a change of padding.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, view?.key]);
+
+  return <OsMapBasemap centerBng={OPENING_CENTER} resolution={OPENING_RESOLUTION} dark={theme === "dark"} onMapChange={handleMapChange} />;
+}

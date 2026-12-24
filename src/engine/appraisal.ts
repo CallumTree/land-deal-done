@@ -3,9 +3,9 @@
 
 import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
-import type { ResolvedJurisdiction } from "../rules/jurisdictions";
+import { resolveJurisdiction, type ResolvedJurisdiction } from "../rules/jurisdictions";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
-import type { ComplianceCheck, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
+import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
 
 type TopologyUsed = Metrics["topologyUsed"];
 type ZeroHomesInfo = { cause: Metrics["zeroHomesCause"]; reason: string } | null;
@@ -83,7 +83,7 @@ function appraise(
   // v0 actually delivers (it doesn't model an off-site commuted sum at
   // all yet), not a claim that 0% is the real policy position.
   const affordableEntry = localAppraisal?.affordableHousingPercent[marketBand]?.[schemeSizeBand];
-  const affordablePercentOnSite = affordableEntry?.value ?? 0;
+  const affordablePercentOnSite = inputs.affordablePercent ?? affordableEntry?.value ?? 0;
   const affordableUnits = Math.round((totalUnits * affordablePercentOnSite) / 100);
   const openMarketUnits = totalUnits - affordableUnits;
 
@@ -107,7 +107,8 @@ function appraise(
   if (bungalowGiaM2 > 0 && localAppraisal) {
     adjustedGdvPerSqm *= 1 + (localAppraisal.bungalowSalesPremiumPercent.value / 100) * (bungalowGiaM2 / totalGiaM2);
   }
-  if (totalUnits > 0 && totalUnits <= 10 && localAppraisal) {
+  // Not on a price the user gave: that already is what homes sell for there.
+  if (totalUnits > 0 && totalUnits <= 10 && localAppraisal && inputs.gdvPerSqm === undefined) {
     adjustedGdvPerSqm *= 1 + localAppraisal.smallSitePremiumPercent.value / 100;
   }
 
@@ -164,7 +165,7 @@ function appraise(
 
   const totalCostsExclProfitAndLand = costsBeforeFinance + marketing + legal + finance;
 
-  const developerProfitPercent = sizeRow?.developerProfitPercentGDV.value ?? 0;
+  const developerProfitPercent = inputs.profitPercent ?? sizeRow?.developerProfitPercentGDV.value ?? 0;
   const developerProfit = gdv * (developerProfitPercent / 100);
 
   // Residual land value: GDV minus every cost above minus target profit,
@@ -174,6 +175,21 @@ function appraise(
   // landValue = rawResidual / (1 + fee%).
   const rawResidual = gdv - totalCostsExclProfitAndLand - developerProfit;
   const residualLandValue = rawResidual / (1 + landAcqFeesPercent);
+
+  const each = (n: number) => `£${Math.round(n).toLocaleString("en-GB")} a home`;
+  const costLines: CostLine[] = [
+    { id: "build", label: "Building the homes", amount: buildCost, basis: `£${Math.round(resolvedBuildCostPerSqm).toLocaleString("en-GB")}/m² on ${Math.round(totalGiaM2).toLocaleString("en-GB")} m²` },
+    { id: "externals", label: "Roads and external works", amount: externalWorks, basis: each(sizeRow?.externalWorksPerDwelling.value ?? 0) },
+    { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
+    { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
+    { id: "fees", label: "Design and professional fees", amount: designFees, basis: `${sizeRow?.designFeesPercent.value ?? 0}% of build` },
+    { id: "contingency", label: "Contingency", amount: contingency, basis: `${localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value}% of build and external works` },
+    { id: "marketing", label: "Marketing and selling", amount: marketing, basis: `${marketingPercent ?? 0}% of open-market sales` },
+    { id: "legal", label: "Legal costs", amount: legal, basis: each(localAppraisal?.legalCostPerDwelling.value ?? jurisdiction.nationalAppraisal.legalCostPerDwelling.value) },
+    { id: "finance", label: "Finance", amount: finance, basis: `${financeRatePercent}% on costs, one year` },
+    { id: "profit", label: "Your profit", amount: developerProfit, basis: `${developerProfitPercent}% of sales value` },
+    { id: "land-fees", label: "Fees on buying the land", amount: rawResidual - residualLandValue, basis: `${Math.round(landAcqFeesPercent * 1000) / 10}% of land price` },
+  ];
 
   // "Sufficient to encourage a land owner to sell" (FVR §5.38), per net acre of the site.
   const landValueNeeded =
@@ -193,6 +209,9 @@ function appraise(
     buildCost,
     developerProfit,
     residualLandValue,
+    affordableValue: affordableRevenue,
+    costLines,
+    assumptions: { salesPerSqm: resolvedGdvPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent },
     landValueNeeded,
     viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,
@@ -336,4 +355,16 @@ export function finalize(
   }
 
   return { layout, metrics, compliance };
+}
+
+/**
+ * The same layout with different money assumptions. Prices never change a
+ * layout, so the app reprices what is on screen instead of designing the
+ * site again.
+ */
+export function reprice(output: EngineOutput, boundaryAreaM2: number, inputs: EngineInputs): Metrics {
+  const { topologyUsed, zeroHomesReason, zeroHomesCause, nonHousingReservePercent, nonHousingReserveSource, mixNote, mixFrom } = output.metrics;
+  const zero = zeroHomesReason ? { reason: zeroHomesReason, cause: zeroHomesCause } : null;
+  const reserve = { percent: nonHousingReservePercent, source: nonHousingReserveSource };
+  return { ...appraise(output.layout, boundaryAreaM2, inputs, resolveJurisdiction(inputs.localAuthority), topologyUsed, zero, reserve), mixNote, mixFrom };
 }

@@ -1,7 +1,7 @@
 // The money, checked against sums worked out here from the council report's
 // own figures (Pembrokeshire Financial Viability Report, July 2024).
 
-import { finalize } from "../src/engine/appraisal";
+import { finalize, reprice } from "../src/engine/appraisal";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import type { EngineInputs, HouseTypeId, PlacedPlot } from "../src/engine/types";
 
@@ -37,6 +37,24 @@ check("viable means profit is met and the landowner would still sell", houses.vi
 check("a scheme with no money in it isn't viable", money({ "3-bed-semi": 12 }, 0.5, { gdvPerSqm: 1500 }).viable === false);
 check("a scheme with plenty is", money({ "3-bed-semi": 12 }, 0.5, { gdvPerSqm: 4000 }).viable === true);
 check("no homes, no verdict", money({}, 0.5).viable === null);
+
+// Every line shown to the user has to add up to the land value.
+const offAll = houses.costLines.reduce((sum, l) => sum + l.amount, 0);
+check("sales value less every cost line is the land value", near(houses.gdv - offAll, houses.residualLandValue), `${houses.gdv - offAll}, not ${houses.residualLandValue}`);
+const own = money({ "3-bed-semi": 12 }, 0.5, { affordablePercent: 25, profitPercent: 10, buildCostPerSqm: 2000 });
+check("the user's own assumptions are the ones used", own.affordableUnits === 3 && near(own.developerProfit, own.gdv * 0.1) && near(own.buildCost, 1200 * 2000));
+check("...and are reported back", own.assumptions.affordablePercent === 25 && own.assumptions.profitPercent === 10 && own.assumptions.salesPerSqm === 2600);
+
+const small = money({ "3-bed-semi": 8 }, 0.4);
+const smallOwnPrice = money({ "3-bed-semi": 8 }, 0.4, { gdvPerSqm: 2600 });
+check("small sites get the council's 10% premium", near(small.gdv, 800 * 2600 * 1.1), String(small.gdv));
+check("...but never on top of the user's own price", near(smallOwnPrice.gdv, 800 * 2600), String(smallOwnPrice.gdv));
+
+// Changing a price reprices the layout on screen rather than designing it again.
+const square = [[0, 0], [10, 0], [10, 10], [0, 10]] as PlacedPlot["plotBng"];
+const plots = Array.from({ length: 12 }, (_, i): PlacedPlot => ({ id: String(i), houseType: "3-bed-semi", plotBng: square, footprintBng: square, gardenBng: square, giaM2: 100, blockId: "b", blockPosition: 0, blockSize: 1 }));
+const drawn = finalize({ plots, roads: [], parkingSpacesBng: [] }, [], 5000, {}, resolveJurisdiction("pembrokeshire"), "roads");
+check("repricing gives the same answer as designing with those prices", JSON.stringify(reprice(drawn, 5000, { localAuthority: "pembrokeshire", gdvPerSqm: 3000, profitPercent: 15 })) === JSON.stringify({ ...money({ "3-bed-semi": 12 }, 0.5, { gdvPerSqm: 3000, profitPercent: 15 }), mixNote: drawn.metrics.mixNote, mixFrom: drawn.metrics.mixFrom }));
 
 console.log(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 process.exit(failed === 0 ? 0 : 1);

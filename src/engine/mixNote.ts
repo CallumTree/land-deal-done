@@ -2,7 +2,7 @@
 // they don't all fit, this says so in one plain sentence, so a short
 // count is never mistaken for a full site (Metrics.mixNote).
 
-import { SIZE_TIERS, SIZE_TIER_DEFINITIONS, BUNGALOW_HOUSE_TYPE, BUNGALOW_TIER } from "./sizeTiers";
+import { SIZE_TIERS, SIZE_TIER_DEFINITIONS, BUNGALOW_HOUSE_TYPE } from "./sizeTiers";
 import type { HouseTypeId, Metrics, PlacedPlot } from "./types";
 
 /** Share a group may fall behind its target before it's worth mentioning, on top of being at least a whole home short. */
@@ -37,11 +37,13 @@ export function buildMixNote(
   const groups: MixGroup[] = (
     byType
       ? (Object.keys(weights) as HouseTypeId[]).map((t) => ({ weight: weights[t] ?? 0, placed: count([t]), name: (n: number) => typeName(t, n) }))
-      : SIZE_TIERS.map((tier) => {
-          const types = [...SIZE_TIER_DEFINITIONS[tier].forms, ...(tier === BUNGALOW_TIER ? [BUNGALOW_HOUSE_TYPE] : [])];
-          const beds = SIZE_TIER_DEFINITIONS[tier].bedrooms;
-          return { weight: weigh(types), placed: count(types), name: (n: number) => `${beds}-bed ${n === 1 ? "home" : "homes"}` };
-        })
+      : [
+          ...SIZE_TIERS.map((tier) => {
+            const { forms, bedrooms } = SIZE_TIER_DEFINITIONS[tier];
+            return { weight: weigh(forms), placed: count(forms), name: (n: number) => `${bedrooms}-bed ${n === 1 ? "home" : "homes"}` };
+          }),
+          { weight: weigh([BUNGALOW_HOUSE_TYPE]), placed: count([BUNGALOW_HOUSE_TYPE]), name: (n: number) => typeName(BUNGALOW_HOUSE_TYPE, n) },
+        ]
   ).filter((g) => g.weight > 0);
   if (groups.length === 0) return null;
 

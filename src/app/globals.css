@@ -1,140 +1,166 @@
 @import "tailwindcss";
 
 /*
- * "Grid Runner" design tokens — dark neon, mobile-first. Named with a
- * distinct prefix (not Tailwind's own default colour names) since this
- * is a from-scratch palette, not an override of the defaults — the few
- * remaining "pro view"/detail components (MetricsPanel, ComplianceList,
- * ProvenanceDisclosure) still use Tailwind's own zinc/sky/etc defaults
- * for their own internals; only this app's own surfaces use these.
+ * Arnor's look, taken from UK planning drawings: a red line round the
+ * site, paper-white sheets, a ruled title block. Blue is only ever
+ * something you can press. Green, amber and red only ever mean pass,
+ * check and fail. Map colours live in src/map/palette.ts.
  */
-:root {
-  --color-ink: #05060d;
-  --color-panel: #0c1130;
-  --color-sheet: rgba(8, 10, 22, 0.94);
-  --color-grid-border: #2a3358;
+:root,
+.paper {
+  color-scheme: light;
+  --board: #e6ebec;
+  --sheet: #ffffff;
+  --well: #f3f6f6;
+  --ink: #13212a;
+  --ink-2: #52636d;
+  --rule: #d3dbde;
+  --edge: #8c9ba3;
+  --blue: #1553e0;
+  --blue-deep: #0f42b8;
+  --blue-soft: #e8effe;
+  --on-blue: #ffffff;
+  --red: #c91d2b;
+  --red-soft: #fdecee;
+  --pass: #12754b;
+  --warn: #8f5200;
+  --warn-soft: #fdf1df;
+  --lift: 0 1px 2px rgb(19 33 42 / 0.12), 0 8px 24px -8px rgb(19 33 42 / 0.25);
+}
 
-  --color-grid-cyan: #19f6ff;
-  --color-grid-lime: #c6ff3d;
-  --color-grid-magenta: #ff2bd6;
-  --color-grid-violet: #8b5cff;
-  --color-grid-amber: #ffb020;
-  --color-grid-green: #27ff8a;
-
-  --color-grid-text: #e8ecff;
-  --color-grid-muted: #a6b0c8;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --board: #0e171c;
+  --sheet: #16222a;
+  --well: #1c2a33;
+  --ink: #eaf0f2;
+  --ink-2: #a4b3ba;
+  --rule: #2b3b44;
+  --edge: #6d7f89;
+  --blue: #7ba4ff;
+  --blue-deep: #9dbbff;
+  --blue-soft: #1c2f55;
+  --on-blue: #0b1626;
+  --red: #ff7b80;
+  --red-soft: #3a1f26;
+  --pass: #4fc892;
+  --warn: #e9a94b;
+  --warn-soft: #35291a;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
-  --color-ink: var(--color-ink);
-  --color-panel: var(--color-panel);
-  --color-sheet: var(--color-sheet);
-  --color-grid-border: var(--color-grid-border);
-  --color-grid-cyan: var(--color-grid-cyan);
-  --color-grid-lime: var(--color-grid-lime);
-  --color-grid-magenta: var(--color-grid-magenta);
-  --color-grid-violet: var(--color-grid-violet);
-  --color-grid-amber: var(--color-grid-amber);
-  --color-grid-green: var(--color-grid-green);
-  --color-grid-text: var(--color-grid-text);
-  --color-grid-muted: var(--color-grid-muted);
-  --font-display: var(--font-space-grotesk);
+  --font-sans: var(--font-mona), ui-sans-serif, system-ui, sans-serif;
+  --color-board: var(--board);
+  --color-sheet: var(--sheet);
+  --color-well: var(--well);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-blue: var(--blue);
+  --color-blue-deep: var(--blue-deep);
+  --color-blue-soft: var(--blue-soft);
+  --color-on-blue: var(--on-blue);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-pass: var(--pass);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --shadow-lift: var(--lift);
 }
 
-html,
-body {
-  background: var(--color-ink);
-  color: var(--color-grid-text);
-  font-family: var(--font-space-grotesk), system-ui, sans-serif;
-  overscroll-behavior: none;
-}
-
-/*
- * Motion: slow pulses/glows only, hard limits per the brief — no cycle
- * shorter than 2s, nothing flashing faster than once/second, no
- * strobing. Every animated element gets its "on" state as the DEFAULT,
- * static rule below; the animation itself only applies inside this
- * prefers-reduced-motion guard, so reduced-motion users see the same
- * colours/glow at a fixed intensity with no movement at all, not a
- * frozen mid-animation frame.
- */
-@keyframes grid-pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-    box-shadow: 0 0 0 0 rgba(39, 255, 138, 0.55);
+@layer base {
+  body {
+    background: var(--board);
+    color: var(--ink);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    font-feature-settings: "kern", "liga";
   }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+  /* iOS zooms the page into any field smaller than 16px. */
+  @media (pointer: coarse) {
+    input,
+    select {
+      font-size: 16px !important;
+    }
+  }
+}
+
+/* Figures in columns, and the wide cut used for the numbers that matter. */
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+@utility wide {
+  font-stretch: 118%;
+}
+
+/* OpenLayers' map canvas should never show a browser focus box of its own. */
+.ol-viewport canvas {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes working {
   50% {
-    opacity: 0.55;
-    box-shadow: 0 0 0 6px rgba(39, 255, 138, 0);
+    opacity: 0.25;
+  }
+}
+@utility working {
+  animation: working 1.2s ease-in-out infinite;
+}
+
+/* The report is the only thing that prints. */
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  body {
+    background: #fff;
+  }
+  body:has([data-report]) > *:not([data-report]) {
+    display: none !important;
   }
 }
 
-@keyframes grid-glow-breathe {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 2px currentColor);
-  }
-  50% {
-    filter: drop-shadow(0 0 8px currentColor);
-  }
-}
-
-/*
- * One-shot, not a repeating cycle — "quick" means a single brief event,
- * not a fast loop; the >=2s-per-cycle hard limit still applies to
- * anything that actually repeats, so this plays once per refine (2s)
- * and simply stops, rather than looping.
- */
-@keyframes grid-refining-ring {
-  0% {
-    box-shadow: 0 0 0 0 rgba(25, 246, 255, 0.45);
-  }
-  60% {
-    box-shadow: 0 0 0 14px rgba(25, 246, 255, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 14px rgba(25, 246, 255, 0);
-  }
-}
-
-/*
- * Dark basemap treatment: the filter itself lives as a single JS
- * constant, MAP_DARK_FILTER in src/components/plot-line/mapFilter.ts,
- * applied as a live DOM style.filter by OsMapBasemap.tsx (not a static
- * CSS class here) so the exact same string can also be baked into the
- * 3D ground texture's pixels. See that file's header comment for the
- * filter's values and why they're what they are.
- */
-
-.grid-live-dot {
-  background: var(--color-grid-green);
-}
-.grid-glow-text {
-  text-shadow: 0 0 10px currentColor;
-}
-/* Site Layers loading bar: a 1/3-width segment sweeping across once
-   every 2s (the brief's minimum cycle). Static at the left under
-   reduced motion — the card's seconds counter still shows it's alive. */
-@keyframes site-layers-sweep {
+/* The front page's plan draws itself once. */
+@keyframes draw-in {
   from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(300%);
+    opacity: 0;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .site-layers-progress {
-    animation: site-layers-sweep 2s linear infinite;
+@keyframes red-line {
+  from {
+    stroke-dashoffset: 1;
   }
-  .grid-live-dot {
-    animation: grid-pulse-dot 2.1s ease-in-out infinite;
-  }
-  .grid-glow-text {
-    animation: grid-glow-breathe 2.4s ease-in-out infinite;
-  }
-  .grid-refining {
-    animation: grid-refining-ring 2s ease-out 1;
+}
+.draw-in {
+  animation: draw-in 0.35s ease-out backwards;
+}
+.red-line {
+  stroke-dasharray: 1;
+  animation: red-line 1.1s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .draw-in,
+  .red-line {
+    animation: none;
   }
 }

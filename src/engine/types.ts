@@ -124,8 +124,8 @@ export interface EngineInputs {
    * `mix` is also given.
    */
   sizeMix?: Partial<Record<SizeTier, number>>;
-  /** The single bungalow on/off switch — applies to the Medium (3-bed) tier only; see sizeTiers.ts BUNGALOW_TIER for why. Defaults to false. */
-  includeBungalows?: boolean;
+  /** Weight for bungalows beside the sizes in `sizeMix`, on the same scale. */
+  bungalows?: number;
   /** A single garage beside every detached house and bungalow. Off unless asked for: of two approved schemes measured, one has them and one had them all taken out. */
   garages?: boolean;
   /** Off-street parking spaces required per unit. Overrides rules.ts default. */
@@ -158,6 +158,10 @@ export interface EngineInputs {
   settlementTier?: string;
   /** £ per m² used to estimate open-market GDV, overriding the resolved jurisdiction's own sourced default for this market band. */
   gdvPerSqm?: number;
+  /** Share of homes sold as affordable, 0 to 100, overriding the council's own figure. */
+  affordablePercent?: number;
+  /** Target profit as a % of sales value, overriding the council's own figure. */
+  profitPercent?: number;
   /** £ per m² used to estimate build cost, overriding the resolved jurisdiction's own sourced default for this scheme-size band. */
   buildCostPerSqm?: number;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
@@ -283,6 +287,15 @@ export interface LayoutResult {
   greensBng?: BNGPolygon[];
 }
 
+/** One line of the appraisal, from sales value down to land. */
+export interface CostLine {
+  id: "build" | "externals" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
+  label: string;
+  amount: number;
+  /** How it was worked out, e.g. "£1,650/m² x 8,420 m²". */
+  basis: string;
+}
+
 export interface Metrics {
   totalUnits: number;
   mix: Record<HouseTypeId, number>;
@@ -292,10 +305,16 @@ export interface Metrics {
   grossDensityDph: number;
   totalGiaM2: number;
   gdv: number;
+  /** The part of gdv that comes from affordable homes. */
+  affordableValue: number;
   buildCost: number;
   /** Target developer profit deducted in arriving at residualLandValue (not a cash cost line, but shown for transparency). */
   developerProfit: number;
   residualLandValue: number;
+  /** Everything taken off the sales value to get to residualLandValue. They add up exactly. */
+  costLines: CostLine[];
+  /** The sales price, build cost, affordable share and profit this appraisal really used. */
+  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number };
   /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
   landValueNeeded: number | null;
   /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */

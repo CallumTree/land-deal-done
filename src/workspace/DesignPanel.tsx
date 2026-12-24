@@ -1,0 +1,283 @@
+"use client";
+
+import { homeName } from "@/copy/homes";
+import { getComplianceCopy } from "@/copy/labels";
+import { HOUSE_TYPES } from "@/engine/mixPlan";
+import { SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "@/engine/sizeTiers";
+import type { HouseTypeId } from "@/engine/types";
+import { fromPlan, handRoadPaths, MAX_SIDE_ROADS } from "@/lib/handRoads";
+import type { MixMode } from "@/lib/siteState";
+import { homeColour, mapPalette } from "@/map/palette";
+import { RoadsSvg } from "@/map/PlanSvg";
+import { Block, Button, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
+import { Icon } from "@/ui/icons";
+import { plural } from "@/ui/format";
+import { useTheme } from "@/ui/theme";
+import type { Site } from "./useSite";
+
+const MIX_NOTE: Record<MixMode, string> = {
+  nearby: "The types and sizes built on 2,532 estate homes in Pembrokeshire since 2013.",
+  council: "The mix the council’s own evidence says is needed: more 2-beds, no bungalows.",
+  picked: "Set how much of each you want.",
+};
+
+export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
+  const palette = mapPalette(useTheme());
+  const { mixMode, sizeMix, bungalows, garages } = s.site;
+  const parts = SIZE_TIERS.reduce((sum, t) => sum + (sizeMix[t] ?? 0), 0) + bungalows;
+  const share = (n: number) => (parts > 0 ? `${Math.round((n / parts) * 100)}%` : "0%");
+
+  return (
+    <>
+      <Block>
+        <HowMany s={s} />
+        {s.metrics?.mixNote && s.homes > 0 && (
+          <div className="mt-3">
+            <Note>{s.metrics.mixNote}</Note>
+          </div>
+        )}
+      </Block>
+
+      {s.homes > 0 && (
+        <Block title={s.roadsAreTheirs ? "Your own roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
+          {s.options.length > 1 && (
+            <div className="mb-3 grid grid-cols-3 gap-2">
+              {s.options.map((d) => (
+                <button
+                  key={d.label}
+                  type="button"
+                  aria-pressed={d.showing}
+                  onClick={() => s.chooseDesign(d)}
+                  className={`rounded-md border p-2 text-left transition-colors ${d.showing ? "border-blue bg-blue-soft" : "border-rule hover:border-edge"}`}
+                >
+                  {s.entrance && <RoadsSvg boundary={s.site.boundary} roads={handRoadPaths(fromPlan(s.entrance, d.plan))} palette={palette} className="mb-2 h-16 w-full" />}
+                  <span className="block leading-tight font-medium">{d.label}</span>
+                  <span className="block text-ink-2">{d.homes} homes</span>
+                  <span className="block text-ink-2">{Math.round(d.roadM)} m of road</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-ink-2">
+            {s.roadsAreTheirs ? "You’ve moved a road, so we leave the roads where you put them." : "Drag any road by its ends to move it, or by its middle to bend it."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {s.roads && s.roads.sideRoads.length < MAX_SIDE_ROADS && (
+              <Button
+                icon="plus"
+                onClick={() => {
+                  s.selectRoad(null);
+                  s.setAddingSideRoad(true);
+                  onLeave();
+                }}
+              >
+                Add a side road
+              </Button>
+            )}
+            {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
+          </div>
+        </Block>
+      )}
+
+      <Block title="Homes">
+        <Segments
+          label="Which homes to build"
+          value={mixMode}
+          onChange={(mixMode) => s.edit({ mixMode })}
+          options={[
+            { value: "nearby", label: "Built locally" },
+            { value: "council", label: "Council’s mix" },
+            { value: "picked", label: "My own" },
+          ]}
+        />
+        <p className="mt-2 text-ink-2">{MIX_NOTE[mixMode]}</p>
+        {mixMode === "picked" && (
+          <ul className="mt-2 divide-y divide-rule border-y border-rule">
+            {SIZE_TIERS.map((tier) => {
+              const { bedrooms } = SIZE_TIER_DEFINITIONS[tier];
+              const n = sizeMix[tier] ?? 0;
+              return (
+                <MixRow key={tier} colour={palette.homes[bedrooms as 2 | 3 | 4 | 5]} label={`${bedrooms}-bed`} share={share(n)}>
+                  <Stepper label={`${bedrooms}-bed homes`} value={n} onChange={(v) => s.edit({ sizeMix: { ...sizeMix, [tier]: v } })} />
+                </MixRow>
+              );
+            })}
+            <MixRow colour={palette.homes.bungalow} label="Bungalow" share={share(bungalows)}>
+              <Stepper label="bungalows" value={bungalows} onChange={(v) => s.edit({ bungalows: v })} />
+            </MixRow>
+          </ul>
+        )}
+        {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the council’s mix.</p>}
+        <div className="mt-2">
+          <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages" note="One beside each detached house and bungalow" />
+        </div>
+      </Block>
+
+      {s.homes > 0 && (
+        <Block title="Schedule of homes">
+          <Schedule s={s} />
+        </Block>
+      )}
+
+      {s.output && (
+        <Block title="Rules">
+          <Rules s={s} />
+        </Block>
+      )}
+    </>
+  );
+}
+
+/** The count, set against what councils here have actually approved. */
+function HowMany({ s }: { s: Site }) {
+  if (!s.output && !s.error) return <p className="working text-ink-2">Designing roads and homes</p>;
+  if (s.error) return <Note kind="fail" role="alert">The design didn’t finish. Move a corner slightly to try again.</Note>;
+  if (s.homes === 0) return <Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note>;
+  const { low, high, schemes, homesLow, homesHigh } = s.approvedRange!;
+  const dph = s.homes / s.areaHa;
+  const top = Math.max(45, dph * 1.12);
+  const pct = (v: number) => `${(v / top) * 100}%`;
+  const compared =
+    s.homes > homesHigh * 1.05
+      ? "Expect to lose some of these in planning."
+      : s.homes > homesHigh
+        ? "This is just over that."
+        : s.homes < homesLow
+          ? "There may be room for more."
+          : "This is in that range.";
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-3">
+        <p>
+          <span className="wide text-4xl leading-none font-bold">{s.homes}</span> <span className="text-base font-medium">homes fit</span>
+        </p>
+        <p className="text-ink-2">{Math.round(dph)} per hectare</p>
+      </div>
+      <div className="relative mt-5 mb-1.5 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
+        <span className="absolute inset-y-0 rounded-full bg-pass/45" style={{ left: pct(low), width: pct(high - low) }} />
+        <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: pct(dph) }} />
+      </div>
+      <div className="relative h-5 text-ink-2" aria-hidden>
+        <span className="absolute -translate-x-1/2" style={{ left: pct(low) }}>{low}</span>
+        <span className="absolute -translate-x-1/2" style={{ left: pct(high) }}>{high}</span>
+      </div>
+      <p className="mt-2">
+        {s.elsewhere ? (
+          <>In Pembrokeshire, similar schemes were approved at {low} to {high} homes per hectare. We don’t have {s.place!.council}’s yet.</>
+        ) : (
+          <>
+            <strong className="font-semibold">
+              {homesLow} to {homesHigh} is what the council has approved
+            </strong>{" "}
+            on land this size, going by {schemes} schemes nearby.{" "}
+            {compared}
+          </>
+        )}
+      </p>
+    </>
+  );
+}
+
+function MixRow({ colour, label, share, children }: { colour: string; label: string; share: string; children: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 py-1.5">
+      <Swatch colour={colour} />
+      <span className="flex-1 font-medium">{label}</span>
+      <span className="num text-ink-2">{share}</span>
+      {children}
+    </li>
+  );
+}
+
+export function Swatch({ colour }: { colour: string }) {
+  return <span className="size-3.5 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.25)]" style={{ background: colour }} aria-hidden />;
+}
+
+export function scheduleOf(s: Site) {
+  const plots = s.output?.layout.plots ?? [];
+  return HOUSE_TYPES.map((type: HouseTypeId) => {
+    const of = plots.filter((p) => p.houseType === type);
+    return { type, count: of.length, size: of[0]?.giaM2 ?? 0, garages: of.filter((p) => p.garageBng).length };
+  }).filter((r) => r.count > 0);
+}
+
+function Schedule({ s }: { s: Site }) {
+  const palette = mapPalette(useTheme());
+  const rows = scheduleOf(s);
+  return (
+    <>
+      <table className="num w-full">
+        <thead className="text-left text-ink-2">
+          <tr className="border-b border-rule [&>th]:pb-1.5 [&>th]:font-normal">
+            <th scope="col">Type</th>
+            <th scope="col" className="text-right">Homes</th>
+            <th scope="col" className="text-right">Each</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-rule">
+          {rows.map((r) => (
+            <tr key={r.type} className="[&>td]:py-1.5">
+              <td>
+                <span className="flex items-center gap-2.5 font-medium">
+                  <Swatch colour={homeColour(palette, r.type)} />
+                  {homeName(r.type)}
+                </span>
+              </td>
+              <td className="text-right font-medium">{r.count}</td>
+              <td className="text-right text-ink-2">{Math.round(r.size)} m²</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-edge font-semibold [&>td]:pt-2">
+            <td>Total</td>
+            <td className="text-right">{s.homes}</td>
+            <td className="text-right">{Math.round(s.metrics?.totalGiaM2 ?? 0).toLocaleString("en-GB")} m²</td>
+          </tr>
+        </tfoot>
+      </table>
+      {s.openPercent !== null && <p className="mt-2 text-ink-2">{Math.round(s.openPercent)}% of the site is left open, greens and kept-clear land included.</p>}
+    </>
+  );
+}
+
+function Rules({ s }: { s: Site }) {
+  const order = { fail: 0, warn: 1, pass: 2 };
+  const sorted = [...s.checks].sort((a, b) => order[a.status] - order[b.status]);
+  const loud = sorted.filter((c) => c.status !== "pass");
+  const met = sorted.filter((c) => c.status === "pass");
+  return (
+    <>
+      {loud.map((c) => (
+        <Rule key={c.id} check={c} />
+      ))}
+      <details className="group">
+        <summary className="flex min-h-9 list-none items-center gap-2.5 font-medium [&::-webkit-details-marker]:hidden">
+          <VerdictMark verdict="pass" />
+          <span className="flex-1">{plural(met.length, "rule")} met</span>
+          <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="border-t border-rule pt-1">
+          {met.map((c) => (
+            <Rule key={c.id} check={c} />
+          ))}
+        </div>
+      </details>
+    </>
+  );
+}
+
+function Rule({ check }: { check: Site["checks"][number] }) {
+  const { title, detail } = getComplianceCopy(check);
+  return (
+    <div className="flex gap-2.5 py-1.5">
+      <span className="mt-0.5">
+        <VerdictMark verdict={check.status} />
+      </span>
+      <div>
+        <p className="font-medium">{title}</p>
+        <p className="text-ink-2">{detail}</p>
+      </div>
+    </div>
+  );
+}

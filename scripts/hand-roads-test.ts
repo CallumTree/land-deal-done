@@ -148,7 +148,7 @@ for (const [index, shape] of shapes.entries()) {
       }
     }
     if (!r.bend && r.sideRoads.length === 0) continue;
-    const mixes: EngineInputs[] = [{}, {}, { sizeMix: { Small: 1 } }, { sizeMix: { Medium: 1 }, includeBungalows: true }, { sizeMix: { Large: 1, XL: 1 } }, { tenure: "social" }];
+    const mixes: EngineInputs[] = [{}, {}, { sizeMix: { Small: 1 } }, { sizeMix: { Medium: 1 }, bungalows: 1 }, { sizeMix: { Large: 1, XL: 1 } }, { tenure: "social" }];
     const inputs = inputsOf(r, { ...mixes[k % mixes.length], restrictions: shape.restrictions, quality: k % 6 === 0 ? "draft" : "full" });
     const t0 = performance.now();
     const out = generateLayout(b, r.entrance, inputs);

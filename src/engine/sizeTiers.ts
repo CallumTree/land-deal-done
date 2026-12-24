@@ -14,7 +14,7 @@ export const SIZE_TIERS: SizeTier[] = ["Small", "Medium", "Large", "XL"];
 export interface SizeTierDefinition {
   tier: SizeTier;
   bedrooms: number;
-  /** Real HouseTypeIds the engine may place for this tier (excluding the bungalow toggle — see BUNGALOW_TIER below). */
+  /** Real HouseTypeIds the engine may place for this tier (bungalows are separate). */
   forms: HouseTypeId[];
   /** Why this bedroom count maps to this tier, and why these forms (and not others) are offered. */
   note: string;
@@ -49,7 +49,7 @@ export const SIZE_TIER_DEFINITIONS: Record<SizeTier, SizeTierDefinition> = {
     tier: "Medium",
     bedrooms: 3,
     forms: ["3-bed-terrace", "3-bed-semi", "3-bed-detached"],
-    note: "3-bed homes are commonly built in all three attached forms — all three offered. The bungalow variant (3-bed-bungalow) is a separate on/off toggle, not one of these three forms — see BUNGALOW_TIER.",
+    note: "3-bed homes are commonly built in all three attached forms — all three offered. Bungalows are separate.",
   },
   Large: {
     tier: "Large",
@@ -65,60 +65,21 @@ export const SIZE_TIER_DEFINITIONS: Record<SizeTier, SizeTierDefinition> = {
   },
 };
 
-/**
- * The ONLY size tier with a real, sourced bungalow house type is Medium
- * (3-bed-bungalow, sourced from the fern-rise-neyland fixture — a real
- * approved scheme of 3-bed bungalows). Pembrokeshire's own dwelling-mix
- * evidence (FVR §4.19) does have a bungalow row, but it's a 2-BED
- * bungalow — a bedroom count this engine has no bungalow NDSS data for
- * at all. Rather than invent a 2-bed-bungalow NDSS figure with no real
- * source, the "Include bungalows" toggle applies to the Medium tier,
- * where real sourced data exists, not to Small, where the only evidence
- * is for a bedroom count the engine doesn't model as a bungalow.
- */
-export const BUNGALOW_TIER: SizeTier = "Medium";
+/** Bungalows are one type of their own, beside the four sizes. Their size is what gets built nearby, whatever the bedrooms (see builtNearby.ts). */
 export const BUNGALOW_HOUSE_TYPE: HouseTypeId = "3-bed-bungalow";
 
 /**
- * Expands a user-facing size-tier mix (+ the bungalow toggle) into the
- * engine's real per-HouseTypeId relative weights. Each tier's weight is
- * split EQUALLY across its candidate forms (terrace/semi/detached[/
- * bungalow for Medium when included]) — this is only a starting
- * preference order fed into generateLayout's existing placement search,
- * which already falls back through whichever type actually fits at each
- * position; it is not a guarantee that forms end up in exactly equal
- * counts in the finished layout. There is no sourced "real" split between
- * forms within a tier (no document gives e.g. "60% semi, 40% detached"),
- * so equal weighting is this engine's own explicit modelling choice, not
- * a citation.
+ * Sizes into house types. Each size's weight is split equally between a
+ * terrace, a semi and a detached house: only a starting order, as the
+ * engine holds the size to its share and picks how it is attached.
  */
-export function expandSizeMixToHouseMix(
-  sizeMix: Partial<Record<SizeTier, number>>,
-  includeBungalows: boolean
-): Partial<Record<HouseTypeId, number>> {
+export function expandSizeMixToHouseMix(sizeMix: Partial<Record<SizeTier, number>>): Partial<Record<HouseTypeId, number>> {
   const result: Partial<Record<HouseTypeId, number>> = {};
   for (const tier of SIZE_TIERS) {
     const weight = Math.max(0, sizeMix[tier] ?? 0);
     if (weight <= 0) continue;
-    const forms = [...SIZE_TIER_DEFINITIONS[tier].forms];
-    if (includeBungalows && tier === BUNGALOW_TIER) forms.push(BUNGALOW_HOUSE_TYPE);
-    const perForm = weight / forms.length;
-    for (const f of forms) {
-      result[f] = (result[f] ?? 0) + perForm;
-    }
+    const { forms } = SIZE_TIER_DEFINITIONS[tier];
+    for (const f of forms) result[f] = (result[f] ?? 0) + weight / forms.length;
   }
   return result;
-}
-
-/** Sums a full HouseTypeId→count mix back up to tier totals, for the simplified ("Small/Medium/Large/XL") view — the "pro view" is the untouched per-HouseTypeId mix itself, one level deeper. */
-export function summarizeMixByTier(mix: Partial<Record<HouseTypeId, number>>): Record<SizeTier, number> {
-  const totals: Record<SizeTier, number> = { Small: 0, Medium: 0, Large: 0, XL: 0 };
-  for (const tier of SIZE_TIERS) {
-    const forms = SIZE_TIER_DEFINITIONS[tier].forms;
-    const bungalow = tier === BUNGALOW_TIER ? [BUNGALOW_HOUSE_TYPE] : [];
-    for (const f of [...forms, ...bungalow]) {
-      totals[tier] += mix[f] ?? 0;
-    }
-  }
-  return totals;
 }

@@ -24,6 +24,9 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run build
+      # Drives the built app in Chrome: a screen that crashes on opening
+      # passes every other check here.
+      - run: npm run test:screens
       - run: npm run test:fixtures
       - run: npm run test:scorecard
       - run: npm run test:share-link

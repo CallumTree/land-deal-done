@@ -2,7 +2,7 @@
 
 // Suggests an entrance (src/engine/autoEntrance.ts) on the worker
 // whenever a real boundary exists and the user hasn't set one of their
-// own — see page.tsx for how a user drag/tap overrides this outright.
+// own — see workspace/useSite.ts for how a user drag/tap overrides this outright.
 //
 // Deliberately does NOT re-search on every frame of an active boundary
 // drag, unlike useLiveLayout's own isDragging-gated draft/full split.
@@ -17,7 +17,7 @@
 // visually stable mid-drag — a reasonable, predictable UX on its own
 // terms), then run a two-stage draft-then-full search once the boundary
 // settles, mirroring the draft-now/full-shortly-after handover pattern
-// already used elsewhere in this app (page.tsx's own pendingRefineRef).
+// already used by useLiveLayout.
 import { useEffect, useRef, useState } from "react";
 import type { BNGPolygon, EngineInputs } from "@/engine/types";
 import type { EntranceSuggestion } from "@/engine/autoEntrance";

@@ -10,8 +10,8 @@
 // the site is steeper than a comfortable estate-road gradient (1:15)
 // that levels should be checked before trusting this layout." Tune it
 // if it proves too noisy or too quiet in practice. Shared by the
-// compliance status line (page.tsx) and the About this site card
-// (SiteLayersCard.tsx) so both agree on what counts as "steep".
+// compliance status line (workspace/useSite.ts) and the About this site card
+// (workspace/SitePanel.tsx) so both agree on what counts as "steep".
 export const SLOPE_STEEP_THRESHOLD_PCT = 25;
 
 export function isSteepSite(steeperThan1in15Pct: number): boolean {

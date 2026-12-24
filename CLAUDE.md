@@ -9,7 +9,7 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 
 The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
 
-## Settled with Callum, 22 and 23 Dec 2026
+## Settled with Callum, 22 to 24 Dec 2026
 - **The user never has to draw a road.** The engine designs; dragging is optional.
 - **Show the likely scheme first (23 Dec):** the one most likely to get planning that is also viable. The most homes that fit is one tap away, never the headline. Why: on Beaconing Fields the most that fit was 38% over what was approved, and it wasn't the scheme worth most either.
   - *Viable* is the council's own test (`Metrics.viable`): the target profit is met **and** what's left for the land is enough for the owner to sell.
@@ -18,10 +18,22 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - Houses only. Commercial and industrial come later and need their own layout engine.
 - One project at two depths: a quick check before buying, a full pack before borrowing.
 - Launch without lending. Our cut is always disclosed and never changes a figure or the order of lenders.
-- The current look is being replaced from scratch. Don't polish it.
+- **The look (24 Dec): light, with a dark option. Desktop first, and the phone works well.** Callum handed the redesign to Claude: see "The look" below.
+- **Must be in before launch (24 Dec):** accounts and saved projects, the PDF report, a public front page, taking payments.
+- **New work goes on a private link first (24 Dec).** The live app stays as it is until Callum says. The pages ask search engines to stay out until then.
 - Parked: flats, commercial, planner accounts, lender integration, for-sale listings.
 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
+
+## The look
+It comes from UK planning drawings: a red line round the site, a ruled title block, National Grid ticks down the edge. Tokens are in `src/app/globals.css`, map colours in `src/map/palette.ts`.
+- **Blue is only for things you can press or drag.** Green, amber and red only mean met, check and not met, always with a shape as well as a colour.
+- Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
+- One typeface: Mona Sans, with its wide cut for headlines and headline figures. No capitals for labels, no arrows on buttons, no floating rounded cards.
+- Four tabs: Site, Design, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
+- Plain words on every screen: no planning or finance jargon without saying what it means.
+- `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
+- `npm run build && npm run test:screens` drives the real app in Chrome. Run it after any change to a screen.
 
 ## How the engine works
 `src/engine/generateLayout.ts` is the way in. Read its header first.
@@ -54,11 +66,11 @@ Run 23 Dec 2026 with real house sizes, 0 checker failures. "Arnor" is today's de
 
 ## Known gaps
 - **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
-- **The likely scheme is built but switched off** (`scheme: "likely"`, evidence in `builtNearby.ts`). With real sizes and mix it misses by 34% on average, against 55% for today's default and 18% for a flat density guess. Within 2% on the two dense estates, 44 to 78% over on four quieter ones, because approvals there are far below what fits. It needs to know how dense approvals are near the site. Don't switch it on until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
+- **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "homes fit", with the range councils here have really approved beside it (`approvedDensity.ts`). With real sizes and mix it misses by 34% on average, against 55% for today's default and 18% for a flat density guess. Within 2% on the two dense estates, 44 to 78% over on four quieter ones, because approvals there are far below what fits. It needs to know how dense approvals are near the site. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
 - The search picks layouts on homes in the mix, not on money or on the viability test.
 - Every house type sells at the same price per m² (bungalows +20%) and costs the same to build per m². That probably flatters large detached homes and bungalows. Don't rank mixes on land value until there are real prices by type.
 - The same site moves by about 5% depending on how long the search runs. Don't read anything into smaller differences.
-- Garages are off unless asked for (`garages` input: one beside each detached house and bungalow). No screen offers them yet. The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
+- Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
 - **Shallow infill plots come out badly.** On a 50 x 25m strip facing a road (`frontage-ribbon-wide-infill`) it builds a road and one home, where about four along the existing road would be expected. It was 0 before real house sizes.
 - A semi can end up standing alone when its other half doesn't fit.
@@ -67,7 +79,9 @@ Run 23 Dec 2026 with real house sizes, 0 checker failures. "Arnor" is today's de
 - Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Councils other than Pembrokeshire fall back to the space standard. Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
-- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, prices and build costs wherever the site is.
+- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules and build costs wherever the site is, and says so. Outside Pembrokeshire it shows no land value until the user gives a sales price, and never a viability verdict. Slope and flooding only cover Wales. The map is Great Britain only: Northern Ireland has its own grid.
+- Small sites can come out nearly all road: Hays Lane gets three turning circles for 14 homes. The search counts homes, not money, so it never notices what the road costs.
+- The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users
 Two audiences, one tool, priced accessibly for both:
@@ -77,6 +91,7 @@ Two audiences, one tool, priced accessibly for both:
 ## Stack
 - **Frontend**: Next.js + TypeScript, deployed to Vercel.
 - **Backend**: existing Supabase project (Postgres + Auth). No Stripe, no PostGIS, no storage buckets currently — add only when a real need earns it.
+- **Browser test**: `playwright-core` (dev only), because a blank screen passes every type check.
 - **Layout generation runs client-side** — must be fast enough to regenerate live as inputs change, not a server round-trip per edit.
 - Coordinates: **British National Grid (EPSG:27700) metres**, not lat/lng — a UK site boundary should never need equirectangular reprojection or suffer latitude distortion; BNG is already a flat metric plane.
 
@@ -84,7 +99,6 @@ Two audiences, one tool, priced accessibly for both:
 - First principles. Learn from TestFit, but strip each problem to physical, legal and economic truths and rebuild from there.
 - Simplest tool that works. A new dependency needs a one-line justification, every time.
 - Best part is no part, best step is no step. Challenge every screen and every click before building it.
-- Visual style: neutral base, a few purposeful accents, colour carries meaning (e.g. compliance shown as colour — green/amber/red — never as text alone). Clean, restrained, futuristic.
 - Default view dead simple. Assumptions and overrides are one click away, never in the way.
 - No destructive DB operations (drops, resets, truncates, migration rewrites) without explicit sign-off. Schema changes go through new migrations only, additive by default.
 

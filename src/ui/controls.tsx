@@ -1,0 +1,215 @@
+"use client";
+
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./icons";
+
+const BUTTON = {
+  primary: "bg-blue text-on-blue hover:bg-blue-deep",
+  plain: "border border-rule bg-sheet text-ink hover:border-edge",
+  quiet: "text-blue hover:bg-blue-soft",
+} as const;
+
+export function Button({ kind = "plain", icon, className = "", children, ...rest }: { kind?: keyof typeof BUTTON; icon?: IconName } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40 pointer-coarse:min-h-11 ${BUTTON[kind]} ${className}`}
+      {...rest}
+    >
+      {icon && <Icon name={icon} />}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({ icon, label, className = "", ...rest }: { icon: IconName; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`grid size-9 shrink-0 place-items-center text-ink transition-colors hover:text-blue disabled:pointer-events-none disabled:opacity-35 pointer-coarse:size-11 ${className}`}
+      {...rest}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+/** Pick one of a few. */
+export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-md border border-rule bg-well p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          onClick={() => onChange(o.value)}
+          className={`min-h-8 flex-1 rounded-[5px] px-2 font-medium transition-colors pointer-coarse:min-h-10 ${o.value === value ? "bg-sheet text-ink shadow-[0_0_0_1px_var(--edge)]" : "text-ink-2 hover:text-ink"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label, note }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; note?: ReactNode }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex w-full items-start justify-between gap-4 py-2 text-left">
+      <span>
+        <span className="block font-medium">{label}</span>
+        {note && <span className="block text-ink-2">{note}</span>}
+      </span>
+      <span className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-blue" : "bg-edge"}`}>
+        <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-sheet transition-transform ${checked ? "translate-x-4" : ""}`} />
+      </span>
+    </button>
+  );
+}
+
+export function Stepper({ label, value, onChange, max = 20 }: { label: string; value: number; onChange: (v: number) => void; max?: number }) {
+  return (
+    <span className="inline-flex items-center rounded-md border border-rule bg-sheet">
+      <IconButton icon="minus" label={`Less: ${label}`} disabled={value <= 0} onClick={() => onChange(value - 1)} />
+      <span className="num w-6 text-center font-medium">{value}</span>
+      <IconButton icon="plus" label={`More: ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)} />
+    </span>
+  );
+}
+
+/**
+ * A number with our own figure as its default. Empty it, or press Reset, to
+ * go back to ours. Commits on Enter or when you leave the field.
+ */
+export function NumberField({
+  label,
+  note,
+  value,
+  fallback,
+  prefix,
+  suffix,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string;
+  note?: ReactNode;
+  /** null = using `fallback`. */
+  value: number | null;
+  /** null = we have no figure of our own. */
+  fallback: number | null;
+  prefix?: string;
+  suffix?: string;
+  min: number;
+  max: number;
+  onCommit: (v: number | null) => void;
+}) {
+  const id = useId();
+  const shown = value ?? fallback;
+  const inWords = (n: number | null) => (n === null ? "" : n.toLocaleString("en-GB"));
+  const [text, setText] = useState(inWords(shown));
+  // Follow changes made elsewhere: undo, a new default, another site.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setText(shown === null ? "" : shown.toLocaleString("en-GB")), [shown]);
+  const commit = () => {
+    const n = Number(text.replace(/[£,%\s]/g, ""));
+    if (text.trim() === "" || !Number.isFinite(n)) {
+      setText(inWords(fallback));
+      return onCommit(null);
+    }
+    const kept = Math.min(max, Math.max(min, n));
+    setText(inWords(kept));
+    onCommit(kept === fallback ? null : kept);
+  };
+  return (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <label htmlFor={id}>
+        <span className="block font-medium">{label}</span>
+        {(note || value !== null) && (
+          <span className="block text-ink-2">
+            {value !== null && fallback !== null ? (
+              <button type="button" onClick={() => onCommit(null)} className="font-medium text-blue">
+                Back to {prefix}
+                {fallback.toLocaleString("en-GB")}
+                {suffix}
+              </button>
+            ) : (
+              note
+            )}
+          </span>
+        )}
+      </label>
+      <span className="flex h-9 w-32 shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
+        {prefix && <span className="text-ink-2">{prefix}</span>}
+        <input
+          id={id}
+          inputMode="decimal"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === "Enter" && commit()}
+          className="num w-full min-w-0 bg-transparent text-right font-medium outline-none"
+        />
+        {suffix && <span className="text-ink-2">{suffix}</span>}
+      </span>
+    </div>
+  );
+}
+
+/** A ruled block of a panel. */
+export function Block({ title, aside, children }: { title?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="border-b border-rule px-5 py-4 last:border-b-0">
+      {(title || aside) && (
+        <div className="mb-2 flex min-h-6 items-center justify-between gap-3">
+          {title && <h2 className="text-[0.9375rem] font-semibold">{title}</h2>}
+          {aside}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Label on the left, figure on the right. */
+export function Line({ label, children, note }: { label: ReactNode; children: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-1.5">
+      <dt className="text-ink-2">{label}</dt>
+      <dd className="num text-right font-medium">
+        {children}
+        {note && <span className="block font-normal text-ink-2">{note}</span>}
+      </dd>
+    </div>
+  );
+}
+
+export function Note({ kind = "plain", children, role }: { kind?: "plain" | "warn" | "fail"; children: ReactNode; role?: "alert" | "status" }) {
+  const look = kind === "fail" ? "bg-red-soft text-red" : kind === "warn" ? "bg-warn-soft text-warn" : "bg-well text-ink-2";
+  return (
+    <div role={role} className={`rounded-md px-3 py-2.5 ${look}`}>
+      {children}
+    </div>
+  );
+}
+
+export type Verdict = "pass" | "warn" | "fail";
+const VERDICT: Record<Verdict, { color: string; d: string; word: string }> = {
+  pass: { color: "text-pass", d: "M4.5 8.3 7 10.8l4.5-5.3", word: "Met" },
+  warn: { color: "text-warn", d: "M8 4.5v4.3M8 11.3v.1", word: "Check" },
+  fail: { color: "text-red", d: "M5.5 5.5l5 5M10.5 5.5l-5 5", word: "Not met" },
+};
+
+/** Pass, check or fail: always a shape as well as a colour. */
+export function VerdictMark({ verdict }: { verdict: Verdict }) {
+  const { color, d, word } = VERDICT[verdict];
+  return (
+    <svg viewBox="0 0 16 16" fill="none" className={`size-4 shrink-0 ${color}`} role="img" aria-label={word}>
+      <circle cx={8} cy={8} r={7.25} fill="currentColor" fillOpacity={0.14} stroke="currentColor" strokeWidth={1.3} />
+      <path d={d} stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

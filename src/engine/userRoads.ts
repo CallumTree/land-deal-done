@@ -440,9 +440,27 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     const blocks: Block[] = [];
     let roomForOtherTypes = false;
     let heldBack = false;
+    const inMix = [...new Set(rule.mixCycle)]; // the cycle repeats each type by its weight, up to thousands of times
+    const pairs = [...order.map((i) => rows[i]), ...heads.map(headRows)];
 
+    // Homes are only ever added while a site is being filled, so a spot that
+    // fails once has failed for good. Later rounds ask about the same spots,
+    // and this answers most of them without measuring anything.
+    const failed = new Map<Row, Map<number, Set<number>>>();
     const fits = (r: Row, shape: HomeShape, count: number, startM: number): Block | null => {
       const widthM = shape.frontageWidthM * count;
+      const size = Math.round(widthM * 100) * 1e5 + Math.round(shape.totalDepthM * 100);
+      const spot = Math.round(startM * 1e6);
+      let bySize = failed.get(r);
+      if (!bySize) failed.set(r, (bySize = new Map()));
+      let spots = bySize.get(size);
+      if (!spots) bySize.set(size, (spots = new Set()));
+      if (spots.has(spot)) return null;
+      const block = measure(r, shape, widthM, startM);
+      if (!block) spots.add(spot);
+      return block;
+    };
+    const measure = (r: Row, shape: HomeShape, widthM: number, startM: number): Block | null => {
       const s = seat(r, startM, widthM);
       if (!s) return null;
       const at = (depth: number) => geo.add(s.front, geo.scale(s.back, depth));
@@ -501,7 +519,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     };
 
     const fill = (leftOut: MixShare[]) => {
-      for (const pair of [...order.map((i) => rows[i]), ...heads.map(headRows)]) {
+      for (const pair of pairs) {
         const cursor = pair.map(() => 0);
         const turn = pair.map(() => 0);
         const step = (s: number): boolean => {
@@ -528,7 +546,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
                 return true;
               }
             }
-            heldBack ||= !rule.draft && rule.mixCycle.some((t) => !types.includes(t) && one(rule.shapeOf(t)) !== null);
+            heldBack ||= !rule.draft && inMix.some((t) => !types.includes(t) && one(rule.shapeOf(t)) !== null);
             roomForOtherTypes ||= rule.unchosenTypes.some((t) => one(rule.shapeOf(t)) !== null);
           }
           cursor[s] = r.lengthM;

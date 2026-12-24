@@ -1,0 +1,420 @@
+"use client";
+
+// The whole tool on one screen: map, one panel with four tabs, and the
+// title block that keeps the answers in view whichever tab is open. On a
+// phone the panel becomes a sheet that pulls up over the map.
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { GridRulers, ScaleAndNorth } from "@/map/MapFrame";
+import { OS_CREDIT } from "@/map/osTiles";
+import { SiteCanvas } from "@/map/SiteCanvas";
+import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
+import { gbpShort, hectares } from "@/ui/format";
+import { Icon, Mark, type IconName } from "@/ui/icons";
+import { setTheme, useTheme } from "@/ui/theme";
+import { CostsPanel } from "./CostsPanel";
+import { DesignPanel } from "./DesignPanel";
+import { ReportPanel } from "./ReportPanel";
+import { SitePanel } from "./SitePanel";
+import { useSite, type Site } from "./useSite";
+
+const Scene3D = dynamic(() => import("@/map/Scene3D").then((m) => m.Scene3D), { ssr: false });
+
+const TABS = [
+  { id: "site", label: "Site" },
+  { id: "design", label: "Design" },
+  { id: "costs", label: "Costs" },
+  { id: "report", label: "Report" },
+] as const satisfies { id: IconName; label: string }[];
+type Tab = (typeof TABS)[number]["id"];
+
+type SheetAt = "low" | "half" | "tall";
+/** Phone sheet heights. Low shows the title block and nothing else. */
+const LOW_PX = 118;
+const SHEET: Record<SheetAt, string> = { low: `${LOW_PX}px`, half: "54dvh", tall: "calc(100dvh - 9rem)" };
+
+export function Workspace() {
+  const s = useSite();
+  const theme = useTheme();
+  const [tab, setTab] = useState<Tab>("site");
+  const [sheet, setSheet] = useState<SheetAt>("half");
+  const [in3D, setIn3D] = useState(false);
+  const [map, setMap] = useState<import("ol/Map").default | null>(null);
+  const { hasSite, draw } = s;
+
+  // A finished site goes straight to its design.
+  const hadSite = useRef(false);
+  useEffect(() => {
+    if (!s.ready) return;
+    if (hasSite && !hadSite.current) setTab("design");
+    if (!hasSite) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTab("site");
+      setIn3D(false);
+    }
+    hadSite.current = hasSite;
+  }, [hasSite, s.ready]);
+
+  /** Get the phone sheet out of the way, for anything done on the map. */
+  const showMap = useCallback(() => setSheet("low"), []);
+  const toMap = useCallback(() => {
+    setSheet("low");
+    setIn3D(false);
+  }, []);
+  useKeys(s);
+
+  const editable = hasSite && !draw.kind;
+  const flat = !in3D || !hasSite;
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden" style={{ "--sheet-low": `${LOW_PX}px` } as React.CSSProperties}>
+      <TopBar s={s} />
+      <div className="relative flex min-h-0 flex-1">
+        <main className="relative min-w-0 flex-1 overflow-hidden bg-board">
+          {flat ? (
+            <>
+              <SiteCanvas
+                boundary={s.site.boundary}
+                entrance={s.entrance}
+                layout={s.output?.layout ?? null}
+                drawing={draw.kind}
+                draft={draw.points}
+                onDraftPoint={draw.add}
+                onDraftFinish={draw.finish}
+                editable={editable}
+                zones={s.mapZones}
+                floodZones={s.mapFloodZones}
+                onBoundaryChange={s.moveBoundary}
+                onEntranceChange={s.moveEntrance}
+                roads={s.roads}
+                onRoadsChange={s.dragRoads}
+                selectedRoad={s.selectedRoad}
+                onSelectRoad={s.selectRoad}
+                addingSideRoad={s.addingSideRoad}
+                onSideRoadAdded={s.dropSideRoad}
+                onSideRoadTap={s.sideRoadTapped}
+                roadProblem={s.roadProblem}
+                onDragStateChange={s.drag}
+                view={s.view}
+                padding={fitPadding()}
+                tightPlotIds={s.tightPlotIds}
+                theme={theme}
+                onMap={setMap}
+                onTap={showMap}
+              />
+              <GridRulers map={map} />
+              <div className="absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 md:bottom-3 md:left-9">
+                <ScaleAndNorth map={map} />
+              </div>
+            </>
+          ) : (
+            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.zoneShapes} theme={theme} />
+          )}
+
+          <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
+            {hasSite && !draw.kind && (
+              <div className="w-28 shadow-lift">
+                <Segments
+                  label="View"
+                  value={in3D ? "3D" : "2D"}
+                  onChange={(v) => {
+                    setIn3D(v === "3D");
+                    if (v === "3D") showMap();
+                    else s.show({ fit: s.site.boundary });
+                  }}
+                  options={[
+                    { value: "2D", label: "Plan" },
+                    { value: "3D", label: "3D" },
+                  ]}
+                />
+              </div>
+            )}
+            {flat && (
+              <div className="flex flex-col divide-y divide-rule rounded-md border border-rule bg-sheet shadow-lift">
+                <IconButton icon="plus" label="Zoom in" className="max-md:hidden" onClick={() => zoom(map, 0.5)} />
+                <IconButton icon="minus" label="Zoom out" className="max-md:hidden" onClick={() => zoom(map, 2)} />
+                {hasSite && <IconButton icon="fit" label="Show the whole site" onClick={() => s.show({ fit: s.site.boundary })} />}
+              </div>
+            )}
+          </div>
+
+          <Hint s={s} />
+          <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-[10px] text-ink-2 md:bottom-0">
+            {flat ? OS_CREDIT : "Drag to turn, pinch or scroll to zoom"}
+          </p>
+        </main>
+
+        <Panel tab={tab} setTab={setTab} sheet={sheet} setSheet={setSheet} s={s}>
+          {tab === "site" && <SitePanel s={s} onLeave={toMap} />}
+          {tab === "design" && <DesignPanel s={s} onLeave={toMap} />}
+          {tab === "costs" && <CostsPanel s={s} />}
+          {tab === "report" && <ReportPanel s={s} />}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function fitPadding(): [number, number, number, number] {
+  if (typeof window === "undefined" || window.innerWidth >= 768) return [60, 60, 60, 70];
+  return [60, 24, LOW_PX + 90, 24];
+}
+
+function zoom(map: import("ol/Map").default | null, by: number) {
+  const view = map?.getView();
+  view?.animate({ resolution: (view.getResolution() ?? 1) * by, duration: 200 });
+}
+
+function useKeys(s: Site) {
+  const latest = useRef(s);
+  useEffect(() => {
+    latest.current = s;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { draw, undo, redo, addingSideRoad, setAddingSideRoad, selectedRoad, removeSelectedRoad, selectRoad } = latest.current;
+      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, [role=dialog]")) return;
+      const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z";
+      const act = draw.kind
+        ? e.key === "Enter"
+          ? draw.finish
+          : e.key === "Escape"
+            ? draw.cancel
+            : e.key === "Backspace" || z
+              ? draw.undo
+              : null
+        : z
+          ? e.shiftKey
+            ? redo
+            : undo
+          : e.key === "Escape"
+            ? () => (addingSideRoad ? setAddingSideRoad(false) : selectRoad(null))
+            : (e.key === "Delete" || e.key === "Backspace") && selectedRoad
+              ? removeSelectedRoad
+              : null;
+      // Enter also presses whatever button has focus: let the button have it.
+      if (!act || (e.key === "Enter" && e.target instanceof HTMLButtonElement)) return;
+      e.preventDefault();
+      act();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+function TopBar({ s }: { s: Site }) {
+  const theme = useTheme();
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const share = async () => {
+    const url = s.share();
+    const ok = await navigator.clipboard?.writeText(url).then(
+      () => true,
+      () => false
+    );
+    setCopied(ok ? "yes" : "no");
+    setTimeout(() => setCopied(null), 2500);
+  };
+  return (
+    <header className="z-20 flex h-13 shrink-0 items-center border-b border-rule bg-sheet pr-2 pl-3 md:pl-4">
+      <span className="flex items-center gap-2 pr-3 md:pr-4">
+        <Mark className="size-6" />
+        <span className="wide text-base font-bold max-sm:sr-only">Arnor</span>
+      </span>
+      <div className="flex min-w-0 flex-1 items-center self-stretch border-l border-rule pl-2">
+        {s.hasSite && (
+          <input
+            value={s.name}
+            maxLength={80}
+            onChange={(e) => s.setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            placeholder={s.defaultName}
+            aria-label="Site name"
+            className="h-9 w-full max-w-96 min-w-0 truncate rounded-md bg-transparent px-2 font-medium outline-none placeholder:text-ink-2 hover:bg-well focus:bg-well focus:outline-2 focus:outline-blue"
+          />
+        )}
+      </div>
+      <div className="flex shrink-0 items-center">
+        {s.hasSite && !s.draw.kind && (
+          <>
+            <IconButton icon="undo" label="Undo" disabled={!s.undo} onClick={() => s.undo?.()} />
+            <IconButton icon="redo" label="Redo" disabled={!s.redo} onClick={() => s.redo?.()} className="max-sm:hidden" />
+            <Button className="mx-1.5" onClick={share}>
+              {copied === "yes" ? "Link copied" : copied === "no" ? "Copy it from the address bar" : "Share"}
+            </Button>
+          </>
+        )}
+        <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Use light colours" : "Use dark colours"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
+      </div>
+    </header>
+  );
+}
+
+/** What to do on the map right now, with the buttons to do it. */
+function Hint({ s }: { s: Site }) {
+  const { draw } = s;
+  const n = draw.points.length;
+  let text: React.ReactNode = null;
+  let buttons: React.ReactNode = null;
+  if (draw.kind) {
+    text =
+      n === 0
+        ? draw.kind === "boundary"
+          ? "Find your land, then click round its edge"
+          : `Click round the land where there’s ${draw.bars === "buildings" ? "no homes" : "nothing"} allowed`
+        : n < 3
+          ? "Keep clicking round the edge"
+          : `${hectares(draw.areaM2)} ha. Click the first point to close it`;
+    buttons = (
+      <>
+        {n > 0 && <Button onClick={draw.undo}>Undo point</Button>}
+        {n >= 3 && (
+          <Button kind="primary" onClick={draw.finish}>
+            Finish
+          </Button>
+        )}
+        {draw.canCancel && <IconButton icon="close" label="Cancel" onClick={draw.cancel} />}
+      </>
+    );
+  } else if (s.addingSideRoad) {
+    text = "Tap a road, or drag a new one out of it";
+    buttons = <IconButton icon="close" label="Cancel" onClick={() => s.setAddingSideRoad(false)} />;
+  } else if (s.roadProblem) {
+    text = <span className="font-medium text-red">{s.roadProblem}</span>;
+    buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
+  } else if (s.selectedRoad) {
+    text = "Side road selected";
+    buttons = (
+      <Button icon="bin" onClick={s.removeSelectedRoad}>
+        Remove it
+      </Button>
+    );
+  }
+  if (!text || !s.ready) return null;
+  return (
+    <div role={s.roadProblem ? "alert" : "status"} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift md:bottom-8">
+      <p className="min-h-9 content-center pr-1 font-medium">{text}</p>
+      {buttons}
+    </div>
+  );
+}
+
+function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab: (t: Tab) => void; sheet: SheetAt; setSheet: (a: SheetAt) => void; s: Site; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Braces matter: newer browsers return a promise from scrollTo, which is no use to React as a clean-up.
+  useEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+  }, [tab]);
+
+  // Pull the sheet by its title block. The content keeps its own scrolling.
+  const pull = useRef<{ y: number; h: number; moved: boolean } | null>(null);
+  const [pulledTo, setPulledTo] = useState<number | null>(null);
+  const drop = () => {
+    const p = pull.current;
+    pull.current = null;
+    if (!p) return;
+    if (!p.moved) setSheet(sheet === "low" ? "half" : "low");
+    else if (pulledTo !== null) {
+      const full = window.innerHeight;
+      setSheet(pulledTo < full * 0.32 ? "low" : pulledTo < full * 0.66 ? "half" : "tall");
+    }
+    setPulledTo(null);
+  };
+
+  return (
+    <aside
+      ref={ref}
+      style={{ "--sheet-h": pulledTo !== null ? `${pulledTo}px` : SHEET[sheet] } as React.CSSProperties}
+      className={`z-20 flex flex-col bg-sheet max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] max-md:rounded-t-xl max-md:shadow-lift md:w-[360px] md:shrink-0 md:border-l md:border-rule lg:w-[400px] ${pulledTo === null ? "max-md:transition-[height] max-md:duration-300 max-md:ease-out" : ""}`}
+    >
+      <div
+        className="shrink-0 touch-none md:order-last md:touch-auto"
+        onPointerDown={(e) => {
+          if (window.innerWidth >= 768) return;
+          pull.current = { y: e.clientY, h: (ref.current?.offsetHeight ?? 0) - 52, moved: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const p = pull.current;
+          if (!p) return;
+          if (Math.abs(e.clientY - p.y) > 6) p.moved = true;
+          if (p.moved) setPulledTo(Math.min(window.innerHeight - 110, Math.max(LOW_PX, p.h + p.y - e.clientY)));
+        }}
+        onPointerUp={drop}
+        onPointerCancel={drop}
+      >
+        <button type="button" aria-label={sheet === "low" ? "Open the panel" : "Close the panel"} onKeyDown={(e) => e.key === "Enter" && setSheet(sheet === "low" ? "half" : "low")} className="block w-full pt-2 pb-1 md:hidden">
+          <span className="mx-auto block h-1 w-10 rounded-full bg-edge" />
+        </button>
+        <TitleBlock s={s} low={sheet === "low"} />
+      </div>
+      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule">
+        {children}
+      </div>
+      <div role="tablist" aria-label="Steps" className="grid shrink-0 grid-cols-4 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
+        {TABS.map((t) => {
+          const on = t.id === tab;
+          return (
+            <button
+              key={t.id}
+              id={`tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-controls="panel"
+              disabled={!s.hasSite && t.id !== "site"}
+              onClick={() => {
+                setSheet(on && sheet !== "low" ? "low" : sheet === "low" ? "half" : sheet);
+                setTab(t.id);
+              }}
+              className={`relative flex h-13 items-center justify-center gap-1.5 font-medium transition-colors disabled:text-ink-2 disabled:opacity-60 max-md:flex-col max-md:gap-0.5 max-md:text-xs ${on ? "text-ink" : "text-ink-2 hover:text-ink"}`}
+            >
+              <Icon name={t.id} className={`md:hidden ${on ? "text-blue" : ""}`} />
+              {t.label}
+              {on && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue max-md:top-0 max-md:bottom-auto" />}
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
+}
+
+/** As on a drawing: the figures that matter, always in the same corner. */
+function TitleBlock({ s, low }: { s: Site; low: boolean }) {
+  if (!s.hasSite) {
+    if (!low) return null;
+    return (
+      <div className="px-5 pt-1 pb-3 md:hidden">
+        <p className="text-base font-semibold">Find your land</p>
+        <p className="text-ink-2">Search here, or move the map and click round the edge.</p>
+      </div>
+    );
+  }
+  const land = !s.metrics ? null : !s.pricesKnown ? "Needs a price" : s.homes > 0 ? gbpShort(s.metrics.residualLandValue) : "None";
+  return (
+    <dl className="select-none">
+      <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
+        <Figure label="Homes" value={s.metrics ? String(s.homes) : null} working={s.isWorking} />
+        <Figure label="Left for the land" value={land} working={s.isWorking} />
+      </div>
+      <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
+        <dt className="sr-only">Rules</dt>
+        <dd className="flex items-center gap-2">
+          {s.rules && <VerdictMark verdict={s.rules.verdict} />}
+          <span className="font-medium">{s.rules?.text ?? "Checking the rules"}</span>
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function Figure({ label, value, working }: { label: string; value: string | null; working: boolean }) {
+  return (
+    <div className="px-5 py-2 md:py-3">
+      <dt className="text-xs text-ink-2 md:text-sm">{label}</dt>
+      <dd className={`wide truncate text-xl leading-tight font-bold md:text-2xl ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
+    </div>
+  );
+}

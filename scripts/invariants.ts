@@ -86,11 +86,9 @@ function requestedTypes(inputs: EngineInputs): HouseTypeId[] | null {
   const byType = pick(typesAsked(inputs) ?? undefined) as HouseTypeId[];
   if (byType.length > 0) return byType;
   const tiers = pick(inputs.sizeMix) as SizeTier[];
-  if (tiers.length === 0) return null;
-  return tiers.flatMap((t) => [
-    ...SIZE_TIER_DEFINITIONS[t].forms,
-    ...(inputs.includeBungalows && t === "Medium" ? (["3-bed-bungalow"] as HouseTypeId[]) : []),
-  ]);
+  const bungalows: HouseTypeId[] = (inputs.bungalows ?? 0) > 0 ? ["3-bed-bungalow"] : [];
+  if (tiers.length + bungalows.length === 0) return null;
+  return [...tiers.flatMap((t) => SIZE_TIER_DEFINITIONS[t].forms), ...bungalows];
 }
 
 /** Everything the engine's own choice of mix may build. */
@@ -101,7 +99,7 @@ const DEFAULT_GAP_TYPES: HouseTypeId[] = ["2-bed-terrace", "3-bed-semi", "4-bed-
 function typesAsked(inputs: EngineInputs): Partial<Record<HouseTypeId, number>> | null {
   const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
   if (some(inputs.mix)) return inputs.mix!;
-  if (some(inputs.sizeMix) || inputs.scheme !== "likely" || inputs.tenure === "social") return null;
+  if (some(inputs.sizeMix) || (inputs.bungalows ?? 0) > 0 || inputs.scheme !== "likely" || inputs.tenure === "social") return null;
   return BUILT_NEARBY[resolveJurisdiction(inputs.localAuthority).localAuthority]?.homes ?? null;
 }
 
@@ -113,12 +111,12 @@ function wantedShares(inputs: EngineInputs): { types: HouseTypeId[]; share: numb
   if (asked) for (const [t, w] of Object.entries(asked)) parts.push({ types: [t as HouseTypeId], share: w ?? 0 });
   else {
     const council = resolveJurisdiction(inputs.localAuthority).localAppraisal?.defaultAutoSizeMixPercent;
+    const bungalows = inputs.bungalows ?? 0;
+    const picked = some(inputs.sizeMix) || bungalows > 0;
     for (const tier of ["Small", "Medium", "Large", "XL"] as SizeTier[]) {
-      const w = some(inputs.sizeMix) ? (inputs.sizeMix![tier] ?? 0) : council ? council[tier].value : tier === "XL" ? 0 : 1;
-      const bungalows = inputs.includeBungalows === true && tier === "Medium";
-      parts.push({ types: SIZE_TIER_DEFINITIONS[tier].forms, share: bungalows ? w * 0.75 : w });
-      if (bungalows) parts.push({ types: ["3-bed-bungalow"], share: w * 0.25 });
+      parts.push({ types: SIZE_TIER_DEFINITIONS[tier].forms, share: picked ? (inputs.sizeMix?.[tier] ?? 0) : council ? council[tier].value : tier === "XL" ? 0 : 1 });
     }
+    parts.push({ types: ["3-bed-bungalow"], share: bungalows });
   }
   const total = parts.reduce((s, p) => s + Math.max(0, p.share), 0);
   return parts.filter((p) => p.share > 0).map((p) => ({ ...p, share: p.share / total }));
