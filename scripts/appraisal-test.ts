@@ -45,6 +45,22 @@ const own = money({ "3-bed-semi": 12 }, 0.5, { affordablePercent: 25, profitPerc
 check("the user's own assumptions are the ones used", own.affordableUnits === 3 && near(own.developerProfit, own.gdv * 0.1) && near(own.buildCost, 1200 * 2000));
 check("...and are reported back", own.assumptions.affordablePercent === 25 && own.assumptions.profitPercent === 10 && own.assumptions.salesPerSqm === 2600);
 
+// Roads are measured off the layout: the council's figure for everything outside the house is split
+// at the usual 6.8m of road a home, so twice the road costs more and none costs less.
+const withRoad = (metres: number, circles: number, inputs: EngineInputs = {}) => {
+  const plot = [[0, 0], [10, 0], [10, 10], [0, 10]] as PlacedPlot["plotBng"];
+  const homes = Array.from({ length: 12 }, (_, i): PlacedPlot => ({ id: String(i), houseType: "3-bed-semi", plotBng: plot, footprintBng: plot, gardenBng: plot, giaM2: 100, blockId: "b", blockPosition: 0, blockSize: 1 }));
+  const roads = metres > 0 ? [{ id: "road-1", centerlineBng: [[0, 0], [metres, 0]] as [number, number][], widthM: 5.5, pavementWidthM: 2 }] : [];
+  return finalize({ plots: homes, roads, parkingSpacesBng: [], turningHeadsBng: Array.from({ length: circles }, () => plot) }, [], 5000, inputs, resolveJurisdiction("pembrokeshire"), "roads").metrics;
+};
+const line = (m: ReturnType<typeof money>, id: string) => m.costLines.find((l) => l.id === id)?.amount ?? 0;
+check("a road is charged by the metre", near(line(withRoad(100, 0, { roadCostPerM: 1000 }), "roads"), 100_000), String(line(withRoad(100, 0, { roadCostPerM: 1000 }), "roads")));
+check("a turning circle costs extra", line(withRoad(100, 1), "roads") > line(withRoad(100, 0), "roads"));
+check("no road, no road cost", line(withRoad(0, 0), "roads") === 0);
+check("more road leaves less for the land", withRoad(200, 0).residualLandValue < withRoad(100, 0).residualLandValue);
+const usual = withRoad(12 * 6.8, 0);
+check("a usual amount of road costs what the council's report says: £18,000 a home", Math.abs(line(usual, "roads") + line(usual, "externals") - 12 * 18000) < 50, String(line(usual, "roads") + line(usual, "externals")));
+
 const small = money({ "3-bed-semi": 8 }, 0.4);
 const smallOwnPrice = money({ "3-bed-semi": 8 }, 0.4, { gdvPerSqm: 2600 });
 check("small sites get the council's 10% premium", near(small.gdv, 800 * 2600 * 1.1), String(small.gdv));

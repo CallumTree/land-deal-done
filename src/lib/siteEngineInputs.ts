@@ -34,12 +34,13 @@ export const COUNCIL_PACK = "pembrokeshire";
 
 /** Everything that shapes the layout. Prices are left out on purpose: see moneyInputs. */
 export function siteEngineInputs(
-  state: Pick<SiteState, "mixMode" | "sizeMix" | "bungalows" | "garages" | "restrictions" | "floodOverrides"> & Roads,
+  state: Pick<SiteState, "mixMode" | "sizeMix" | "bungalows" | "garages" | "faceRoad" | "restrictions" | "floodOverrides"> & Roads,
   floodZones: FloodZoneLayer[]
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
   return {
     ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "nearby" ? "likely" : "most" }),
     ...(state.garages && { garages: true }),
+    ...(!state.faceRoad && { faceExistingRoad: false }),
     localAuthority: COUNCIL_PACK,
     restrictions: [...state.restrictions, ...floodRestrictions(floodZones, state.floodOverrides)],
     ...handRoadInputs(state),
@@ -55,5 +56,6 @@ export function moneyInputs({ money }: Pick<SiteState, "money">): EngineInputs {
     buildCostPerSqm: money.buildPerSqm ?? undefined,
     affordablePercent: money.affordablePercent ?? undefined,
     profitPercent: money.profitPercent ?? undefined,
+    roadCostPerM: money.roadPerM ?? undefined,
   };
 }

@@ -11,6 +11,7 @@
 import { finalize } from "./appraisal";
 import { clearanceMap } from "./clearance";
 import { designRoads, type RoadDesign } from "./designer";
+import { followRoads } from "./followRoads";
 import * as geo from "./geometry";
 import { buildMixNote } from "./mixNote";
 import { buildMixPlan, dueTypes, homesOffMix, HOUSE_TYPES, resolveEffectiveHouseMix, sharesWithNone } from "./mixPlan";
@@ -20,7 +21,7 @@ import * as rules from "./rules";
 import { resolveJurisdiction } from "../rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../rules/jurisdictions/types";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot, RoadPlan, RoadSegment } from "./types";
-import { checkRoads, existingRoadPath, placeHomes, type HomeShape, type Placement, type PlacementRules } from "./userRoads";
+import { checkRoads, existingRoadPath, placeHomes, type Arrangement, type HomeShape, type Placement, type PlacementRules } from "./userRoads";
 
 /** How hard to look for a design. The time limits keep slow phones usable; scripts lift them so results never depend on the machine. */
 const EFFORT = {
@@ -67,7 +68,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       reason: "This boundary shape is too narrow or complex for a buildable area to be worked out.",
     }, reserve);
   }
-  pass("boundary-offset", "Boundary offset / no-build zone", `Boundary offset default ${rules.BOUNDARY_OFFSET_M}m (nominal, editable)`, `Homes keep ${rules.BOUNDARY_OFFSET_M}m off the boundary.`);
+  pass("boundary-offset", "Boundary offset / no-build zone", `Boundary offset default ${rules.BOUNDARY_OFFSET_M}m (nominal, editable)`, `Houses stand at least ${rules.BOUNDARY_OFFSET_M}m inside the boundary.`);
 
   const giaM2 = (t: HouseTypeId) => rules.homeGiaM2(t, inputs, jurisdiction.localAuthority);
   const shapes = new Map(
@@ -97,7 +98,11 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   }, 0);
   const roughHomes = (siteM2 * 0.5) / meanPlotM2;
 
+  // Homes straight onto the road that's already there, where there's enough of it to be worth having.
+  const outside = existingRoadPath(site);
+  const canFront = inputs.faceExistingRoad !== false && geo.length(geo.sub(outside[1], outside[0])) >= 2 * rules.PAVEMENT_WIDTH_M + rules.ROAD_WIDTH_M;
   const placing: PlacementRules = {
+    ...(canFront && { frontRoad: outside }),
     buildable,
     boundary: site,
     nothingHere,
@@ -115,11 +120,13 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     unchosenTypes: mixFrom === "picked" && !draft ? HOUSE_TYPES.filter((t) => !((mixPlan.weights[t] ?? 0) > 0)) : [],
     draft,
     openSpace,
+    clearance: clearanceMap(buildable),
+    onSite: clearanceMap(site),
   };
 
   // ------------------------------------------------------ 2. the roads
   if (inputs.roadEnd) {
-    return build({ roadEnd: inputs.roadEnd, roadBend: inputs.roadBend, sideRoads: inputs.sideRoads }, true);
+    return build({ roadEnd: inputs.roadEnd, roadBend: inputs.roadBend, sideRoads: inputs.sideRoads }, true, draft ? (inputs.startFrom?.arrangement ?? { sideRoadsFirst: false, heads: [] }) : undefined);
   }
 
   const { tries, timeBudgetMs } = inputs.effort ?? EFFORT[draft ? "draft" : "full"];
@@ -136,23 +143,34 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     const p = toPlan(d);
     return { end: toLocal(p.roadEnd), bend: p.roadBend ? toLocal(p.roadBend) : null, sideRoads: (p.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
   };
-  const designs = designRoads({ rules: { ...placing, clearance: clearanceMap(buildable) }, tries, timeBudgetMs, finalists: draft ? 1 : tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
+  let start: RoadDesign | null = null;
+  if (inputs.startFrom) {
+    const { plan, boundary: was, entrance: from } = inputs.startFrom;
+    const local = { end: toLocal(plan.roadEnd), bend: plan.roadBend ? toLocal(plan.roadBend) : null, sideRoads: (plan.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
+    start = followRoads({ ...local, entrance: toLocal(from), boundary: geo.stripClosingDuplicate(was).map(toLocal) }, { entrance: [0, 0], boundary: site, nothingHere, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
+    if (start && draft) {
+      const kept = build(toPlan(start), false, inputs.startFrom.arrangement ?? { sideRoadsFirst: false, heads: [] });
+      if (kept.layout.plots.length > 0) return kept;
+      compliance.length = 1; // Back to just the boundary check.
+    }
+  }
+  const designs = designRoads({ start, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
 
-  // Homes straight onto the road that's already there: no new road to pay for.
-  const front = placeHomes([existingRoadPath(site)], [null], { ...placing, existingRoad: true });
-  if (front.homes.length > 0 && front.homes.length - placing.offMix(front.homes) >= (designs[0] ? designs[0].homes - designs[0].offMix : 0)) return finish(front, [], "frontage-ribbon");
+  // No new road at all: every home on the one outside.
+  const front = placeHomes([], [], placing);
+  if (front.homes.length > 0 && front.homes.length - placing.offMix(front.homes) >= (designs[0]?.score ?? 0)) return { ...finish(front, [], "frontage-ribbon"), score: front.homes.length - placing.offMix(front.homes) };
 
   if (designs.length === 0) return noRoom();
-  const best = build(toPlan(designs[0].design), false);
+  const best = build(toPlan(designs[0].design), false, designs[0].arrangement);
   const options = designs.map((d): DesignOption => ({ label: d.label, homes: d.homes, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) }));
-  return { ...best, options };
+  return { ...best, options, score: designs[0].score };
 
   // ------------------------------------------------------ 3. the homes
-  function build(plan: RoadPlan, byHand: boolean): EngineOutput {
+  function build(plan: RoadPlan, byHand: boolean, only?: Arrangement): EngineOutput {
     const sideRoads = plan.sideRoads ?? [];
     const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads, inputs.secondEntrance);
     const paths = worldPaths.map((p) => p.map(toLocal));
-    const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere);
+    const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere, placing.onSite);
     const roads: RoadSegment[] = worldPaths.map((centerlineBng, i) => ({
       id: `road-${i + 1}`,
       centerlineBng,
@@ -170,7 +188,9 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     if (fault) {
       return finalize({ plots: [], roads, parkingSpacesBng: [] }, compliance, siteM2, inputs, jurisdiction, "none", { cause: "road-breaks-rule", reason: fault.reason }, reserve);
     }
-    return { ...finish(placeHomes(paths, headChoices, placing), roads, "roads"), plan };
+    // One arrangement is quick enough to try every position, even mid-drag.
+    const placed = placeHomes(paths, headChoices, only ? { ...placing, probeStepM: rules.PROBE_STEP_M, draft: false } : placing, only);
+    return { ...finish(placed, roads, "roads"), plan, arrangement: placed.arrangement };
   }
 
   function finish(placed: Placement, roads: RoadSegment[], topology: "roads" | "frontage-ribbon"): EngineOutput {
@@ -203,7 +223,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     }
     if (plots.length > 0) {
       pass("plot-frontage", "Every plot has road frontage", "Brief requirement — every plot must front a road", `${plots.length} plot(s) front a road.`);
-      pass("plots-inside-boundary", "All plots inside boundary, clear of setbacks", `Boundary + ${rules.BOUNDARY_OFFSET_M}m offset`, "Every plot is inside the buildable area.");
+      pass("plots-inside-boundary", "All plots inside boundary, clear of setbacks", `Boundary + ${rules.BOUNDARY_OFFSET_M}m offset`, "Every plot is on the site, and every house clear of its edge.");
       pass("no-overlaps", "No overlaps between plots, road and parking", "Brief requirement — geometric non-overlap", "No plot overlaps another plot, a road, a pavement or a turning circle.");
       pass("block-length", "Attached block length cap", "rules.ts MAX_BLOCK_UNITS", "Every block is within its house type's cap.");
       pass("attached-share-wall", "Attached units genuinely share a wall", "Brief requirement — terrace/semi units must be structurally adjacent", "Attached homes share walls.");
@@ -237,7 +257,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     const shallowest = Math.min(...mixPlan.cycle.map((t) => shapes.get(t)!.totalDepthM));
     const width = Math.max(...site.map((p) => p[0])) - Math.min(...site.map((p) => p[0]));
     const depth = Math.max(...site.map((p) => p[1]));
-    const homeStrip = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M + shallowest + rules.BOUNDARY_OFFSET_M;
+    const homeStrip = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M + shallowest;
     const reason = nothingHere.length > 0
       ? "No road with homes fits around the land you've marked “Nothing here”."
       : `No road with homes fits this shape from this entrance. A road with homes on one side needs about ${Math.ceil(homeStrip + rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M)}m; from here the site is about ${Math.round(width)}m wide and ${Math.round(depth)}m deep.`;

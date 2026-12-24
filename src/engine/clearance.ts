@@ -1,8 +1,7 @@
 // How far any point is inside (or, negative, outside) a polygon, looked up
-// from a 1m grid worked out once. Only ever used to skip an exact test
+// from a 1m grid. Only ever used to skip an exact test
 // whose answer is already certain, so it changes speed, never results.
 
-import * as geo from "./geometry";
 import type { BNGPoint, BNGPolygon } from "./types";
 
 export interface Clearance {
@@ -23,22 +22,43 @@ export function clearanceMap(polygon: BNGPolygon): Clearance {
   const y0 = Math.min(...ys) - 1;
   const w = Math.ceil((Math.max(...xs) + 1 - x0) / CELL);
   const h = Math.ceil((Math.max(...ys) + 1 - y0) / CELL);
-  const grid = new Float32Array(w * h);
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const p: BNGPoint = [x0 + (i + 0.5) * CELL, y0 + (j + 0.5) * CELL];
-      let sq = Infinity;
-      for (let k = 0; k < polygon.length; k++) sq = Math.min(sq, geo.distanceSquaredPointToSegment(p, polygon[k], polygon[(k + 1) % polygon.length]));
-      grid[j * w + i] = Math.sqrt(sq) * (geo.pointInPolygon(p, polygon) ? 1 : -1);
+  /** Filled in as squares are asked about: a single layout only ever looks at a few hundred of them. */
+  const grid = new Float32Array(w * h).fill(NaN);
+  const n = polygon.length;
+  const measure = (i: number, j: number): number => {
+    const x = x0 + (i + 0.5) * CELL;
+    const y = y0 + (j + 0.5) * CELL;
+    let sq = Infinity;
+    let inside = false;
+    for (let k = 0, l = n - 1; k < n; l = k++) {
+      const ax = polygon[l][0];
+      const ay = polygon[l][1];
+      const bx = polygon[k][0];
+      const by = polygon[k][1];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const px = x - ax;
+      const py = y - ay;
+      const lenSq = ex * ex + ey * ey;
+      let t = lenSq === 0 ? 0 : (px * ex + py * ey) / lenSq;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = px - ex * t;
+      const dy = py - ey * t;
+      const d = dx * dx + dy * dy;
+      if (d < sq) sq = d;
+      if (by > y !== ay > y && x < ((ax - bx) * (y - by)) / (ay - by) + bx) inside = !inside;
     }
-  }
-  const at = ([x, y]: BNGPoint): number | null => {
-    const i = Math.floor((x - x0) / CELL);
-    const j = Math.floor((y - y0) / CELL);
-    return i < 0 || j < 0 || i >= w || j >= h ? null : grid[j * w + i];
+    return (grid[j * w + i] = inside ? Math.sqrt(sq) : -Math.sqrt(sq));
+  };
+  const at = (p: BNGPoint, off: number): number => {
+    const i = Math.floor((p[0] - x0) / CELL);
+    const j = Math.floor((p[1] - y0) / CELL);
+    if (i < 0 || j < 0 || i >= w || j >= h) return off;
+    const known = grid[j * w + i];
+    return known === known ? known : measure(i, j);
   };
   return {
-    atLeast: (p) => (at(p) ?? -Infinity) - SLACK,
-    atMost: (p) => (at(p) ?? -1) + SLACK,
+    atLeast: (p) => at(p, -Infinity) - SLACK,
+    atMost: (p) => at(p, -1) + SLACK,
   };
 }

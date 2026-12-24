@@ -16,10 +16,13 @@
     "test:mix": "tsx scripts/mix-test.ts",
     "test:road": "tsx scripts/road-test.ts",
     "test:hand-roads": "tsx scripts/hand-roads-test.ts",
+    "test:follow": "tsx scripts/follow-test.ts",
     "test:share-link": "tsx scripts/share-link-test.ts",
     "test:database": "bash scripts/database-test.sh",
     "test:screens": "tsx scripts/screen-test.mts",
     "report:likely": "tsx scripts/likely-test.ts",
+    "report:own-mix": "tsx scripts/own-mix.ts",
+    "report:speed": "tsx scripts/speed.ts",
     "report:flood-cover": "tsx scripts/report-flood-cover.ts"
   },
   "dependencies": {

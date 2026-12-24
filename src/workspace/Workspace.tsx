@@ -91,7 +91,7 @@ function Tool() {
               <SiteCanvas
                 boundary={s.site.boundary}
                 entrance={s.entrance}
-                layout={s.output?.layout ?? null}
+                layout={s.layout}
                 drawing={draw.kind}
                 draft={draw.points}
                 onDraftPoint={draw.add}
@@ -103,6 +103,7 @@ function Tool() {
                 onEntranceChange={s.moveEntrance}
                 roads={s.roads}
                 onRoadsChange={s.dragRoads}
+                roadsAreSet={s.roadsAreSet}
                 selectedRoad={s.selectedRoad}
                 onSelectRoad={s.selectRoad}
                 addingSideRoad={s.addingSideRoad}
@@ -302,6 +303,9 @@ function Hint({ s, saving }: { s: Site; saving: Saving }) {
         {draw.canCancel && <IconButton icon="close" label="Cancel" onClick={draw.cancel} />}
       </>
     );
+  } else if (s.crossed) {
+    text = <span className="font-medium text-red">The red line crosses itself. Move that corner back</span>;
+    buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
   } else if (s.addingSideRoad) {
     text = "Tap a road, or drag a new one out of it";
     buttons = <IconButton icon="close" label="Cancel" onClick={() => s.setAddingSideRoad(false)} />;

@@ -10,9 +10,9 @@ import { keepCopy, lastWasSaved, readSaved, readUnsaved } from "@/account/thisBr
 import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, RestrictionBars, RoadPlan } from "@/engine/types";
+import { followEntrance, followRoads } from "@/engine/followRoads";
 import { checkRoads } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
-import { useEngineWorker } from "@/hooks/useEngineWorker";
 import { useLiveLayout } from "@/hooks/useLiveLayout";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import type { ExampleSite } from "@/lib/examples";
@@ -34,6 +34,7 @@ export const EMPTY_SITE: SiteState = {
   sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 },
   bungalows: 0,
   garages: false,
+  faceRoad: true,
   money: DEFAULT_MONEY,
   restrictions: [],
   floodOverrides: {},
@@ -41,6 +42,23 @@ export const EMPTY_SITE: SiteState = {
   roadBend: null,
   sideRoads: [],
 };
+/** The land has a new edge: the entrance stays on its side, and any roads that were set grow or shrink with it. */
+function onMovedLand(was: SiteState, boundary: BNGPolygon): SiteState {
+  if (!was.entrance) return { ...was, boundary };
+  const entrance = quantizePoint(followEntrance(was.entrance, was.boundary, boundary));
+  if (!was.roadEnd) return { ...was, boundary, entrance };
+  const nothingHere = was.restrictions.filter((z) => z.bars !== "buildings").map((z) => z.polygon);
+  const roads = followRoads({ entrance: was.entrance, boundary: was.boundary, end: was.roadEnd, bend: was.roadBend, sideRoads: was.sideRoads }, { entrance, boundary, nothingHere });
+  if (!roads) return { ...was, boundary, entrance };
+  return {
+    ...was,
+    boundary,
+    entrance,
+    roadEnd: quantizePoint(roads.end),
+    roadBend: roads.bend && quantizePoint(roads.bend),
+    sideRoads: roads.sideRoads.map((r) => ({ ...r, at: Math.round(r.at * 1000) / 1000, end: quantizePoint(r.end), ...(r.bend && { bend: quantizePoint(r.bend) }) })),
+  };
+}
 const NO_ROADS: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads"> = { roadEnd: null, roadBend: null, sideRoads: [] };
 
 /** The biggest real scheme the engine has been checked against is 4.55 ha. */
@@ -96,6 +114,8 @@ export function useSite() {
     step({ do: "edit", quiet, change: typeof change === "function" ? change : (s) => ({ ...s, ...change }) });
   }, []);
   const [isDragging, setIsDragging] = useState(false);
+  /** The site as it was when the drag began, so moving there and back changes nothing. */
+  const dragFrom = useRef<SiteState | null>(null);
   const [view, setView] = useState<MapView | null>(null);
   const viewKey = useRef(0);
   const show = useCallback((v: { center: BNGPoint; resolution: number } | { fit: BNGPolygon }) => setView({ ...v, key: ++viewKey.current }), []);
@@ -230,18 +250,18 @@ export function useSite() {
   const pricesKnown = !elsewhere || site.money.salesPerSqm !== null;
 
   // --- The design ---
-  const { mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadBend, sideRoads } = site;
+  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadBend, sideRoads } = site;
   const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones),
-    [mixMode, sizeMix, bungalows, garages, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones]
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones]
   );
-  const worker = useEngineWorker();
-  const suggested = useAutoEntrance(worker, boundary, inputs, { enabled: hasSite && entrance === null, isDragging });
+  const suggested = useAutoEntrance(boundary, inputs, { enabled: hasSite && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
-  const suggestedEntrance = useMemo(() => (suggested.suggestion ? quantizePoint(suggested.suggestion.entrance) : null), [suggested.suggestion]);
+  const suggestedEntrance = useMemo(() => (suggested.entrance ? quantizePoint(suggested.entrance) : null), [suggested.entrance]);
   const entranceShown = entrance ?? suggestedEntrance;
-  const live = useLiveLayout(worker, { boundary, entrance: entranceShown, inputs, isDragging });
-  const output = live.output;
+  const live = useLiveLayout({ boundary, entrance: entranceShown, inputs, isDragging });
+  // The map shows the first rough idea. Figures wait for a design worth reading.
+  const output = live.isRough ? null : live.output;
 
   const { money } = site;
   // Prices never change a layout, so they reprice the one on screen.
@@ -313,7 +333,9 @@ export function useSite() {
       : floodBlocks && !roadProblem
         ? "This site is in a flood zone where Wales doesn’t allow new homes on greenfield land. Land that has been built on before can be treated differently. Turn the flood zones off under Site to see a layout anyway."
         : metrics.zeroHomesReason;
+  const crossed = useMemo(() => hasSite && !geo.isSimplePolygon(boundary), [boundary, hasSite]);
   const rules = ((): { verdict: Verdict; text: string } | null => {
+    if (crossed) return { verdict: "fail", text: "The red line crosses itself" };
     if (!output) return null;
     if (homes === 0) return { verdict: "fail", text: roadProblem ?? "No homes fit yet" };
     const broken = checks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
@@ -345,10 +367,16 @@ export function useSite() {
     defaultName: place?.parish ? `Land at ${place.parish}` : "Untitled site",
     undo: past.length > 0 ? () => step({ do: "undo" }) : null,
     redo: future.length > 0 ? () => step({ do: "redo" }) : null,
-    drag: useCallback((on: boolean) => {
-      if (on) step({ do: "mark" });
-      setIsDragging(on);
-    }, []),
+    drag: useCallback(
+      (on: boolean) => {
+        if (on) {
+          step({ do: "mark" });
+          dragFrom.current = site;
+        }
+        setIsDragging(on);
+      },
+      [site]
+    ),
     isDragging,
     view,
     show,
@@ -363,7 +391,7 @@ export function useSite() {
     floodZones,
     mapFloodZones,
     /** What the map calls while something is being dragged: part of one undo. */
-    moveBoundary: useCallback((b: BNGPolygon) => edit((s) => ({ ...s, boundary: b.map(quantizePoint) }), true), [edit]),
+    moveBoundary: useCallback((b: BNGPolygon) => edit((s) => onMovedLand(dragFrom.current ?? s, b.map(quantizePoint)), true), [edit]),
     moveEntrance: useCallback((p: BNGPoint) => edit((s) => ({ ...s, entrance: quantizePoint(p) }), true), [edit]),
     dragRoads: useCallback((r: HandRoads) => setRoads(r, true), [setRoads]),
     dropSideRoad: useCallback((r: HandRoads) => sideRoadAdded(r, true), [sideRoadAdded]),
@@ -374,6 +402,7 @@ export function useSite() {
     entrance: entranceShown,
     entranceIsOurs: entrance === null && suggestedEntrance !== null,
     output,
+    layout: live.output?.layout ?? null,
     metrics,
     moneyDefaults: defaults,
     homes,
@@ -382,6 +411,7 @@ export function useSite() {
     openPercent: useMemo(() => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null), [output, boundary]),
     checks,
     rules,
+    crossed,
     steep,
     tightPlotIds,
     noHomesReason,
@@ -401,6 +431,8 @@ export function useSite() {
       setAddingSideRoad(false);
     },
     roads,
+    /** The roads are fixed, so moving the entrance moves them. Otherwise it's designed again from there. */
+    roadsAreSet: roadEnd !== null,
     setRoads,
     roadProblem,
     selectedRoad: selectedRoad !== null && roads?.sideRoads[selectedRoad - 1] ? selectedRoad : null,

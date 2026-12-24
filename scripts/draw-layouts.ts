@@ -1,13 +1,15 @@
 // Draws the engine's layout for each real site as an SVG, to look at.
 // Run with: npx tsx scripts/draw-layouts.ts [folder] [tries] [site ...]
+// OWN=1 uses each scheme's own mix and sizes where we know them.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { generateLayout, geo, pavementPolygons, rules } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineOutput } from "../src/engine/types";
+import { APPROVED_SCHEMES } from "./approved-schemes";
 import { checkInvariants } from "./invariants";
 
 const REAL = ["sageston-hays-lane", "fern-rise-neyland", "gibbas-way-pembroke", "meads-priory-road-milford-haven", "slade-lane-haverfordwest", "pond-bridge-johnston"];
-const [folder = "layouts", tries = "6000", ...only] = process.argv.slice(2);
+const [folder = "layouts", tries = "3000", ...only] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
 
 const COLOUR: Record<string, string> = { "2": "#7cc4ff", "3": "#5b8cff", "4": "#8a63f2", "5": "#c25bd6" };
@@ -36,7 +38,8 @@ ${plots.map((p) => poly(p.plotBng, 'fill="#eef4e6" stroke="#a9b59b" stroke-width
 
 for (const id of only.length > 0 ? only : REAL) {
   const site = JSON.parse(readFileSync(`test-sites/${id}.json`, "utf8"));
-  const inputs = { ...site.inputs, effort: { tries: Number(tries), timeBudgetMs: Infinity } };
+  const own = process.env.OWN ? APPROVED_SCHEMES.find((a) => a.id === id) : undefined;
+  const inputs = { ...site.inputs, ...(process.env.NEARBY && { scheme: "likely" as const, mix: undefined }), ...(own && { mix: own.mix, ndssMinGiaM2: own.giaM2 }), effort: { tries: Number(tries), timeBudgetMs: Infinity } };
   const t0 = performance.now();
   const output = generateLayout(site.boundaryBng, site.entranceBng, inputs);
   const seconds = ((performance.now() - t0) / 1000).toFixed(1);

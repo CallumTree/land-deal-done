@@ -1,4 +1,23 @@
-# Likely scheme: tests, 23 Dec 2026
+# Likely scheme: tests, 23 and 24 Dec 2026
+
+## Third run: the better layout engine
+
+**Result: further from what gets approved, not nearer. It still isn't claimed anywhere.**
+
+The engine now weighs road cost, lets homes face the road outside, and runs gardens up to the boundary. None of that was meant to help here, and it didn't: fitting land better moves the count away from schemes approved well below what fits. 0 checker failures.
+
+| Site | Real | Likely | Council's mix | Yardstick |
+|---|---|---|---|---|
+| Pond Bridge | 123 | 129 (+5%) | 158 (+28%) | 98 (-20%) |
+| Slade Lane | 105 | 116 (+10%) | 134 (+28%) | 83 (-21%) |
+| Beaconing Fields | 81 | 118 (+46%) | 140 (+73%) | 92 (+14%) |
+| Nant y Dderwen | 39 | 54 (+38%) | 65 (+67%) | 45 (+15%) |
+| Gibbas Way (not known to be approved) | 50 | 81 (+62%) | 88 (+76%) | 58 (+16%) |
+| Sageston (not known to be approved) | 12 | 16 (+33%) | 19 (+58%) | 14 (+17%) |
+| Fern Rise | 9 | 16 (+78%) | 19 (+111%) | 11 (+22%) |
+| **Average miss** | | **39%** | **63%** | **18%** |
+
+Each scheme's own mix on its own land (`npm run report:own-mix`): Slade Lane 120 against 105, Beaconing Fields with garages 83 against 81, Nant y Dderwen 54 against 39, Fern Rise with garages 8 against 9. Slade Lane and Nant y Dderwen also carry flats we don't draw.
 
 ## Second test: real sizes and mix from energy certificates
 

@@ -150,6 +150,34 @@ await test("undo and redo", async (page) => {
   assert.equal(await page.getByRole("switch", { name: /Garages/ }).getAttribute("aria-checked"), "true");
 });
 
+await test("dragging a corner: the homes keep up, and going back brings back the same design", async (page) => {
+  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await designed(page);
+  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  const before = await homes(page);
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
+    const land = document.querySelectorAll("dl dd")[1];
+    new MutationObserver(() => seen.at(-1) !== land.textContent && seen.push(land.textContent ?? "")).observe(land, { subtree: true, childList: true, characterData: true });
+  });
+  // A corner halfway down the left side, where the map puts it at this window size.
+  const box = (await page.locator("main").boundingBox())!;
+  const [x, y] = [box.x + 137, box.y + 571];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 40; i++) {
+    await page.mouse.move(x + i * 2, y);
+    await page.waitForTimeout(50);
+  }
+  const updates = await page.evaluate(() => (window as unknown as { seen: string[] }).seen.length);
+  await page.mouse.up();
+  assert.ok(updates >= 5, `the figures only changed ${updates} times during the drag`);
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await settled(page);
+  assert.equal(await homes(page), before);
+});
+
 await test("land marked as off limits is kept, listed and can be removed", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);

@@ -4,6 +4,7 @@
 import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
 import { resolveJurisdiction, type ResolvedJurisdiction } from "../rules/jurisdictions";
+import { roadToBuild, ROAD_PER_M, USUAL_ROAD_M_PER_HOME } from "../rules/roadRates";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
 import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
 
@@ -135,7 +136,14 @@ function appraise(
   const gdv = openMarketGdv + affordableRevenue;
 
   const buildCost = totalGiaM2 * resolvedBuildCostPerSqm;
-  const externalWorks = totalUnits * (sizeRow?.externalWorksPerDwelling.value ?? 0);
+  // The council's one figure covers roads and everything outside the house.
+  // The roads are measured off this layout instead; what's left of the
+  // figure pays for drives, gardens, fences and connections.
+  const road = roadToBuild(layout.roads, layout.turningHeadsBng?.length ?? 0);
+  const roadPerM = inputs.roadCostPerM ?? ROAD_PER_M;
+  const roadWorks = road.asRoadM * roadPerM;
+  const plotWorksEach = Math.max(0, (sizeRow?.externalWorksPerDwelling.value ?? 0) - USUAL_ROAD_M_PER_HOME * ROAD_PER_M);
+  const externalWorks = roadWorks + totalUnits * plotWorksEach;
   const suds = totalUnits * (localAppraisal?.sudsPerDwelling.value ?? 0);
   const s106 = totalUnits * (sizeRow?.s106PerDwelling.value ?? 0);
   // Design fees are a % of construction (plot) costs alone, per FVR
@@ -179,11 +187,17 @@ function appraise(
   const each = (n: number) => `£${Math.round(n).toLocaleString("en-GB")} a home`;
   const costLines: CostLine[] = [
     { id: "build", label: "Building the homes", amount: buildCost, basis: `£${Math.round(resolvedBuildCostPerSqm).toLocaleString("en-GB")}/m² on ${Math.round(totalGiaM2).toLocaleString("en-GB")} m²` },
-    { id: "externals", label: "Roads and external works", amount: externalWorks, basis: each(sizeRow?.externalWorksPerDwelling.value ?? 0) },
+    {
+      id: "roads",
+      label: "New roads",
+      amount: roadWorks,
+      basis: roadWorks === 0 ? "None needed" : `${Math.round(road.roadM)} m at £${Math.round(roadPerM).toLocaleString("en-GB")}${road.heads > 0 ? `, and ${road.heads} turning ${road.heads === 1 ? "circle" : "circles"}` : ""}`,
+    },
+    { id: "externals", label: "Drives, gardens and connections", amount: totalUnits * plotWorksEach, basis: each(plotWorksEach) },
     { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
     { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
     { id: "fees", label: "Design and professional fees", amount: designFees, basis: `${sizeRow?.designFeesPercent.value ?? 0}% of build` },
-    { id: "contingency", label: "Contingency", amount: contingency, basis: `${localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value}% of build and external works` },
+    { id: "contingency", label: "Contingency", amount: contingency, basis: `${localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value}% of build, roads and drives` },
     { id: "marketing", label: "Marketing and selling", amount: marketing, basis: `${marketingPercent ?? 0}% of open-market sales` },
     { id: "legal", label: "Legal costs", amount: legal, basis: each(localAppraisal?.legalCostPerDwelling.value ?? jurisdiction.nationalAppraisal.legalCostPerDwelling.value) },
     { id: "finance", label: "Finance", amount: finance, basis: `${financeRatePercent}% on costs, one year` },
@@ -211,7 +225,7 @@ function appraise(
     residualLandValue,
     affordableValue: affordableRevenue,
     costLines,
-    assumptions: { salesPerSqm: resolvedGdvPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent },
+    assumptions: { salesPerSqm: resolvedGdvPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM },
     landValueNeeded,
     viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,

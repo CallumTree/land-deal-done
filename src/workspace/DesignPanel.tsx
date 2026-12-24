@@ -23,7 +23,7 @@ const MIX_NOTE: Record<MixMode, string> = {
 
 export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
   const palette = mapPalette(useTheme());
-  const { mixMode, sizeMix, bungalows, garages } = s.site;
+  const { mixMode, sizeMix, bungalows, garages, faceRoad } = s.site;
   const parts = SIZE_TIERS.reduce((sum, t) => sum + (sizeMix[t] ?? 0), 0) + bungalows;
   const share = (n: number) => (parts > 0 ? `${Math.round((n / parts) * 100)}%` : "0%");
 
@@ -110,6 +110,7 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
         {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the council’s mix.</p>}
         <div className="mt-2">
           <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages" note="One beside each detached house and bungalow" />
+          <Switch checked={faceRoad} onChange={(v) => s.edit({ faceRoad: v })} label="Homes can face the road outside" note="Along the side the entrance is on. Turn it off if that’s a main road" />
         </div>
       </Block>
 

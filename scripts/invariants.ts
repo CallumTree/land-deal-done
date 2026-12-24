@@ -253,7 +253,7 @@ export function checkInvariants(
   // against the boundary edge instead of a road polygon.
   const entranceFrame = isFrontageRibbon ? geo.entranceEdgeFrame(boundary, entrance) : null;
 
-  // 1. All plots fully inside the boundary and clear of the boundary offset.
+  // 1. All plots inside the boundary, and every house clear of its edge.
   const erodedBoundary = geo.offsetPolygonInward(boundary, rules.BOUNDARY_OFFSET_M);
   const erosionValid = geo.isValidOffsetResult(boundary, erodedBoundary);
   // Corners are pulled in 0.1mm first: a plot standing exactly on the line reads as crossing it through rounding alone (fuzz shape irregular-5-8-10).
@@ -265,15 +265,16 @@ export function checkInvariants(
     });
   };
   const insideBoundary =
-    erosionValid && plots.every((p) => geo.convexPolygonFullyInside(nudgedIn(fullPlotRect(p)), erodedBoundary));
+    erosionValid &&
+    plots.every((p) => geo.convexPolygonFullyInside(nudgedIn(fullPlotRect(p)), boundary) && geo.convexPolygonFullyInside(nudgedIn(p.footprintBng), erodedBoundary));
   results.push({
     id: "inside-boundary",
-    label: "All plots inside boundary, clear of setbacks",
+    label: "All plots inside boundary, houses clear of its edge",
     pass: insideBoundary,
     detail: erosionValid
       ? insideBoundary
-        ? "Every plot sits within the boundary minus its offset."
-        : "At least one plot falls outside the boundary (or inside the offset no-build zone)."
+        ? "Every plot is on the site and every house clear of its edge."
+        : "At least one plot falls outside the boundary, or a house is too close to it."
       : "Independent boundary-offset recomputation was invalid — cannot confirm.",
   });
 
@@ -310,19 +311,12 @@ export function checkInvariants(
   // Frontage ribbon has no road to check against — independently find
   // the entrance's own boundary edge (same tolerance the engine's
   // entranceEdgeFrame uses) and check plots front THAT instead.
-  let entranceEdge: { a: BNGPoint; b: BNGPoint } | null = null;
-  if (isFrontageRibbon) {
-    const nearest = boundary
-      .map((a, i) => ({ a, b: boundary[(i + 1) % boundary.length] }))
-      .sort((x, y) => geo.distancePointToSegment(entrance, x.a, x.b) - geo.distancePointToSegment(entrance, y.a, y.b))[0];
-    if (geo.distancePointToSegment(entrance, nearest.a, nearest.b) <= 0.5) entranceEdge = nearest;
-  }
+  // An entrance right at a corner is on two edges: either will do, but every home faces the same one.
+  const entranceEdges = boundary
+    .map((a, i) => ({ a, b: boundary[(i + 1) % boundary.length] }))
+    .filter(({ a, b }) => geo.distancePointToSegment(entrance, a, b) <= 0.5);
   const frontageOk = isFrontageRibbon
-    ? entranceEdge != null &&
-      plots.every((p) => {
-        const d = geo.minDistanceBetweenPolygons(fullPlotRect(p), [entranceEdge!.a, entranceEdge!.b, entranceEdge!.b, entranceEdge!.a]);
-        return Math.abs(d - rules.BOUNDARY_OFFSET_M) <= 1e-1;
-      })
+    ? entranceEdges.some(({ a, b }) => plots.every((p) => geo.minDistanceBetweenPolygons(fullPlotRect(p), [a, b, b, a]) <= 1e-2))
     : roadPoly != null && plots.every((p) => Math.abs(geo.minDistanceBetweenPolygons(fullPlotRect(p), roadPoly) - rules.PAVEMENT_WIDTH_M) <= 1e-2);
   results.push({
     id: "frontage",
@@ -330,7 +324,7 @@ export function checkInvariants(
     pass: frontageOk,
     detail: frontageOk
       ? isFrontageRibbon
-        ? "All plots front the existing boundary edge, offset by the standard boundary setback."
+        ? "All plots front the existing boundary edge."
         : "Every plot sits right behind a full-width pavement."
       : isFrontageRibbon
         ? "At least one plot does not correctly front the existing boundary edge."
@@ -338,7 +332,7 @@ export function checkInvariants(
   });
 
   const roadConnectsEntrance = isFrontageRibbon
-    ? entranceEdge != null
+    ? entranceEdges.length > 0
     : roadPoly != null && geo.pointInPolygon(entrance, roadPoly);
   results.push({
     id: "road-entrance",
@@ -516,8 +510,9 @@ export function checkInvariants(
         // start point before taking the sign, or every block comes out
         // on the same "side" because raw BNG coordinates are always
         // positive.
-        const avgDepth =
-          group.reduce((s, p) => s + geo.dot(geo.sub(p.plotBng[0], localOrigin), depthAxis), 0) / group.length;
+        // Judged from the whole plot: a front corner can sit exactly on the line.
+        const corners = group.flatMap((p) => p.plotBng);
+        const avgDepth = corners.reduce((s, c) => s + geo.dot(geo.sub(c, localOrigin), depthAxis), 0) / corners.length;
         return (Math.sign(avgDepth) || 1) === sideSign;
       })
       .map((group) => {
@@ -570,7 +565,10 @@ export function checkInvariants(
           for (let y = sideBlocks[i].yEnd + rules.SIDE_GAP_M; y + width + probeStepM + rules.SIDE_GAP_M <= sideBlocks[i + 1].yStart; y += probeStepM) {
             const home = [corner(front, y), corner(front, y + width + probeStepM), corner(front + sideSign * depth, y + width + probeStepM), corner(front + sideSign * depth, y)];
             const pavement = [corner(front, y), corner(front, y + width + probeStepM), corner(front - sideSign * rules.PAVEMENT_WIDTH_M, y + width + probeStepM), corner(front - sideSign * rules.PAVEMENT_WIDTH_M, y)];
-            if (geo.convexPolygonFullyInside(home, buildable) && geo.convexPolygonFullyInside(pavement, boundary)) return true;
+            const f = rules.footprintM(t, expectedGiaM2(inputs, t)).depthM;
+            const houseAt = [rules.PARKING_SPACE_DEPTH_M, rules.PARKING_SPACE_DEPTH_M + f].map((d) => front + sideSign * d);
+            const house = [corner(houseAt[0], y), corner(houseAt[0], y + width + probeStepM), corner(houseAt[1], y + width + probeStepM), corner(houseAt[1], y)];
+            if (geo.convexPolygonFullyInside(home, boundary) && geo.convexPolygonFullyInside(house, buildable) && geo.convexPolygonFullyInside(pavement, boundary)) return true;
           }
           return false;
         });

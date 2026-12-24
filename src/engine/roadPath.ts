@@ -65,9 +65,24 @@ export function nearestOnPath(path: BNGPoint[], p: BNGPoint): { at: number; dist
 }
 
 export function distanceToPath(path: BNGPoint[], p: BNGPoint): number {
+  // Written out long: the search asks this about every metre of every road.
   let best = Infinity;
-  for (let i = 1; i < path.length; i++) best = Math.min(best, geo.distancePointToSegment(p, path[i - 1], path[i]));
-  return best;
+  for (let i = 1; i < path.length; i++) {
+    const ax = path[i - 1][0];
+    const ay = path[i - 1][1];
+    const ex = path[i][0] - ax;
+    const ey = path[i][1] - ay;
+    const px = p[0] - ax;
+    const py = p[1] - ay;
+    const lenSq = ex * ex + ey * ey;
+    let t = lenSq === 0 ? 0 : (px * ex + py * ey) / lenSq;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = px - ex * t;
+    const dy = py - ey * t;
+    const sq = dx * dx + dy * dy;
+    if (sq < best) best = sq;
+  }
+  return Math.sqrt(best);
 }
 
 /** The path shifted sideways: positive is left of travel, negative is right. */

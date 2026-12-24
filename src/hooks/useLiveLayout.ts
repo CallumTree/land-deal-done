@@ -1,123 +1,221 @@
 "use client";
 
-// Drives generateLayout() live on the engine worker as boundary/entrance/
-// inputs change, with latest-wins result handling and layout-stability
-// hysteresis wired through automatically.
+// Keeps the layout on screen in step with the land and the settings.
 //
-// Latest-wins, honestly stated: the worker is a single JS thread, so if
-// request A (e.g. a slow full-quality recalc) is still running when
-// request B (the next input change) is posted, the worker finishes A
-// before even looking at B — there is no mid-computation cancellation,
-// because generateLayout() has no abort signal to check. What this hook
-// actually guarantees is that a STALE response never overwrites a newer
-// one in React state (via the sequence-number check below), so the UI
-// converges on the correct final result instead of flickering backwards.
-// It does NOT skip the wasted CPU work of finishing a superseded
-// request. Draft quality mode (isDragging=true) is the real mitigation
-// for that: each individual request is cheap enough that the worker's
-// queue drains quickly even during a fast drag, rather than relying on
-// cancellation that doesn't exist.
+// - While something is being dragged, every frame keeps the design's own
+//   roads and refills them, one frame at a time, always the newest. Frames
+//   that can't be reached in time are skipped, never queued.
+// - When it's let go, or a setting changes, the same roads are refilled at
+//   once so there is always an answer on screen. Then the search looks for
+//   something better, on several workers side by side: a short look first,
+//   then a long one.
+// - A design already found is remembered, so undo brings back exactly what
+//   was there.
+
 import { useEffect, useRef, useState } from "react";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "@/engine/types";
-import type { UseEngineWorkerResult } from "./useEngineWorker";
+import { sameLand } from "@/lib/land";
+import { EngineLane, searchLanes } from "./engineLane";
 
 export interface UseLiveLayoutOptions {
   boundary: BNGPolygon;
   entrance: BNGPoint | null;
-  /**
-   * Mix/parking/garden/etc inputs — everything EXCEPT `quality`, which
-   * this hook manages itself. Must be
-   * referentially stable across renders that shouldn't trigger a
-   * recalculation (e.g. via useMemo) — it's used as a raw effect
-   * dependency.
-   */
-  inputs: Omit<EngineInputs, "quality">;
-  /** true while the user is actively dragging a vertex/entrance — runs at draft quality for responsiveness. Any change while false runs at full quality. */
-  isDragging?: boolean;
+  /** Everything but how hard to look, which is decided here. */
+  inputs: Omit<EngineInputs, "quality" | "effort" | "startFrom">;
+  isDragging: boolean;
 }
 
 export interface UseLiveLayoutResult {
   output: EngineOutput | null;
+  /** Only a first idea, for the map to show while the search gets going. Its figures aren't worth reading yet. */
+  isRough: boolean;
+  /** Nothing on screen yet answers the question being asked. */
   isComputing: boolean;
-  /** A good design is showing, and a better one is still being looked for. */
+  /** A good design is showing, and a better one is being looked for. */
   isImproving: boolean;
   error: string | null;
 }
 
-/** The long search. Big enough to match approved plans on the largest sites tested; small sites finish in a second or two. */
-const DEEP = { tries: 6000, timeBudgetMs: 25000 };
+interface Asked {
+  key: string;
+  boundary: BNGPolygon;
+  entrance: BNGPoint;
+  inputs: UseLiveLayoutOptions["inputs"];
+}
+interface Shown extends Asked {
+  output: EngineOutput;
+}
 
-export function useLiveLayout(worker: UseEngineWorkerResult, opts: UseLiveLayoutOptions): UseLiveLayoutResult {
-  const { boundary, entrance, inputs, isDragging = false } = opts;
-  const [output, setOutput] = useState<EngineOutput | null>(null);
-  const [isComputing, setIsComputing] = useState(false);
-  const [isImproving, setIsImproving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+/** Enough to beat the first idea on any site we've tested. The next look takes as long as people are happy to leave it. */
+const SHORT = { tries: 1e6, timeBudgetMs: 900 };
+const LONG = { tries: 1e6, timeBudgetMs: 9000 };
+const REMEMBER = 30;
 
-  const latestSeqRef = useRef(0);
-  const isValid = boundary.length >= 3 && entrance !== null;
+class Designer {
+  private live = new EngineLane();
+  private search = Array.from({ length: searchLanes() }, () => new EngineLane());
+  private next: Asked | null = null;
+  /** The design to follow while dragging: the last one shown with nothing held. */
+  private anchor: Shown | null = null;
+  private shown: Shown | null = null;
+  /** What is being worked on now. Answers to anything older are ignored. */
+  private current = "";
+  private atRest = false;
+  private known = new Map<string, { output: EngineOutput; finished: boolean }>();
 
-  useEffect(() => {
-    // Anything changing ends the long search for the old site.
-    worker.cancelDeepLayout();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsImproving(false);
-    if (!isValid) {
-      // Nothing to compute — bump the sequence so any in-flight request's
-      // result gets discarded as stale, and reset hysteresis. The
-      // output/isComputing/error returned below are overridden to
-      // null/false/null directly (see the return statement) rather than
-      // via setState here, so an invalid input never causes a render-
-      // triggered state update inside this effect.
-      latestSeqRef.current++;
-      return;
-    }
+  constructor(private tell: (s: Partial<UseLiveLayoutResult>) => void) {
+    this.live.warm();
+    for (const lane of this.search) lane.warm();
+  }
 
-    const seq = ++latestSeqRef.current;
-    // Standard "effect kicks off an async fetch, flip a loading flag
-    // first" pattern — this stricter lint rule flags any synchronous
-    // setState in an effect body on principle, but there's no React-
-    // idiomatic way to show a loading state for an effect-triggered
-    // async request without one.
-    setIsComputing(true);
+  close() {
+    this.live.close();
+    for (const lane of this.search) lane.close();
+    this.current = "";
+  }
 
-    const fullInputs: EngineInputs = {
-      ...inputs,
-      // One straight road placed by hand is a single quick solve (see
-      // scripts/road-test.ts), so it never needs the rough preview.
-      quality: isDragging && (!inputs.roadEnd || inputs.roadBend || inputs.sideRoads) ? "draft" : "full",
+  nothing() {
+    this.halt();
+    this.current = "";
+    this.shown = this.anchor = this.next = null;
+    this.tell({ output: null, isRough: false, isComputing: false, isImproving: false, error: null });
+  }
+
+  private halt() {
+    for (const lane of this.search) lane.stop();
+  }
+
+  private show(asked: Asked, output: EngineOutput) {
+    this.shown = { ...asked, output };
+    this.tell({ output });
+  }
+
+  private from(s: Shown | null, to: Asked): EngineInputs["startFrom"] {
+    return s?.output.plan && s.output.metrics.totalUnits > 0 && sameLand(s.boundary, to.boundary)
+      ? { plan: s.output.plan, boundary: s.boundary, entrance: s.entrance, arrangement: s.output.arrangement }
+      : undefined;
+  }
+
+  // --- While something is held ---
+
+  drag(asked: Asked) {
+    if (asked.key === this.current && !this.atRest) return;
+    this.atRest = false;
+    this.halt();
+    this.current = asked.key;
+    this.next = asked;
+    this.tell({ isImproving: false, isComputing: false });
+    // A full solve from before the drag is no use now. A preview frame is quick, and worth showing.
+    if (this.live.isBusy && !this.previewing) this.live.stop();
+    this.pump();
+  }
+
+  private previewing = false;
+  private pump() {
+    if (this.live.isBusy || !this.next) return;
+    const asked = this.next;
+    this.next = null;
+    this.previewing = true;
+    const { boundary, entrance, inputs } = asked;
+    this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom: this.from(this.anchor, asked) } }).then(
+      (output) => {
+        this.previewing = false;
+        this.show(asked, output);
+        this.tell({ isRough: false, error: null });
+        this.pump();
+      },
+      () => {
+        this.previewing = false;
+        this.pump();
+      }
+    );
+  }
+
+  // --- At rest ---
+
+  async settle(asked: Asked) {
+    if (asked.key === this.current && this.atRest) return;
+    this.atRest = true;
+    this.halt();
+    this.next = null;
+    if (this.live.isBusy) this.live.stop();
+    this.previewing = false;
+    this.current = asked.key;
+    const stale = () => this.current !== asked.key;
+    const { boundary, entrance, inputs } = asked;
+    const settleOn = (output: EngineOutput, finished: boolean) => {
+      this.show(asked, output);
+      this.anchor = this.shown;
+      this.known.delete(asked.key);
+      this.known.set(asked.key, { output, finished });
+      if (this.known.size > REMEMBER) this.known.delete(this.known.keys().next().value!);
+      this.tell({ isRough: false, isComputing: false, isImproving: !finished, error: null });
     };
 
-    worker
-      .requestLayout(boundary, entrance, fullInputs)
-      .then((result) => {
-        if (seq !== latestSeqRef.current) return; // superseded by a newer request — discard
-        setOutput(result);
-        setIsComputing(false);
-        setError(null);
-        if (isDragging || !result.options) return;
-        // The first answer is quick. Now look properly, and swap in anything better.
-        setIsImproving(true);
-        worker
-          .requestDeepLayout(boundary, entrance, { ...fullInputs, effort: DEEP })
-          .then((deep) => {
-            if (seq !== latestSeqRef.current) return;
-            if (deep.metrics.totalUnits > result.metrics.totalUnits) setOutput(deep);
-            setIsImproving(false);
-          })
-          .catch(() => {
-            if (seq === latestSeqRef.current) setIsImproving(false);
-          });
-      })
-      .catch((err: Error) => {
-        if (seq !== latestSeqRef.current) return;
-        setIsComputing(false);
-        setError(err.message);
-      });
-  }, [isValid, boundary, entrance, inputs, isDragging, worker]);
+    try {
+      const before = this.known.get(asked.key);
+      if (before) {
+        settleOn(before.output, before.finished);
+        if (before.finished) return;
+      }
+      // Roads the user has set: one exact answer, no search.
+      if (inputs.roadEnd) {
+        this.tell({ isComputing: this.shown?.key !== asked.key });
+        const output = await this.live.run({ kind: "layout", boundary, entrance, inputs });
+        if (!stale()) settleOn(output, true);
+        return;
+      }
 
-  if (!isValid) {
-    return { output: null, isComputing: false, isImproving: false, error: null };
+      // Something to look at straight away.
+      if (!before && this.shown?.key !== asked.key) {
+        const startFrom = this.from(this.shown, asked);
+        if (!startFrom) this.tell({ isComputing: true });
+        const output = await this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom } });
+        if (stale()) return;
+        this.show(asked, output);
+        this.tell(startFrom ? { isRough: false, isComputing: false } : { isRough: true });
+      }
+      this.tell({ isImproving: true, error: null });
+
+      for (const effort of [SHORT, LONG]) {
+        const startFrom = this.from(this.shown, asked);
+        const found = await Promise.all(
+          this.search.map((lane, i) => lane.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, effort: { ...effort, seed: i + (effort === LONG ? this.search.length : 0) }, startFrom } }))
+        );
+        if (stale()) return;
+        const best = found.reduce((a, b) => ((b.score ?? 0) > (a.score ?? 0) ? b : a));
+        settleOn(best, effort === LONG);
+      }
+    } catch (e) {
+      if (stale()) return;
+      this.current = "";
+      this.tell({ isComputing: false, isImproving: false, error: e instanceof Error ? e.message : String(e) });
+    }
   }
-  return { output, isComputing, isImproving, error };
+}
+
+export function useLiveLayout({ boundary, entrance, inputs, isDragging }: UseLiveLayoutOptions): UseLiveLayoutResult {
+  const [state, setState] = useState<UseLiveLayoutResult>({ output: null, isRough: false, isComputing: false, isImproving: false, error: null });
+  const designer = useRef<Designer | null>(null);
+  useEffect(() => {
+    const d = new Designer((s) => setState((was) => ({ ...was, ...s })));
+    designer.current = d;
+    return () => {
+      d.close();
+      designer.current = null;
+    };
+  }, []);
+
+  const isValid = boundary.length >= 3 && entrance !== null;
+  useEffect(() => {
+    const d = designer.current;
+    if (!d) return;
+    if (!isValid) return d.nothing();
+    // The same question asked again, however it came about, needs no new answer.
+    const asked: Asked = { key: JSON.stringify([boundary, entrance, inputs]), boundary, entrance, inputs };
+    if (isDragging) d.drag(asked);
+    else void d.settle(asked);
+  }, [isValid, boundary, entrance, inputs, isDragging]);
+
+  return isValid ? state : { output: null, isRough: false, isComputing: false, isImproving: false, error: null };
 }

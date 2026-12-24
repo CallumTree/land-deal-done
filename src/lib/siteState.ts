@@ -26,6 +26,8 @@ export interface SiteState {
   /** Bungalow weight beside sizeMix. */
   bungalows: number;
   garages: boolean;
+  /** Homes may face the road outside the entrance side. Added in v9. */
+  faceRoad: boolean;
   /** The user's own money assumptions; null = ours. */
   money: Money;
   /** Drawn keep-clear zones. Always hard and "choice", so only the shape and what it bars are packed. */
@@ -51,10 +53,12 @@ export interface Money {
   buildPerSqm: number | null;
   affordablePercent: number | null;
   profitPercent: number | null;
+  /** £ for each metre of new road. Added in v9. */
+  roadPerM: number | null;
   /** The council's price band for the area. */
   band: MarketBand;
 }
-export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, band: 2 };
+export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, roadPerM: null, band: 2 };
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
 const COORD_SCALE = 10; // 0.1m precision
@@ -167,6 +171,9 @@ function packSiteState(state: SiteState): number[] {
   out.push(state.bungalows, state.garages ? 1 : 0);
   for (const v of [salesPerSqm, buildPerSqm, affordablePercent, profitPercent]) out.push(...(v === null ? [0] : [1, v]));
   out.push(band);
+
+  // v9: what a metre of new road costs, and whether homes may face the road outside.
+  out.push(...(state.money.roadPerM === null ? [0] : [1, state.money.roadPerM]), state.faceRoad ? 1 : 0);
 
   return out;
 }
@@ -313,6 +320,9 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
   if (bungalowFlag) sizeMix.Medium = medium * 0.75;
   let garages = false;
   let money = DEFAULT_MONEY;
+  // An older link with its roads set keeps the homes it was sent with. Before
+  // v9 none could face the road outside once there was a new one.
+  let faceRoad = roadEnd === null;
   // Nothing left = an older auto-save.
   if (formatVersion >= 8 && rest[cursor] !== undefined) {
     const next = () => rest[cursor++];
@@ -322,7 +332,11 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     const band = next();
     if (![1, 2, 3, 4].includes(band) || given.some((v) => v === undefined || (v !== null && v < 0))) return null;
     const [salesPerSqm, buildPerSqm, affordablePercent, profitPercent] = given;
-    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, band: band as MarketBand };
+    // Missing = an older link or auto-save: our own figure.
+    const roadPerM = formatVersion >= 9 && next() === 1 ? next() : null;
+    if (roadPerM === undefined || (roadPerM !== null && !(roadPerM >= 0))) return null;
+    if (formatVersion >= 9 && rest[cursor] !== undefined) faceRoad = next() === 1;
+    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band as MarketBand };
   }
 
   return {
@@ -332,6 +346,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     sizeMix,
     bungalows,
     garages,
+    faceRoad,
     money,
     restrictions,
     floodOverrides,
@@ -375,8 +390,10 @@ function base64UrlDecode(s: string): string {
 // 8 = bungalow weight, garages and money assumptions appended last.
 // 7 = that road's bend and any side roads appended last — a v6 link
 // decodes to the same one straight road.
+// 9 = what a metre of new road costs, and whether homes may face the road
+// outside, appended last.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 8;
+export const HASH_FORMAT_VERSION = 9;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

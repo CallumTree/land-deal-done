@@ -1,40 +1,19 @@
 /// <reference lib="webworker" />
-// The actual Worker entry point — this file, and only this file, runs
-// inside the Web Worker, not the main thread. Instantiate it from a
-// client component with:
-//
-//   new Worker(new URL("../engine/worker-entry.ts", import.meta.url))
-//
-// Everything it calls (generateLayout, suggestEntrance) is unchanged, pure
-// engine code — the engine itself needed no changes to run here, per
-// its own doc comment in types.ts. This file is only the thin
-// self.onmessage glue.
+// Runs inside the worker, off the page's own thread. Everything it calls is
+// plain engine code: this is only the glue.
 
-import { generateLayout } from "./generateLayout";
 import { suggestEntrance } from "./autoEntrance";
-import type { WorkerRequestMessage, WorkerResponseMessage } from "./workerProtocol";
+import { generateLayout } from "./generateLayout";
+import type { EngineAnswer, EngineAsk } from "./workerProtocol";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
-ctx.onmessage = (e: MessageEvent<WorkerRequestMessage>) => {
-  const msg = e.data;
-  if (msg.kind === "layout") {
-    let response: WorkerResponseMessage;
-    try {
-      const output = generateLayout(msg.boundary, msg.entrance, msg.inputs);
-      response = { kind: "layout", requestId: msg.requestId, ok: true, output };
-    } catch (err) {
-      response = { kind: "layout", requestId: msg.requestId, ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-    ctx.postMessage(response);
-  } else {
-    let response: WorkerResponseMessage;
-    try {
-      const result = suggestEntrance(msg.boundary, msg.inputs, { maxCandidates: msg.maxCandidates });
-      response = { kind: "suggestEntrance", requestId: msg.requestId, ok: true, result };
-    } catch (err) {
-      response = { kind: "suggestEntrance", requestId: msg.requestId, ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-    ctx.postMessage(response);
+ctx.onmessage = ({ data: ask }: MessageEvent<EngineAsk>) => {
+  let answer: EngineAnswer;
+  try {
+    answer = { ok: true, result: ask.kind === "layout" ? generateLayout(ask.boundary, ask.entrance, ask.inputs) : suggestEntrance(ask.boundary, ask.inputs) };
+  } catch (e) {
+    answer = { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+  ctx.postMessage(answer);
 };

@@ -73,6 +73,7 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
     sizeMix: { Small: 1, Medium: 1, Large: 1, XL: 1 },
     bungalows: 0,
     garages: false,
+    faceRoad: true,
     money: DEFAULT_MONEY,
     restrictions: [
       {
@@ -224,7 +225,8 @@ test("the mix, garages and money assumptions survive the link and the auto-save"
     sizeMix: { Small: 3, Medium: 5, Large: 0, XL: 1 },
     bungalows: 2,
     garages: true,
-    money: { salesPerSqm: 3150, buildPerSqm: null, affordablePercent: 0, profitPercent: 17.5, band: 3 },
+    faceRoad: false,
+    money: { salesPerSqm: 3150, buildPerSqm: null, affordablePercent: 0, profitPercent: 17.5, roadPerM: 1650, band: 3 },
   };
   assert.deepStrictEqual(decodeHashToSiteState(encodeSiteStateToHash(sender)), sender);
   assert.deepStrictEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
@@ -245,6 +247,14 @@ test("a damaged v8 link is rejected, not misread", () => {
   for (const tail of [[0, 0, 0, 0, 0, 0, 9], [0, 0, 1, -5, 0, 0, 0, 2], [0, 0, 0, 0]]) {
     assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 8, ...good, ...tail]))), null, JSON.stringify(tail));
   }
+});
+
+// --- v9: the price of road, and homes facing the road outside ---
+
+test("an older link with its roads set keeps the homes it was sent with", () => {
+  const v8 = (road: number[]) => decodeHashToSiteState(b64url(JSON.stringify([-1, 8, ...V1_PAYLOAD, 0, 0, ...road, 0, 0, 0, 0, 0, 0, 2])));
+  assert.deepStrictEqual([v8([0])?.faceRoad, v8([1, 700, 810, 0, 0])?.faceRoad], [true, false]);
+  assert.equal(v8([0])?.money.roadPerM, null);
 });
 
 // --- Older formats still decode, with every flood zone on its default ---

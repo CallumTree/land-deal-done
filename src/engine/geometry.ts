@@ -117,6 +117,7 @@ export function distanceSquaredPointToSegment(p: BNGPoint, a: BNGPoint, b: BNGPo
 
 const ON_EDGE_TOLERANCE_M = 1e-6;
 const ON_EDGE_TOLERANCE_M_SQ = ON_EDGE_TOLERANCE_M * ON_EDGE_TOLERANCE_M;
+const ON_EDGE_BOX_M = 2 * ON_EDGE_TOLERANCE_M;
 
 /**
  * Standard ray-casting point-in-polygon test (boundary-inclusive, small
@@ -127,17 +128,25 @@ const ON_EDGE_TOLERANCE_M_SQ = ON_EDGE_TOLERANCE_M * ON_EDGE_TOLERANCE_M;
  * per call; see distanceSquaredPointToSegment.
  */
 export function pointInPolygon(point: BNGPoint, polygon: BNGPolygon): boolean {
-  const [px, py] = point;
+  const px = point[0];
+  const py = point[1];
   let inside = false;
   const n = polygon.length;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const [xi, yi] = polygon[i];
-    const [xj, yj] = polygon[j];
-    // On-edge counts as inside, within a small tolerance.
-    if (distanceSquaredPointToSegment(point, polygon[i], polygon[j]) < ON_EDGE_TOLERANCE_M_SQ) return true;
-    const intersects =
-      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-    if (intersects) inside = !inside;
+  let xj = polygon[n - 1][0];
+  let yj = polygon[n - 1][1];
+  for (let i = 0; i < n; i++) {
+    const xi = polygon[i][0];
+    const yi = polygon[i][1];
+    // On-edge counts as inside, within a small tolerance. Only worth
+    // measuring when the point is in the edge's own box.
+    if (
+      px > (xi < xj ? xi : xj) - ON_EDGE_BOX_M && px < (xi > xj ? xi : xj) + ON_EDGE_BOX_M &&
+      py > (yi < yj ? yi : yj) - ON_EDGE_BOX_M && py < (yi > yj ? yi : yj) + ON_EDGE_BOX_M &&
+      distanceSquaredPointToSegment(point, polygon[i], polygon[i === 0 ? n - 1 : i - 1]) < ON_EDGE_TOLERANCE_M_SQ
+    ) return true;
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+    xj = xi;
+    yj = yi;
   }
   return inside;
 }
@@ -367,6 +376,7 @@ function polygonBBox(polygon: BNGPolygon): BBox {
  */
 export function convexPolygonFullyInside(rect: BNGPolygon, polygon: BNGPolygon): boolean {
   const box = polygonBBox(polygon);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   // BBOX_EPSILON_M: a cheap, fast-path pre-filter — exact equality here
   // is too strict at BNG coordinate scale (~1e5-1e6). A vertex computed
   // via one path (e.g. rotated into the engine's local frame and back)
@@ -384,6 +394,10 @@ export function convexPolygonFullyInside(rect: BNGPolygon, polygon: BNGPolygon):
     if (x < box.minX - BBOX_EPSILON_M || x > box.maxX + BBOX_EPSILON_M || y < box.minY - BBOX_EPSILON_M || y > box.maxY + BBOX_EPSILON_M) {
       return false;
     }
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
   }
   for (const corner of rect) {
     if (!pointInPolygon(corner, polygon)) return false;
@@ -393,6 +407,8 @@ export function convexPolygonFullyInside(rect: BNGPolygon, polygon: BNGPolygon):
   for (let i = 0; i < n; i++) {
     const pa = polygon[i];
     const pb = polygon[(i + 1) % n];
+    // An edge clear of the rectangle's own box can't cross it.
+    if ((pa[0] < x0 && pb[0] < x0) || (pa[0] > x1 && pb[0] > x1) || (pa[1] < y0 && pb[1] < y0) || (pa[1] > y1 && pb[1] > y1)) continue;
     for (let j = 0; j < m; j++) {
       const ra = rect[j];
       const rb = rect[(j + 1) % m];
@@ -404,33 +420,31 @@ export function convexPolygonFullyInside(rect: BNGPolygon, polygon: BNGPolygon):
 
 /** SAT overlap test for two convex polygons. True if they overlap (touching edges do not count as overlap). */
 export function convexPolygonsOverlap(a: BNGPolygon, b: BNGPolygon): boolean {
-  for (const poly of [a, b]) {
-    const n = poly.length;
-    for (let i = 0; i < n; i++) {
-      const p1 = poly[i];
-      const p2 = poly[(i + 1) % n];
-      const edge = sub(p2, p1);
-      const axis: BNGPoint = normalize([edge[1], -edge[0]]);
+  return !separatedAlong(a, a, b) && !separatedAlong(b, a, b);
+}
 
-      let minA = Infinity;
-      let maxA = -Infinity;
-      for (const pt of a) {
-        const proj = dot(pt, axis);
-        minA = Math.min(minA, proj);
-        maxA = Math.max(maxA, proj);
-      }
-      let minB = Infinity;
-      let maxB = -Infinity;
-      for (const pt of b) {
-        const proj = dot(pt, axis);
-        minB = Math.min(minB, proj);
-        maxB = Math.max(maxB, proj);
-      }
-      const eps = 1e-6;
-      if (maxA <= minB + eps || maxB <= minA + eps) return false; // separating axis found
+/** Is there a gap between the two along any direction square to one of `edges`' sides? */
+function separatedAlong(edges: BNGPolygon, a: BNGPolygon, b: BNGPolygon): boolean {
+  const n = edges.length;
+  for (let i = 0; i < n; i++) {
+    const p1 = edges[i];
+    const p2 = edges[(i + 1) % n];
+    const [ax, ay] = normalize([p2[1] - p1[1], -(p2[0] - p1[0])]);
+    let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+    for (let k = 0; k < a.length; k++) {
+      const proj = a[k][0] * ax + a[k][1] * ay;
+      if (proj < minA) minA = proj;
+      if (proj > maxA) maxA = proj;
     }
+    for (let k = 0; k < b.length; k++) {
+      const proj = b[k][0] * ax + b[k][1] * ay;
+      if (proj < minB) minB = proj;
+      if (proj > maxB) maxB = proj;
+    }
+    const eps = 1e-6;
+    if (maxA <= minB + eps || maxB <= minA + eps) return true;
   }
-  return true;
+  return false;
 }
 
 /** Minimum distance between two polygons (0 if they touch or overlap). Checks every vertex of each against every edge of the other. */

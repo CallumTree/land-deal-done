@@ -1,18 +1,11 @@
-// Message protocol between the main thread and the engine's Web Worker.
-// Pure data types only — no DOM/Worker globals referenced here, so this
-// file can be imported from both the main thread (React hooks) and the
-// worker entry point itself without pulling in "webworker" lib types on
-// the main-thread side.
+// What the page and the engine's workers say to each other. Plain data only,
+// so both sides can import it.
 
-import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "./types";
 import type { EntranceSuggestion } from "./autoEntrance";
+import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "./types";
 
-export type WorkerRequestMessage =
-  | { kind: "layout"; requestId: string; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs }
-  | { kind: "suggestEntrance"; requestId: string; boundary: BNGPolygon; inputs: EngineInputs; maxCandidates?: number };
+export type EngineAsk =
+  | { kind: "layout"; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs }
+  | { kind: "entrance"; boundary: BNGPolygon; inputs: EngineInputs };
 
-export type WorkerResponseMessage =
-  | { kind: "layout"; requestId: string; ok: true; output: EngineOutput }
-  | { kind: "layout"; requestId: string; ok: false; error: string }
-  | { kind: "suggestEntrance"; requestId: string; ok: true; result: EntranceSuggestion }
-  | { kind: "suggestEntrance"; requestId: string; ok: false; error: string };
+export type EngineAnswer = { ok: true; result: EngineOutput | EntranceSuggestion } | { ok: false; error: string };

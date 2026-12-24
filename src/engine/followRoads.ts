@@ -1,0 +1,127 @@
+// Keeps a design's roads when the land changes under them. While someone
+// drags a corner of the site, the roads stay the shape they were and grow or
+// shrink with the edge, so the layout moves with their hand instead of being
+// redesigned from nothing on every frame.
+//
+// Any frame of reference works, as long as everything given is in the same one.
+
+import * as geo from "./geometry";
+import { layRoads, pathAt, pathLength, SECOND_ENTRANCE } from "./roadPath";
+import { checkRoads, MIN_SIDE_ROAD_M } from "./userRoads";
+import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
+
+interface Roads {
+  end: BNGPoint;
+  bend: BNGPoint | null;
+  sideRoads: SideRoad[];
+}
+
+/** A road ending further than this from the edge was stopped for some other reason, so the edge moving doesn't stretch it. */
+const REACHES_EDGE_M = 30;
+/** Tried in this order: swing round a little before giving up length. */
+const ADJUST = [1, 0.97, 0.93, 0.88, 0.82, 0.75, 0.66, 0.55, 0.43, 0.3].flatMap((k) => [0, 1.5, -1.5, 3, -3, 6, -6, 10, -10].map((deg) => ({ k, turn: (deg * Math.PI) / 180 })));
+
+/** How far you can go from `from` along `dir` before crossing one of these outlines. 0 = never crosses. */
+export function runTo(outlines: BNGPolygon[], from: BNGPoint, dir: BNGPoint): number {
+  let hit = Infinity;
+  const far = geo.add(from, dir);
+  for (const ring of outlines) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const p = geo.lineIntersection(from, far, a, b);
+      if (!p) continue;
+      const d = geo.dot(geo.sub(p, from), dir);
+      if (d > 1 && d < hit && geo.distancePointToSegment(p, a, b) < 1e-3) hit = d;
+    }
+  }
+  return hit === Infinity ? 0 : hit;
+}
+
+/** Where an entrance goes when the edge it's on is moved: the same way along the same side. */
+export function followEntrance(entrance: BNGPoint, was: BNGPolygon, now: BNGPolygon): BNGPoint {
+  const on = (ring: BNGPolygon, i: number): { point: BNGPoint; t: number; offM: number } => {
+    const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+    const side = geo.sub(b, a);
+    const sq = geo.dot(side, side);
+    const t = sq === 0 ? 0 : Math.max(0, Math.min(1, geo.dot(geo.sub(entrance, a), side) / sq));
+    const point = geo.add(a, geo.scale(side, t));
+    return { point, t, offM: geo.length(geo.sub(entrance, point)) };
+  };
+  const nearest = (ring: BNGPolygon) => ring.map((_, i) => ({ i, ...on(ring, i) })).reduce((x, y) => (y.offM < x.offM ? y : x));
+  const { i, t } = nearest(was);
+  // A corner added or taken away: the sides aren't the same ones any more.
+  if (was.length !== now.length) return nearest(now).point;
+  return geo.add(now[i], geo.scale(geo.sub(now[(i + 1) % now.length], now[i]), t));
+}
+
+/**
+ * The same roads on changed land, or null when even the main road no longer
+ * fits. Side roads that no longer fit are left out, with any roads off them.
+ */
+export function followRoads(
+  was: Roads & { entrance: BNGPoint; boundary: BNGPolygon },
+  now: { entrance: BNGPoint; boundary: BNGPolygon; nothingHere: BNGPolygon[]; secondEntrance?: BNGPoint }
+): Roads | null {
+  const oldPaths = layRoads(was.entrance, was.end, was.bend, was.sideRoads, now.secondEntrance);
+  const oldEdges = [was.boundary, ...now.nothingHere];
+  const newEdges = [now.boundary, ...now.nothingHere];
+
+  /** The old road, started from `start` and as long as the new land lets it be, times `k`. */
+  const carry = (path: BNGPoint[], bend: BNGPoint | null, start: BNGPoint, moved: boolean, { k, turn }: (typeof ADJUST)[number]): { end: BNGPoint; bend: BNGPoint | null } => {
+    const [from, end] = [path[0], path[path.length - 1]];
+    const across = geo.sub(end, from);
+    const lengthM = geo.length(across);
+    // The entrance can be dragged about while the far end stays put. A side road moves as a whole.
+    const to = moved ? geo.sub(end, start) : across;
+    const dir = geo.rotateAround(geo.normalize(to), [0, 0], turn);
+    const gapM = runTo(oldEdges, from, geo.normalize(across)) - lengthM;
+    const roomM = runTo(newEdges, start, dir);
+    const wantedM = moved ? geo.length(to) : lengthM;
+    const reachM = gapM < REACHES_EDGE_M ? roomM - Math.max(0.5, gapM) : Math.min(wantedM, roomM - 0.5);
+    const newM = (moved && geo.length(geo.sub(start, from)) > 0.05 ? Math.min(reachM, Math.max(wantedM, lengthM)) : reachM) * k;
+    const size = newM / lengthM;
+    if (!bend) return { end: geo.add(start, geo.scale(dir, newM)), bend: null };
+    // Turn and stretch the bend with the line from start to end.
+    const [c, s] = [geo.dot(across, dir) / lengthM, (across[0] * dir[1] - across[1] * dir[0]) / lengthM];
+    const b = geo.sub(bend, from);
+    return { end: geo.add(start, geo.scale(dir, newM)), bend: geo.add(start, geo.scale([b[0] * c - b[1] * s, b[0] * s + b[1] * c], size)) };
+  };
+  const fits = (r: Roads) => checkRoads(layRoads(now.entrance, r.end, r.bend, r.sideRoads, now.secondEntrance), r.sideRoads, now.boundary, now.nothingHere).fault === null;
+
+  let roads: Roads | null = null;
+  for (const how of ADJUST) {
+    const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [] };
+    if (fits(main)) {
+      roads = main;
+      break;
+    }
+  }
+  if (!roads) return null;
+
+  /** Old road number to new, for side roads that leave side roads. */
+  const index = new Map([[0, 0], [SECOND_ENTRANCE, SECOND_ENTRANCE]]);
+  for (let i = 0; i < was.sideRoads.length; i++) {
+    const old = was.sideRoads[i];
+    const from = index.get(old.from);
+    if (from === undefined || (from === SECOND_ENTRANCE && !now.secondEntrance)) continue;
+    const parent: BNGPoint[] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, now.secondEntrance)[Math.max(0, from)];
+    // Keep its place on the ground, not its fraction, when the road it leaves grows or shrinks.
+    const oldParent = oldPaths[Math.max(0, old.from)];
+    const alongM = old.at * pathLength(oldParent);
+    const at = old.at >= 0.999 ? 1 : Math.min(1, alongM / pathLength(parent));
+    const start = from === SECOND_ENTRANCE ? now.secondEntrance! : pathAt(parent, at * pathLength(parent)).point;
+    for (const how of ADJUST) {
+      const next: SideRoad = { from, at, ...bare(carry(oldPaths[i + 1], old.bend ?? null, start, false, how)) };
+      if (geo.length(geo.sub(next.end, start)) < MIN_SIDE_ROAD_M) continue;
+      const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, next] };
+      if (!fits(tried)) continue;
+      roads = tried;
+      index.set(i + 1, roads.sideRoads.length);
+      break;
+    }
+  }
+  return roads;
+}
+
+const bare = ({ end, bend }: { end: BNGPoint; bend: BNGPoint | null }) => (bend ? { end, bend } : { end });

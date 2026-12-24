@@ -44,6 +44,8 @@ jobs:
       # moved, always checked.
       - run: npm run test:road
       - run: npm run test:hand-roads
+      # Dragging a corner or the entrance: the roads follow and every frame is legal.
+      - run: npm run test:follow
       # Always prints the full % with homes / cause breakdown (an
       # informational report, never gates CI on its own) — exits non-
       # zero ONLY if a returned layout breaks an independently-checked

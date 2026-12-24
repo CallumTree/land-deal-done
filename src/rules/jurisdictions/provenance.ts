@@ -6,6 +6,7 @@
 
 import { homeGiaM2 } from "../../engine/rules";
 import { BUILT_NEARBY } from "./builtNearby";
+import { ROAD_PER_M, ROAD_RATE_SOURCE, USUAL_ROAD_M_PER_HOME } from "../roadRates";
 import { classifySource, type SchemeSizeBand, type MarketBand } from "./types";
 import type { ResolvedJurisdiction } from "./index";
 
@@ -39,7 +40,13 @@ export function appraisalProvenance(
     push("design-fees", "Design and professional fees", `${sizeRow.designFeesPercent.value}% of building costs`, sizeRow.designFeesPercent.source);
     push("finance-rate", "Finance", `${sizeRow.financeRatePercentPA.value}% a year`, sizeRow.financeRatePercentPA.source);
     push("profit", "Target profit", `${sizeRow.developerProfitPercentGDV.value}% of sales`, sizeRow.developerProfitPercentGDV.source);
-    push("external-works", "Roads and external works", `£${sizeRow.externalWorksPerDwelling.value.toLocaleString()} a home`, sizeRow.externalWorksPerDwelling.source);
+    push("roads", "New roads", `£${ROAD_PER_M.toLocaleString()} a metre`, ROAD_RATE_SOURCE);
+    push(
+      "external-works",
+      "Drives, gardens and connections",
+      `£${Math.round(sizeRow.externalWorksPerDwelling.value - USUAL_ROAD_M_PER_HOME * ROAD_PER_M).toLocaleString()} a home`,
+      `Approximated: £${sizeRow.externalWorksPerDwelling.value.toLocaleString()} a home for all external works, less a usual ${USUAL_ROAD_M_PER_HOME} m of road, which is priced off the layout instead. ${sizeRow.externalWorksPerDwelling.source}`
+    );
     push("s106", "Section 106 contributions", `£${sizeRow.s106PerDwelling.value.toLocaleString()} a home`, sizeRow.s106PerDwelling.source);
     push("suds", "Sustainable drainage", `£${local.sudsPerDwelling.value.toLocaleString()} a home`, local.sudsPerDwelling.source);
     push("contingency", "Contingency", `${local.contingencyPercent.value}%`, local.contingencyPercent.source);

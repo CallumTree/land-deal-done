@@ -16,13 +16,13 @@ export const metadata: Metadata = {
 const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+location.hash)`;
 
 /**
- * Same land and the same mix of homes as the real plan, run 23 December
- * 2026: test-sites/LIKELY-SCHEME-TEST.md and the scorecard in CLAUDE.md.
+ * Same land and the same mix of homes as the real plan, run 24 December
+ * 2026 with scripts/own-mix.ts. Run it again after any change to the engine.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 117, note: "Its 10 flats are left out" },
-  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 75 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 44, note: "Recommended for approval. Its 8 flats are left out" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 120, note: "Its 10 flats are left out, and stand on some of the land" },
+  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 83 },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 54, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
@@ -78,7 +78,7 @@ export default function FrontPage() {
           <dl className="mt-8 grid border-t border-ink md:grid-cols-2 md:gap-x-12">
             <Answer q="How many homes fit?">Thousands of road patterns are tried and the best kept. Move a corner, bend a road or change the mix and it all updates.</Answer>
             <Answer q="Would the council approve that many?">Your layout is set beside what’s been approved nearby, home for home, so a big number doesn’t fool you.</Answer>
-            <Answer q="Does it pay?">Every cost is measured off the layout, from building the homes down to what’s left for the land. Change any figure to your own.</Answer>
+            <Answer q="Does it pay?">The homes and the roads are measured off the layout and costed, right down to what’s left for the land. Change any figure to your own.</Answer>
             <Answer q="Can I show someone?">A report with the plan drawn to scale, the costs, the rules and where every figure came from.</Answer>
           </dl>
         </section>
@@ -88,7 +88,7 @@ export default function FrontPage() {
             <div>
               <h2 className="wide text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">Tested against real schemes</h2>
               <p className="mt-5 text-base leading-relaxed text-ink-2">
-                We gave Arnor the same land and the same mix of homes as real planning schemes, then compared the count. It came within 13% each time, over on two and under on two.
+                We gave Arnor the same land and the same mix of homes as real planning schemes, then compared the count. It’s about level on two and over on two. A real scheme also gives way to things a map doesn’t show, so read a high count as the most to expect.
               </p>
             </div>
             <table className="w-full self-start text-base">

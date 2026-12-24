@@ -8,7 +8,7 @@ import { geo, rules } from "../src/engine";
 import type { InvariantResult } from "./invariants";
 
 export interface CheckContext {
-  /** The site less its offset. */
+  /** Where houses may stand: the site less a strip round the edge. */
   buildable: BNGPolygon;
   /** Share of the site to leave open, 0 to 1. */
   openShare: number;
@@ -68,8 +68,10 @@ const nearer = (a: BNGPolygon, b: BNGPolygon, gap: number) =>
 
 /** A road and its pavements, piece by piece. Ends are flat: a home or a green may stand beside the end of a road. */
 const corridor = (line: BNGPoint[]) =>
-  segments(line).map(([a, b]): BNGPolygon => {
-    const n = geo.scale([-(b[1] - a[1]) / dist(a, b), (b[0] - a[0]) / dist(a, b)], FRONT - 0.02);
+  segments(line).map(([a, end], i, all): BNGPolygon => {
+    const n = geo.scale([-(end[1] - a[1]) / dist(a, end), (end[0] - a[0]) / dist(a, end)], FRONT - 0.02);
+    // The same 2cm off the far end as off the sides.
+    const b = i === all.length - 1 ? geo.add(end, geo.scale(geo.sub(a, end), 0.02 / dist(a, end))) : end;
     return [geo.add(a, n), geo.add(b, n), geo.sub(b, n), geo.sub(a, n)];
   });
 
@@ -206,6 +208,17 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (inAt && latest > rules.ROAD_WIDTH_M * 0.85) fault(/outside the site|along the edge/, false, `${which} takes ${latest.toFixed(1)}m to get on site`);
     if (outside > 0 || poke) fault(/outside the site|along the edge/, outside > 0.41, `${which} leaves the site`);
 
+    // Room to walk beside it: 2m clear on one side or the other, past the mouth.
+    const sideClear = ({ p, dir }: Walk, x: number) => geo.pointInPolygon([p[0] - dir[1] * x, p[1] + dir[0] * x], boundary);
+    let noPath = 0;
+    let longest = 0;
+    for (const a of w) {
+      if (a.along < rules.ROAD_WIDTH_M + 0.5 || a.along > lengthM - 0.5) continue;
+      noPath = sideClear(a, FRONT - 0.05) || sideClear(a, -FRONT + 0.05) ? 0 : noPath + 0.5;
+      longest = Math.max(longest, noPath);
+    }
+    if (w.some((a) => a.along >= rules.ROAD_WIDTH_M - 0.5 && !sideClear(a, FRONT + 0.05) && !sideClear(a, -FRONT - 0.05))) fault(/room for a pavement/, longest > 1.5, `${which} has no room for a pavement`);
+
     let tight = Infinity;
     for (let k = 4; k + 4 < w.length; k++) tight = Math.min(tight, radius(w[k - 4].p, w[k].p, w[k + 4].p));
     // Measured over 4m of a line drawn in 2.5m pieces, so good to about a fifth.
@@ -317,13 +330,22 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   let zones: string | null = null;
   let facing: string | null = null;
   const allowed = new Map(ctx.types.map((t) => [t.type, t.giaM2]));
+  // Pulled in by a tenth of a millimetre: a garden fence right on the boundary can read as over it through rounding alone.
+  const nudgedIn = (shape: BNGPolygon): BNGPolygon => {
+    const c = mean(shape);
+    return shape.map((q) => geo.add(q, geo.scale(geo.sub(c, q), 1e-4 / dist(q, c))));
+  };
   plots.forEach((p, i) => {
     const out = back(p);
     const forward = geo.scale(out, -1);
-    if (!geo.convexPolygonFullyInside(p.plotBng, ctx.buildable)) site = `${p.id} leaves the buildable area.`;
+    if (!geo.convexPolygonFullyInside(nudgedIn(p.plotBng), boundary)) site = `${p.id} leaves the site.`;
+    if (!geo.convexPolygonFullyInside(nudgedIn(p.footprintBng), ctx.buildable) || (p.garageBng && !geo.convexPolygonFullyInside(nudgedIn(p.garageBng), ctx.buildable))) site = `${p.id}'s house is too close to the edge of the site.`;
+    // Facing the road outside: its whole front lies along the side the entrance is on.
+    const frontEdge = [...p.plotBng].sort((a, b) => geo.dot(b, forward) - geo.dot(a, forward)).slice(0, 2);
+    const facesOutside = inputs.faceExistingRoad !== false && accessAt(entrance).some(([a, b]) => frontEdge.every((q) => geo.distancePointToSegment(q, a, b) < 0.01));
     const strip = beyond(p.plotBng, forward, rules.PAVEMENT_WIDTH_M);
-    if (!geo.convexPolygonFullyInside(strip, boundary)) pavement = `The pavement outside ${p.id} leaves the site.`;
-    let fronts = false;
+    if (!facesOutside && !geo.convexPolygonFullyInside(strip, boundary)) pavement = `The pavement outside ${p.id} leaves the site.`;
+    let fronts = facesOutside;
     lines.forEach((_, r) => {
       const d = toRoad(p.plotBng, r, FRONT + rules.PAVEMENT_WIDTH_M);
       if (d < FRONT && corridors[r].some((s) => geo.convexPolygonsOverlap(p.plotBng, s))) overlap = `${p.id} is on road ${r + 1} or its pavement.`;
@@ -338,9 +360,9 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (!fronts) front = `${p.id} doesn't front a road.`;
     for (const h of heads) {
       if (geo.convexPolygonsOverlap(p.plotBng, h)) overlap = `${p.id} is on a turning circle.`;
-      if (geo.convexPolygonsOverlap(strip, h)) pavement = `The pavement outside ${p.id} is on a turning circle.`;
+      if (!facesOutside && geo.convexPolygonsOverlap(strip, h)) pavement = `The pavement outside ${p.id} is on a turning circle.`;
     }
-    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(p.plotBng, z) || geo.convexPolygonsOverlap(strip, z))) zones = `${p.id} is on "Nothing here" land.`;
+    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(p.plotBng, z) || (!facesOutside && geo.convexPolygonsOverlap(strip, z)))) zones = `${p.id} is on "Nothing here" land.`;
     if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.footprintBng, z))) zones = `${p.id}'s house is in a keep-clear zone.`;
     if (p.garageBng && ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.garageBng!, z))) zones = `${p.id}'s garage is in a keep-clear zone.`;
 
@@ -378,7 +400,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       if (j > i && nearer(p.plotBng, q.plotBng, p.blockId === q.blockId ? 0 : sideGap - 0.01)) overlap = `${p.id} and ${q.id} overlap or have no gap.`;
     });
   });
-  report("inside-boundary", "All plots inside the buildable area", site);
+  report("inside-boundary", "Every plot on the site, every house clear of its edge", site);
   report("no-overlaps", "No home on another home, a road, a pavement or a turning circle", overlap);
   report("frontage", "Every home fronts a road, right behind its pavement", front);
   report("pavement", "Full-width pavement outside every home", pavement);
@@ -411,11 +433,11 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     const houseFront = FRONT + rules.PARKING_SPACE_DEPTH_M;
     const back1 = houseFront + f.depthM + garden + SPARE;
     const plot = rect(FRONT, back1);
-    if (!geo.convexPolygonFullyInside(plot, ctx.buildable)) return false;
     const withPavement = rect(HALF, back1);
     if (!geo.convexPolygonFullyInside(withPavement, boundary) || heads.some((h) => geo.convexPolygonsOverlap(withPavement, h))) return false;
     if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(withPavement, z))) return false;
     const house = rect(houseFront - SPARE, houseFront + f.depthM + SPARE);
+    if (!geo.convexPolygonFullyInside(house, ctx.buildable)) return false;
     if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(house, z))) return false;
     if (greens.some((g) => geo.convexPolygonsOverlap(plot, g))) return false;
     if (plots.some((q) => nearer(plot, q.plotBng, sideGap))) return false;

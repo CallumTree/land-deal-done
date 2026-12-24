@@ -164,8 +164,23 @@ export interface EngineInputs {
   profitPercent?: number;
   /** £ per m² used to estimate build cost, overriding the resolved jurisdiction's own sourced default for this scheme-size band. */
   buildCostPerSqm?: number;
+  /** £ for each metre of new road with its pavements. Omit for ours (rules/roadRates.ts). */
+  roadCostPerM?: number;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
-  effort?: { tries: number; timeBudgetMs: number };
+  effort?: {
+    tries: number;
+    timeBudgetMs: number;
+    /** Searches with different numbers look in different places, so several can run side by side. */
+    seed?: number;
+  };
+  /**
+   * A design to carry on from, and the land it was made for. A quick preview
+   * keeps its roads, fitted to the land as it is now. A full search tries it
+   * alongside everything else and only moves off it for something clearly better.
+   */
+  /** Homes may face the road outside, along the side the entrance is on, each with its own drive. Omit = yes. The user says no where it's a main road or doesn't run along that side. */
+  faceExistingRoad?: boolean;
+  startFrom?: { plan: RoadPlan; boundary: BNGPolygon; entrance: BNGPoint; arrangement?: EngineOutput["arrangement"] };
   /**
    * "full" (default): search every candidate position at the normal
    * 0.5m step, trying every house type's fallback cascade at each one —
@@ -237,7 +252,7 @@ export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInpu
 
 /** One of the engine's own road designs. */
 export interface DesignOption {
-  label: "Most homes" | "Least road" | "Most green";
+  label: "Best value" | "Most homes" | "Most green";
   homes: number;
   /** Length of new road, m. */
   roadM: number;
@@ -289,7 +304,7 @@ export interface LayoutResult {
 
 /** One line of the appraisal, from sales value down to land. */
 export interface CostLine {
-  id: "build" | "externals" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
+  id: "build" | "roads" | "externals" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
   label: string;
   amount: number;
   /** How it was worked out, e.g. "£1,650/m² x 8,420 m²". */
@@ -314,7 +329,7 @@ export interface Metrics {
   /** Everything taken off the sales value to get to residualLandValue. They add up exactly. */
   costLines: CostLine[];
   /** The sales price, build cost, affordable share and profit this appraisal really used. */
-  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number };
+  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number };
   /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
   landValueNeeded: number | null;
   /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */
@@ -400,4 +415,8 @@ export interface EngineOutput {
   plan?: RoadPlan;
   /** The engine's best designs, the one shown first. Absent when the roads were placed by hand. */
   options?: DesignOption[];
+  /** What the search ranks designs by. Only comparable between designs for the same land and mix. */
+  score?: number;
+  /** How the roads were filled, so a preview can fill them the same way. */
+  arrangement?: { sideRoadsFirst: boolean; heads: number[] };
 }

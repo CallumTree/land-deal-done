@@ -106,6 +106,8 @@ interface SiteCanvasProps {
   /** The site's roads, when there are any to drag. null = only the entrance can move. */
   roads: HandRoads | null;
   onRoadsChange: (roads: HandRoads) => void;
+  /** The roads are fixed: dragging the entrance bends them. Otherwise it only moves the entrance. */
+  roadsAreSet: boolean;
   /** The highlighted side road (1 = the first), or null. */
   selectedRoad: number | null;
   onSelectRoad: (road: number | null) => void;
@@ -342,7 +344,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
           moveRoads?.(addSideRoad(held.base, held.from, held.at, latest));
         } else {
           const isEntrance = held.handle.road === 0 && held.handle.part === "start";
-          moveRoads?.(moveHandle(held.base, held.handle, isEntrance ? nearestPointOnPolygon(latest, b) : latest));
+          if (isEntrance && !propsRef.current.roadsAreSet) moveEntrance?.(nearestPointOnPolygon(latest, b));
+          else moveRoads?.(moveHandle(held.base, held.handle, isEntrance ? nearestPointOnPolygon(latest, b) : latest));
         }
       }
       roadHandles = new PointerInteraction({
@@ -451,7 +454,14 @@ export function SiteCanvas(props: SiteCanvasProps) {
         if (l && !problem) {
           const drawn = roads && like ? { ...l, roads: lines.map((centerlineBng) => ({ ...like, centerlineBng })) } : l;
           const pavement = fill(c.pavement);
-          for (const rings of pavementPolygons(drawn, b, zones.map((z) => z.polygon))) paint(rings, pavement);
+          // Cutting them to shape is the slowest part of drawing the map. Roads
+          // and homes go on top anyway, so mid-drag plain strips will do.
+          if (isDraggingRef.current) {
+            for (const r of drawn.roads) {
+              const strip = roadOutline(r.centerlineBng, r.widthM + 2 * r.pavementWidthM);
+              if (strip) paint([strip], pavement);
+            }
+          } else for (const rings of pavementPolygons(drawn, b, zones.map((z) => z.polygon))) paint(rings, pavement);
         }
         if (like) {
           lines.forEach((line, i) => {

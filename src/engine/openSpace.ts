@@ -140,9 +140,16 @@ function cheapestGreen(
       const [j0, j1] = [Math.min(...s.map((p) => p[1])), Math.max(...s.map((p) => p[1]))].map((y) => Math.floor((y - y0) / cell));
       for (let j = Math.max(0, j0); j <= Math.min(h - 1, j1); j++) {
         for (let i = Math.max(0, i0); i <= Math.min(w - 1, i1); i++) {
+          if (on[j * w + i]) continue;
           const x = x0 + (i + 0.5) * cell;
           const y = y0 + (j + 0.5) * cell;
-          if (s.every((a, k) => (s[(k + 1) % s.length][0] - a[0]) * (y - a[1]) - (s[(k + 1) % s.length][1] - a[1]) * (x - a[0]) >= 0)) on[j * w + i] = 1;
+          let covered = true;
+          for (let k = 0; k < s.length && covered; k++) {
+            const a = s[k];
+            const b = s[k + 1 === s.length ? 0 : k + 1];
+            covered = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
+          }
+          if (covered) on[j * w + i] = 1;
         }
       }
     };
@@ -162,8 +169,9 @@ function cheapestGreen(
         to[(j + 1) * (w + 1) + i + 1] = to[j * (w + 1) + i + 1] + row;
       }
     }
-    const total = (t: Int32Array, i: number, j: number, a: number, b: number) =>
-      t[(j + b) * (w + 1) + i + a] - t[j * (w + 1) + i + a] - t[(j + b) * (w + 1) + i] + t[j * (w + 1) + i];
+    const W = w + 1;
+    const total = (t: Int32Array, i: number, j: number, a: number, b: number) => t[(j + b) * W + i + a] - t[j * W + i + a] - t[(j + b) * W + i] + t[j * W + i];
+    const { no: noSum, homes: homeSum, street: streetSum } = sums;
     for (const long of [1, 1.8, 1 / 1.8]) {
       const sx = Math.sqrt(needed * long);
       const sy = needed / sx;
@@ -172,12 +180,14 @@ function cheapestGreen(
       const b = Math.ceil(sy / cell);
       for (let j = 0; j + b <= h; j++) {
         for (let i = 0; i + a <= w; i++) {
-          if (total(sums.no, i, j, a, b) > 0) continue;
+          const lo = j * W + i;
+          const hi = lo + b * W;
+          if (noSum[hi + a] - noSum[lo + a] - noSum[hi] + noSum[lo] > 0) continue;
+          const cost = homeSum[hi + a] - homeSum[lo + a] - homeSum[hi] + homeSum[lo];
+          if (cost > least + 2) continue;
           // On a street, not shut in behind back gardens.
           const [i0, j0] = [Math.max(0, i - near), Math.max(0, j - near)];
-          if (total(sums.street, i0, j0, Math.min(w, i + a + near) - i0, Math.min(h, j + b + near) - j0) === 0) continue;
-          const cost = total(sums.homes, i, j, a, b);
-          if (cost > least + 2) continue;
+          if (total(streetSum, i0, j0, Math.min(w, i + a + near) - i0, Math.min(h, j + b + near) - j0) === 0) continue;
           least = Math.min(least, cost);
           const [x, y] = [x0 + (i + a / 2) * cell, y0 + (j + b / 2) * cell];
           const corner = (p: number, q: number): BNGPoint => geo.add(geo.scale(u, x + (p * sx) / 2), geo.scale(v, y + (q * sy) / 2));
