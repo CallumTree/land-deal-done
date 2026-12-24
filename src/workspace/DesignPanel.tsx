@@ -11,7 +11,7 @@ import { homeColour, mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
 import { Block, Button, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
 import { Icon } from "@/ui/icons";
-import { plural } from "@/ui/format";
+import { gbpShort, plural } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
 import type { Site } from "./useSite";
 
@@ -221,7 +221,8 @@ function Schedule({ s }: { s: Site }) {
           <tr className="border-b border-rule [&>th]:pb-1.5 [&>th]:font-normal">
             <th scope="col">Type</th>
             <th scope="col" className="text-right">Homes</th>
-            <th scope="col" className="text-right">Each</th>
+            <th scope="col" className="text-right">Size</th>
+            {s.needs !== "price" && <th scope="col" className="text-right">Sells for</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-rule">
@@ -235,6 +236,7 @@ function Schedule({ s }: { s: Site }) {
               </td>
               <td className="text-right font-medium">{r.count}</td>
               <td className="text-right text-ink-2">{Math.round(r.size)} m²</td>
+              {s.needs !== "price" && <td className="text-right">{gbpShort(s.metrics?.priceEach[r.type] ?? 0)}</td>}
             </tr>
           ))}
         </tbody>
@@ -243,6 +245,7 @@ function Schedule({ s }: { s: Site }) {
             <td>Total</td>
             <td className="text-right">{s.homes}</td>
             <td className="text-right">{Math.round(s.metrics?.totalGiaM2 ?? 0).toLocaleString("en-GB")} m²</td>
+            {s.needs !== "price" && <td />}
           </tr>
         </tfoot>
       </table>

@@ -70,7 +70,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   };
 
   const m = s.metrics!;
-  const pages = s.pricesKnown ? 5 : 4;
+  const pages = s.needs ? 4 : 5;
   const footer = { title, date, pages };
   return createPortal(
     <div data-report role="dialog" aria-modal="true" aria-label={`Report: ${title}`} className="fixed inset-0 z-50 flex flex-col bg-board print:static print:block print:bg-white">
@@ -94,7 +94,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
               <Cell label="Homes">{s.homes}</Cell>
               <Cell label="Site">{hectares(s.areaM2)} ha</Cell>
               <Cell label="Homes per hectare">{Math.round(s.homes / s.areaHa)}</Cell>
-              <Cell label="Left for the land">{s.pricesKnown ? gbpShort(m.residualLandValue) : "No price given"}</Cell>
+              <Cell label="Left for the land">{s.needs ? "Not worked out" : gbpShort(m.residualLandValue)}</Cell>
             </div>
             <div className="grid grid-cols-4 border-x border-b border-ink">
               <Cell small label="Drawing">Feasibility layout</Cell>
@@ -144,11 +144,11 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
               <li>What’s in the ground. Trees, sewers, soil, ecology and levels all need surveys, and can cut the number of homes.</li>
               <li>The real cash flow. Finance is one year’s interest on the costs. Land tax isn’t included.</li>
               {s.homes < 10 && <li>Any payment towards affordable homes elsewhere, which small sites are usually asked for.</li>}
-              {s.elsewhere && <li>{s.place!.council}’s own rules and costs. Unless changed, the figures here are Pembrokeshire’s.</li>}
+              {s.elsewhere && <li>{s.place!.council}’s own rules, building costs and charges on new homes. Unless changed, the figures here are Pembrokeshire’s.</li>}
             </ul>
           </Sheet>
 
-          {s.pricesKnown && (
+          {!s.needs && (
             <Sheet n={4} {...footer}>
               <H>The money</H>
               {m.viable !== null && m.landValueNeeded !== null && !s.elsewhere && (
@@ -234,8 +234,9 @@ function Homes({ s }: { s: Site }) {
           <th>Type</th>
           <th className="text-right">Homes</th>
           <th className="text-right">Share</th>
-          <th className="text-right">Each</th>
+          <th className="text-right">Size</th>
           <th className="text-right">All</th>
+          {s.needs !== "price" && <th className="text-right">Sells for</th>}
         </tr>
       </thead>
       <tbody>
@@ -252,6 +253,7 @@ function Homes({ s }: { s: Site }) {
             <td className="text-right">{Math.round((r.count / s.homes) * 100)}%</td>
             <td className="text-right">{Math.round(r.size)} m²</td>
             <td className="text-right">{Math.round(r.size * r.count).toLocaleString("en-GB")} m²</td>
+            {s.needs !== "price" && <td className="text-right">{gbpShort(s.metrics!.priceEach[r.type] ?? 0)}</td>}
           </tr>
         ))}
         <tr className="border-t border-ink font-semibold [&>td]:pt-1.5">
@@ -260,6 +262,7 @@ function Homes({ s }: { s: Site }) {
           <td />
           <td />
           <td className="text-right">{Math.round(s.metrics!.totalGiaM2).toLocaleString("en-GB")} m²</td>
+          {s.needs !== "price" && <td />}
         </tr>
       </tbody>
     </table>

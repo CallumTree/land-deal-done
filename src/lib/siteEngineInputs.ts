@@ -3,7 +3,11 @@
 // really runs.
 
 import type { EngineInputs, Restriction, RoadPlan } from "@/engine/types";
+import type { SiteCouncil } from "@/lib/places";
 import type { SiteState } from "@/lib/siteState";
+import { priceAreaOf } from "@/rules/jurisdictions/priceAreas";
+import type { MarketBand } from "@/rules/jurisdictions/types";
+import { soldPricesIn, type SoldPrices } from "@/rules/soldPrices";
 import type { FloodZoneLayer } from "@/lib/siteLayers/types";
 import { floodRestrictions } from "@/lib/siteLayers/floodPolicy";
 
@@ -47,11 +51,29 @@ export function siteEngineInputs(
   };
 }
 
+/** Where nothing says which price area a site is in. */
+const USUAL_AREA: MarketBand = 2;
+
+export interface LocalPrices {
+  /** The council's price area the site stands in. */
+  band: MarketBand;
+  /** What new homes sold for, in councils whose own evidence we don't hold. */
+  sold: SoldPrices | null;
+}
+
+/** What homes sell for around a site, from where it is. */
+export function pricesAt(place: SiteCouncil | null): LocalPrices {
+  if (!place) return { band: USUAL_AREA, sold: null };
+  if (place.council.toLowerCase() === COUNCIL_PACK) return { band: priceAreaOf(place) ?? USUAL_AREA, sold: null };
+  return { band: USUAL_AREA, sold: place.code ? soldPricesIn(place.code) : null };
+}
+
 /** The money side alone, for engine/appraisal.ts reprice(). */
-export function moneyInputs({ money }: Pick<SiteState, "money">): EngineInputs {
+export function moneyInputs({ money }: Pick<SiteState, "money">, here: LocalPrices): EngineInputs {
   return {
     localAuthority: COUNCIL_PACK,
-    marketBand: money.band,
+    marketBand: money.band ?? here.band,
+    soldPerSqm: here.sold?.perM2,
     gdvPerSqm: money.salesPerSqm ?? undefined,
     buildCostPerSqm: money.buildPerSqm ?? undefined,
     affordablePercent: money.affordablePercent ?? undefined,

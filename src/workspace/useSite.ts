@@ -18,7 +18,7 @@ import { useSiteLayers } from "@/hooks/useSiteLayers";
 import type { ExampleSite } from "@/lib/examples";
 import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
-import { COUNCIL_PACK, moneyInputs, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
+import { COUNCIL_PACK, moneyInputs, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
@@ -107,6 +107,12 @@ function history(h: History, step: Step): History {
     case "redo":
       return h.future.length === 0 ? h : { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) };
   }
+}
+
+/** Between two spots written "easting,northing". */
+function metresApart(a: string, b: string) {
+  const [[ax, ay], [bx, by]] = [a, b].map((p) => p.split(",").map(Number));
+  return Math.hypot(ax - bx, ay - by);
 }
 
 export function useSite() {
@@ -234,21 +240,28 @@ export function useSite() {
     [floodZones, site.floodOverrides]
   );
   const areaM2 = useMemo(() => (hasSite ? Math.abs(geo.area(boundary)) : 0), [boundary, hasSite]);
-  // Which council, looked up once per place rather than on every nudge of a corner.
+  // Which council, looked up once per place rather than on every nudge of a corner. The last answer stands while a corner's new spot is looked up.
   const near = hasSite ? boundary[0].map((v) => Math.round(v / 200) * 200).join() : "";
   const [council, setCouncil] = useState<{ near: string; found: SiteCouncil | null } | null>(null);
   useEffect(() => {
     if (!near || isDragging) return;
     const stop = new AbortController();
-    councilAt(near.split(",").map(Number) as BNGPoint, stop.signal)
-      .then((found) => setCouncil({ near, found }))
-      .catch(() => {});
+    councilAt(near.split(",").map(Number) as BNGPoint, AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]))
+      .catch(() => null)
+      .then((found) => !stop.signal.aborted && setCouncil({ near, found }));
     return () => stop.abort();
   }, [near, isDragging]);
-  const place = council?.near === near ? council.found : null;
-  /** Local prices and rules are Pembrokeshire's. Anywhere else, money waits for the user's own sales price. */
+  const placeStands = council !== null && near !== "" && (council.near === near || metresApart(council.near, near) < 1000);
+  const place = placeStands ? council.found : null;
+  const local = useMemo(() => pricesAt(place), [place]);
+  /** Local rules and costs are Pembrokeshire's. */
   const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
-  const pricesKnown = !elsewhere || site.money.salesPerSqm !== null;
+  /**
+   * What the land value is waiting for. Outside Pembrokeshire the share of
+   * affordable homes moves it a long way and we don't hold it,
+   * so a figure built on Pembrokeshire's would only mislead.
+   */
+  const needs = !elsewhere ? null : !local.sold && site.money.salesPerSqm === null ? "price" : site.money.affordablePercent === null ? "affordable" : null;
 
   // --- The design ---
   const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadBend, sideRoads } = site;
@@ -267,13 +280,13 @@ export function useSite() {
   const { money } = site;
   // Prices never change a layout, so they reprice the one on screen.
   const metrics = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }) }) : null),
-    [output, areaM2, inputs, money]
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }, local) }) : null),
+    [output, areaM2, inputs, money, local]
   );
   /** What each money figure would be if the user hadn't changed it. */
   const defaults = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }) }).assumptions : null),
-    [output, areaM2, inputs, money.band]
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }, local) }).assumptions : null),
+    [output, areaM2, inputs, money.band, local]
   );
   const homes = metrics?.totalUnits ?? 0;
 
@@ -342,6 +355,8 @@ export function useSite() {
     if (broken) return { verdict: "fail", text: getComplianceCopy(broken).title };
     if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
     if (steep) return { verdict: "warn", text: "Steep site: check levels" };
+    const unsure = checks.find((c: ComplianceCheck) => c.status === "warn");
+    if (unsure) return { verdict: "warn", text: `Worth a look: ${getComplianceCopy(unsure).title.toLowerCase()}` };
     return { verdict: "pass", text: "Every rule we check is met" };
   })();
 
@@ -353,7 +368,7 @@ export function useSite() {
   const asShown = useMemo((): SiteState => ({ ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) }), [site, entranceShown, output]);
   const question = useMemo(() => questionKey(boundary, entranceShown, inputs), [boundary, entranceShown, inputs]);
   // Mid-drag the figures are always a frame behind, and that's fine.
-  const isWorking = live.isComputing || suggested.isSuggesting || (output !== null && !isDragging && live.answers !== question && !live.error);
+  const isWorking = live.isComputing || suggested.isSuggesting || (near !== "" && !placeStands) || (output !== null && !isDragging && live.answers !== question && !live.error);
   /** The site as saved text, once there's a settled design to save. */
   const packed = useMemo(() => (ready && hasSite && !isWorking && !isDragging ? encodeSiteStateToHash(asShown) : null), [ready, hasSite, isWorking, isDragging, asShown]);
 
@@ -388,7 +403,8 @@ export function useSite() {
     tooBigToTrust: areaHa > CHECKED_UP_TO_HA,
     place,
     elsewhere,
-    pricesKnown,
+    needs,
+    local,
     siteLayers,
     floodZones,
     mapFloodZones,

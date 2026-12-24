@@ -55,10 +55,10 @@ export interface Money {
   profitPercent: number | null;
   /** £ for each metre of new road. Added in v9. */
   roadPerM: number | null;
-  /** The council's price band for the area. */
-  band: MarketBand;
+  /** The council's price area, if the user chose one; null = the one the site is in. Could not be null before v10. */
+  band: MarketBand | null;
 }
-export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, roadPerM: null, band: 2 };
+export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, roadPerM: null, band: null };
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
 const COORD_SCALE = 10; // 0.1m precision
@@ -170,7 +170,7 @@ function packSiteState(state: SiteState): number[] {
   const { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, band } = state.money;
   out.push(state.bungalows, state.garages ? 1 : 0);
   for (const v of [salesPerSqm, buildPerSqm, affordablePercent, profitPercent]) out.push(...(v === null ? [0] : [1, v]));
-  out.push(band);
+  out.push(band ?? 0); // 0 since v10
 
   // v9: what a metre of new road costs, and whether homes may face the road outside.
   out.push(...(state.money.roadPerM === null ? [0] : [1, state.money.roadPerM]), state.faceRoad ? 1 : 0);
@@ -330,13 +330,13 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     garages = next() === 1;
     const given = [0, 1, 2, 3].map(() => (next() === 1 ? next() : null));
     const band = next();
-    if (![1, 2, 3, 4].includes(band) || given.some((v) => v === undefined || (v !== null && v < 0))) return null;
+    if (!(formatVersion >= 10 ? [0, 1, 2, 3, 4] : [1, 2, 3, 4]).includes(band) || given.some((v) => v === undefined || (v !== null && v < 0))) return null;
     const [salesPerSqm, buildPerSqm, affordablePercent, profitPercent] = given;
     // Missing = an older link or auto-save: our own figure.
     const roadPerM = formatVersion >= 9 && next() === 1 ? next() : null;
     if (roadPerM === undefined || (roadPerM !== null && !(roadPerM >= 0))) return null;
     if (formatVersion >= 9 && rest[cursor] !== undefined) faceRoad = next() === 1;
-    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band as MarketBand };
+    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band === 0 ? null : (band as MarketBand) };
   }
 
   return {
@@ -392,8 +392,10 @@ function base64UrlDecode(s: string): string {
 // decodes to the same one straight road.
 // 9 = what a metre of new road costs, and whether homes may face the road
 // outside, appended last.
+// 10 = the price area can be 0: the one the site is in. Before that it was
+// always a number, so an older link keeps the area it was sent with.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 9;
+export const HASH_FORMAT_VERSION = 10;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

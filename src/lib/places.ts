@@ -23,7 +23,9 @@ interface PostcodeRow {
   admin_district: string | null;
   country: string | null;
   parish: string | null;
+  admin_ward?: string | null;
   national_park?: string | null;
+  codes?: { admin_district?: string | null };
 }
 interface PlaceRow {
   name_1: string;
@@ -67,6 +69,9 @@ export async function findPlaces(query: string, signal?: AbortSignal): Promise<F
 
 export interface SiteCouncil {
   council: string;
+  /** The council's official code, which stays put when a name is written differently. */
+  code: string | null;
+  ward: string | null;
   country: string;
   /** Community or parish, for a sensible default name. */
   parish: string | null;
@@ -82,5 +87,5 @@ export async function councilAt(p: BNGPoint, signal?: AbortSignal): Promise<Site
   if (!r?.admin_district) return null;
   const parish = r.parish && !/unparished/i.test(r.parish) ? r.parish : null;
   const park = r.national_park && !/non-national|pseudo/i.test(r.national_park) ? r.national_park : null;
-  return { council: r.admin_district, country: r.country ?? "", parish, nationalPark: park };
+  return { council: r.admin_district, code: r.codes?.admin_district ?? null, ward: r.admin_ward ?? null, country: r.country ?? "", parish, nationalPark: park };
 }

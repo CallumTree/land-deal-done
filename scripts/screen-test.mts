@@ -38,7 +38,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   await accounts.standIn(context);
   await context.route("**/api.os.uk/**", (r) => r.abort());
   await context.route("**/api.postcodes.io/**", (r) => {
-    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, country: "Wales", parish: "Johnston" };
+    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
@@ -135,7 +135,7 @@ await test("money changes reprice the same layout, and can be put back", async (
   await page.keyboard.press("Enter");
   assert.notEqual(await land.innerText(), was);
   assert.equal(await homes(page), before);
-  await page.getByRole("button", { name: "Back to £2,600" }).click();
+  await page.getByRole("button", { name: "Back to £2,370" }).click();
   assert.equal(await land.innerText(), was);
 });
 
@@ -221,17 +221,32 @@ await test("a shared link opens the same homes for someone else", async (page) =
   assert.equal(await homes(page), n);
 });
 
-await test("outside Pembrokeshire there is no land value until there is a price", async (page) => {
+await test("in another council homes sell at its prices, and the land value waits for the share of affordable homes", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
-  await page.getByText("Needs a price").waitFor();
+  await page.getByText("Needs one figure").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
-  await page.getByText("What do new homes sell for in Leeds?").waitFor();
-  await page.getByLabel("Homes sell for").fill("3400");
+  await page.getByText("How many must be affordable in Leeds?").waitFor();
+  await page.getByText("£435,000").waitFor();
+  assert.equal(await page.getByText("From sales to land").count(), 0);
+  await page.getByLabel("Affordable homes").fill("0");
   await page.keyboard.press("Enter");
   await page.getByText("What the land could be worth").waitFor();
   assert.equal(await page.getByText("viability test").count(), 0);
 }, { council: "Leeds" });
+
+await test("where we hold no prices, it asks for one too", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByText("Needs a sale price").waitFor();
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByText("What do new homes sell for in Highland?").waitFor();
+  await page.getByLabel("Homes sell for").fill("3400");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Affordable homes").fill("25");
+  await page.keyboard.press("Enter");
+  await page.getByText("What the land could be worth").waitFor();
+}, { council: "Highland" });
 
 await test("the report opens with every page, and 3D opens", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();

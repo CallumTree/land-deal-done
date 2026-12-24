@@ -1,9 +1,12 @@
 // The money, checked against sums worked out here from the council report's
-// own figures (Pembrokeshire Financial Viability Report, July 2024).
+// own figures (Pembrokeshire Financial Viability Report, July 2024), brought up
+// to date by the Office for National Statistics' prices and cost index.
 
 import { finalize, reprice } from "../src/engine/appraisal";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import type { EngineInputs, HouseTypeId, PlacedPlot } from "../src/engine/types";
+import { moneyInputs, pricesAt } from "../src/lib/siteEngineInputs";
+import { DEFAULT_MONEY } from "../src/lib/siteState";
 
 let failed = 0;
 const check = (label: string, ok: boolean, detail = "") => {
@@ -21,14 +24,14 @@ function money(homes: Partial<Record<HouseTypeId, number>>, siteHa: number, inpu
   return finalize({ plots, roads: [], parkingSpacesBng: [] }, [], siteHa * 10000, inputs, resolveJurisdiction("pembrokeshire"), "roads").metrics;
 }
 
-// Band 2 sells at £2,600/m² (§5.9). Bungalows fetch about 20% more per m² (§5.7).
+// Band 2 sold at £2,600/m² in 2024 (§5.9), and new homes in Wales have gone up 3.1% since: £2,680. Bungalows fetch about 20% more per m² (§5.7).
 // 12 homes: over the 10-home small-site premium. No affordable homes on site at this size in band 2.
 const houses = money({ "3-bed-semi": 12 }, 0.5);
 const mixed = money({ "3-bed-semi": 6, "3-bed-bungalow": 6 }, 0.5);
 const bungalows = money({ "3-bed-bungalow": 12 }, 0.5);
-check("houses sell at the band price", houses.affordableUnits === 0 && near(houses.gdv, 12 * 100 * 2600), String(houses.gdv));
-check("every bungalow gets the bungalow price", near(bungalows.gdv, 12 * 100 * 2600 * 1.2), String(bungalows.gdv));
-check("...including in a mixed scheme", near(mixed.gdv, 6 * 100 * 2600 + 6 * 100 * 2600 * 1.2), String(mixed.gdv));
+check("houses sell at the band price", houses.affordableUnits === 0 && near(houses.gdv, 12 * 100 * 2680), String(houses.gdv));
+check("every bungalow gets the bungalow price", near(bungalows.gdv, 12 * 100 * 2680 * 1.2), String(bungalows.gdv));
+check("...including in a mixed scheme", near(mixed.gdv, 6 * 100 * 2680 + 6 * 100 * 2680 * 1.2), String(mixed.gdv));
 
 // A landowner in band 2 needs £200,000 per net acre to sell (§5.39); 85% of a 10-19 home site is net (Appendix D).
 const needed = 0.5 * 0.85 * 2.47105 * 200000;
@@ -43,7 +46,9 @@ const offAll = houses.costLines.reduce((sum, l) => sum + l.amount, 0);
 check("sales value less every cost line is the land value", near(houses.gdv - offAll, houses.residualLandValue), `${houses.gdv - offAll}, not ${houses.residualLandValue}`);
 const own = money({ "3-bed-semi": 12 }, 0.5, { affordablePercent: 25, profitPercent: 10, buildCostPerSqm: 2000 });
 check("the user's own assumptions are the ones used", own.affordableUnits === 3 && near(own.developerProfit, own.gdv * 0.1) && near(own.buildCost, 1200 * 2000));
-check("...and are reported back", own.assumptions.affordablePercent === 25 && own.assumptions.profitPercent === 10 && own.assumptions.salesPerSqm === 2600);
+check("...and are reported back", own.assumptions.affordablePercent === 25 && own.assumptions.profitPercent === 10 && own.assumptions.salesPerSqm === 2680);
+// 10 to 19 homes built at £1,430/m² in May 2024 (Appendix D); building new homes costs 7.5% more now (151.4 to 162.7).
+check("building costs are today's, not 2024's", houses.assumptions.buildPerSqm === 1540, String(houses.assumptions.buildPerSqm));
 
 // Roads are measured off the layout: the council's figure for everything outside the house is split
 // at the usual 6.8m of road a home, so twice the road costs more and none costs less.
@@ -59,11 +64,32 @@ check("a turning circle costs extra", line(withRoad(100, 1), "roads") > line(wit
 check("no road, no road cost", line(withRoad(0, 0), "roads") === 0);
 check("more road leaves less for the land", withRoad(200, 0).residualLandValue < withRoad(100, 0).residualLandValue);
 const usual = withRoad(12 * 6.8, 0);
-check("a usual amount of road costs what the council's report says: £18,000 a home", Math.abs(line(usual, "roads") + line(usual, "externals") - 12 * 18000) < 50, String(line(usual, "roads") + line(usual, "externals")));
+const outside = (line(usual, "roads") + line(usual, "externals")) / 12;
+// £18,000 in 2024. Roads have gone up 6.7% since and the rest 7.5%.
+check("a usual amount of road costs what the council's report says, at today's prices", outside > 18000 * 1.067 && outside < 18000 * 1.076, String(outside));
+
+// Where a site is decides what homes there sell for.
+const at = (council: string, code: string, parish: string | null, ward: string | null = null) => pricesAt({ council, code, parish, ward, country: "", nationalPark: null });
+const pembs = (parish: string | null, ward?: string) => at("Pembrokeshire", "W06000009", parish, ward).band;
+check("Johnston is in the council's lowest price area", pembs("Johnston") === 1);
+check("Milford Haven too, but Steynton is one up", pembs("Milford Haven", "Milford: Central") === 1 && pembs("Milford Haven", "Milford: North") === 2);
+check("Neyland, Haverfordwest and Narberth", pembs("Neyland") === 2 && pembs("Haverfordwest") === 3 && pembs("Narberth") === 4);
+check("a place the council doesn't list starts from the lower middle", pembs("Nowhere") === 2 && pembs(null) === 2);
+
+// Leeds, year to March 2026: 100 new detached homes at a middle price of £434,998, so nothing older is needed.
+const leeds = at("Leeds", "E08000035", null).sold!;
+check("Leeds: a 4-bed detached sells for what they sell for", leeds.price.detached === 435000 && leeds.regional.length === 0);
+const there = (homes: Partial<Record<HouseTypeId, number>>, own = {}) => money(homes, 0.5, moneyInputs({ money: { ...DEFAULT_MONEY, affordablePercent: 0, ...own } }, at("Leeds", "E08000035", null)));
+check("...per m² of floor, by kind of home", near(there({ "4-bed-detached": 12 }).gdv, (1200 * 435000) / 115) && near(there({ "3-bed-semi": 12 }).gdv, 1200 * leeds.perM2.semi));
+check("...with no premium for bungalows or small sites on top", near(there({ "3-bed-bungalow": 5 }).gdv, 500 * leeds.perM2.detached));
+check("...unless the user gives a price", near(there({ "4-bed-detached": 12 }, { salesPerSqm: 3000 }).gdv, 1200 * 3000));
+check("Pembrokeshire sold 12 new detached homes last year, so older sales count too", at("X", "W06000009", null).sold!.price.detached === 330000, String(at("X", "W06000009", null).sold!.price.detached));
+check("too few sales in the council: the region's price, and it says so", at("Barnet", "E09000003", null).sold!.regional.join() === "detached");
+check("nothing for Scotland", at("Highland", "S12000017", null).sold === null);
 
 const small = money({ "3-bed-semi": 8 }, 0.4);
 const smallOwnPrice = money({ "3-bed-semi": 8 }, 0.4, { gdvPerSqm: 2600 });
-check("small sites get the council's 10% premium", near(small.gdv, 800 * 2600 * 1.1), String(small.gdv));
+check("small sites get the council's 10% premium", near(small.gdv, 800 * 2680 * 1.1), String(small.gdv));
 check("...but never on top of the user's own price", near(smallOwnPrice.gdv, 800 * 2600), String(smallOwnPrice.gdv));
 
 // Changing a price reprices the layout on screen rather than designing it again.

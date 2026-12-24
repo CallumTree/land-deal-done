@@ -158,6 +158,8 @@ export interface EngineInputs {
   settlementTier?: string;
   /** £ per m² used to estimate open-market GDV, overriding the resolved jurisdiction's own sourced default for this market band. */
   gdvPerSqm?: number;
+  /** What each kind of new home sells for per m² in this council (rules/soldPrices.ts), used in place of the price area unless gdvPerSqm is given. */
+  soldPerSqm?: Record<"detached" | "semi" | "terrace", number>;
   /** Share of homes sold as affordable, 0 to 100, overriding the council's own figure. */
   affordablePercent?: number;
   /** Target profit as a % of sales value, overriding the council's own figure. */
@@ -329,6 +331,8 @@ export interface Metrics {
   /** Everything taken off the sales value to get to residualLandValue. They add up exactly. */
   costLines: CostLine[];
   /** The sales price, build cost, affordable share and profit this appraisal really used. */
+  /** What one home of each type on the layout sells for. */
+  priceEach: Partial<Record<HouseTypeId, number>>;
   assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number };
   /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
   landValueNeeded: number | null;

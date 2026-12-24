@@ -3,7 +3,10 @@
 import { useMemo } from "react";
 import { resolveJurisdiction } from "@/rules/jurisdictions";
 import { appraisalProvenance, planningProvenance, type ProvenanceEntry } from "@/rules/jurisdictions/provenance";
+import { areaSalesPerSqm } from "@/rules/jurisdictions/priceAreas";
 import { schemeSizeBandForUnits, type MarketBand } from "@/rules/jurisdictions/types";
+import { SALES_TO } from "@/rules/salePrices";
+import type { SoldPrices } from "@/rules/soldPrices";
 import { COUNCIL_PACK } from "@/lib/siteEngineInputs";
 import { Block, Note, NumberField, VerdictMark } from "@/ui/controls";
 import { gbp, gbpShort, plural } from "@/ui/format";
@@ -15,19 +18,31 @@ export function CostsPanel({ s }: { s: Site }) {
   if (s.homes === 0) return <Block><Note kind="warn">{s.noHomesReason}</Note></Block>;
   return (
     <>
-      {s.pricesKnown ? (
+      {s.needs === null && (
         <Block>
           <LandValue s={s} />
         </Block>
-      ) : (
+      )}
+      {s.needs === "price" && (
         <Block title={`What do new homes sell for in ${s.place!.council}?`}>
-          <p className="text-ink-2">We don’t hold prices there yet. Put in a sales price below and the land value follows. The other costs start from Pembrokeshire’s, so check those too.</p>
+          <p className="text-ink-2">We don’t hold prices there yet. Put in a sales price and the share of affordable homes below, and the land value follows.</p>
+        </Block>
+      )}
+      {s.needs === "affordable" && (
+        <Block title={`How many must be affordable in ${s.place!.council}?`}>
+          <p className="mb-2 text-ink-2">The council’s local plan says. It moves the land value a long way, so that waits until you put it in. If the plan asks for none, put 0.</p>
+          <Affordable s={s} />
+        </Block>
+      )}
+      {s.local.sold && (
+        <Block title={`What new homes sell for in ${s.place!.council}`}>
+          <Sold s={s} sold={s.local.sold} />
         </Block>
       )}
       <Block title="Your numbers">
         <Numbers s={s} />
       </Block>
-      {s.pricesKnown && (
+      {s.needs === null && (
         <Block title="From sales to land">
           <Statement s={s} />
         </Block>
@@ -35,7 +50,9 @@ export function CostsPanel({ s }: { s: Site }) {
       <Block title="Worth knowing">
         <ul className="list-disc space-y-1.5 pl-4 text-ink-2 marker:text-edge">
           <li>This is an estimate, not a valuation. Nobody should lend or buy on it alone.</li>
-          <li>All houses sell and build at one price per m², which can flatter big detached homes. Bungalows sell for 20% more.</li>
+          {s.elsewhere && <li>Building costs here are Pembrokeshire’s, so put in your own. London and the south east cost a good deal more.</li>}
+          {s.elsewhere && <li>Charges some councils put on new homes, such as the Community Infrastructure Levy, aren’t in here.</li>}
+          {s.local.sold ? <li>Sale prices are the middle of what sold across the whole council. A sought-after street will beat them, a poor one won’t reach them.</li> : <li>All houses sell at one price per m². Bungalows sell for 20% more.</li>}
           <li>Finance is one year’s interest on the costs, not a month-by-month cash flow.</li>
           {s.homes < 10 && <li>Small sites usually pay towards affordable homes elsewhere. That payment isn’t in here.</li>}
           {s.metrics.affordableValueOverstated && <li>Affordable homes are valued off market prices, which is probably too high.</li>}
@@ -76,12 +93,40 @@ function LandValue({ s }: { s: Site }) {
   );
 }
 
-const BANDS: { band: MarketBand; label: string }[] = [
-  { band: 1, label: "Lowest, £2,300" },
-  { band: 2, label: "Lower middle, £2,600" },
-  { band: 3, label: "Upper middle, £2,900" },
-  { band: 4, label: "Highest, £3,200" },
-];
+const AREAS: Record<MarketBand, string> = { 1: "Lowest", 2: "Lower middle", 3: "Upper middle", 4: "Highest" };
+const BANDS = ([1, 2, 3, 4] as const).map((band) => ({ band, label: `${AREAS[band]}, £${areaSalesPerSqm(resolveJurisdiction(COUNCIL_PACK).localAppraisal!.byMarketBand[band]).toLocaleString("en-GB")}` }));
+
+const KINDS = [
+  { form: "detached", label: "Detached" },
+  { form: "semi", label: "Semi-detached" },
+  { form: "terrace", label: "Terraced" },
+] as const;
+
+/** What the Office for National Statistics says new homes there sold for. */
+function Sold({ s, sold }: { s: Site; sold: SoldPrices }) {
+  const thin = KINDS.filter((k) => sold.regional.includes(k.form)).map((k) => k.label.toLowerCase());
+  return (
+    <>
+      <dl className="num divide-y divide-rule">
+        {KINDS.map(({ form, label }) => (
+          <div key={form} className="flex justify-between gap-4 py-2">
+            <dt>{label}</dt>
+            <dd className="font-medium">{gbp(sold.price[form])}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="border-t border-rule pt-2 text-ink-2">
+        The middle price, up to {SALES_TO}. {thin.length > 0 && `Too few new ${listed(thin)} homes sold in ${s.place!.council} to say, so ${thin.length === 1 ? "that is" : "those are"} for the ${sold.region} as a whole.`}
+      </p>
+    </>
+  );
+}
+
+const listed = (words: string[]) => (words.length < 2 ? words.join() : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
+
+function Affordable({ s }: { s: Site }) {
+  return <NumberField label="Affordable homes" note="Share of the scheme" suffix="%" value={s.site.money.affordablePercent} fallback={s.elsewhere ? null : s.moneyDefaults!.affordablePercent} min={0} max={100} onCommit={(affordablePercent) => s.setMoney({ affordablePercent })} />;
+}
 
 function Numbers({ s }: { s: Site }) {
   const { money } = s.site;
@@ -92,9 +137,9 @@ function Numbers({ s }: { s: Site }) {
         <div className="flex items-center justify-between gap-3 py-2">
           <label htmlFor="band">
             <span className="block font-medium">Price area</span>
-            <span className="block text-ink-2">The council’s four</span>
+            <span className="block text-ink-2">{money.band === null && s.place?.parish ? `The council’s, for ${s.place.parish}` : "The council’s four"}</span>
           </label>
-          <select id="band" value={money.band} onChange={(e) => s.setMoney({ band: Number(e.target.value) as MarketBand })} className="h-9 w-52 min-w-0 rounded-md border border-edge bg-sheet px-2 font-medium pointer-coarse:h-11">
+          <select id="band" value={money.band ?? s.local.band} onChange={(e) => s.setMoney({ band: Number(e.target.value) === s.local.band ? null : (Number(e.target.value) as MarketBand) })} className="h-9 w-48 shrink-0 rounded-md border border-edge bg-sheet px-2 font-medium pointer-coarse:h-11">
             {BANDS.map((b) => (
               <option key={b.band} value={b.band}>
                 {b.label}
@@ -103,10 +148,10 @@ function Numbers({ s }: { s: Site }) {
           </select>
         </div>
       )}
-      <NumberField label="Homes sell for" note="Per m² of floor" prefix="£" suffix="/m²" value={money.salesPerSqm} fallback={s.elsewhere ? null : d.salesPerSqm} min={500} max={20000} onCommit={(salesPerSqm) => s.setMoney({ salesPerSqm })} />
+      <NumberField label="Homes sell for" note={s.local.sold ? "Average per m² of floor" : "Per m² of floor"} prefix="£" suffix="/m²" value={money.salesPerSqm} fallback={s.needs === "price" ? null : d.salesPerSqm} min={500} max={20000} onCommit={(salesPerSqm) => s.setMoney({ salesPerSqm })} />
       <NumberField label="Building costs" note="The homes alone" prefix="£" suffix="/m²" value={money.buildPerSqm} fallback={d.buildPerSqm} min={300} max={10000} onCommit={(buildPerSqm) => s.setMoney({ buildPerSqm })} />
       <NumberField label="New roads" note="Per metre, pavements included" prefix="£" suffix="/m" value={money.roadPerM} fallback={d.roadPerM} min={0} max={20000} onCommit={(roadPerM) => s.setMoney({ roadPerM })} />
-      <NumberField label="Affordable homes" note="Share of the scheme" suffix="%" value={money.affordablePercent} fallback={d.affordablePercent} min={0} max={100} onCommit={(affordablePercent) => s.setMoney({ affordablePercent })} />
+      {s.needs !== "affordable" && <Affordable s={s} />}
       <NumberField label="Your profit" note="Share of sales" suffix="%" value={money.profitPercent} fallback={d.profitPercent} min={0} max={60} onCommit={(profitPercent) => s.setMoney({ profitPercent })} />
     </div>
   );
@@ -161,11 +206,12 @@ export const SOURCE_KEY = "FVR is the Financial Viability Report for Pembrokeshi
 
 export function useSources(s: Site): ProvenanceEntry[] {
   const homes = s.homes;
-  const { band } = s.site.money;
+  const { sold } = s.local;
+  const band = s.site.money.band ?? s.local.band;
   return useMemo(() => {
     const j = resolveJurisdiction(COUNCIL_PACK);
-    return [...appraisalProvenance(j, schemeSizeBandForUnits(homes), band), ...planningProvenance(j).filter((e) => !SKIP.test(e.id))];
-  }, [homes, band]);
+    return [...appraisalProvenance(j, schemeSizeBandForUnits(homes), band, sold), ...planningProvenance(j).filter((e) => !SKIP.test(e.id))];
+  }, [homes, band, sold]);
 }
 
 function Sources({ s }: { s: Site }) {

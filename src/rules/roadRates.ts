@@ -7,19 +7,21 @@
 
 import * as rules from "../engine/rules";
 import type { RoadSegment } from "../engine/types";
+import { BUILD_COST_RISE, ROAD_COST_RISE, ROAD_COST_RISE_SOURCE } from "./today";
 
 const CARRIAGEWAY_PER_M2 = 1130.81 / 5.5;
 const PAVEMENT_PER_M = 89.8;
 const LIGHTING_PER_M = 1436.5 / 30;
 export const ROAD_RATE_SOURCE =
-  "Devon County Council’s rates for new estate roads, 2024: £1,130.81 a metre for a 5.5m road, £89.80 for each pavement and £1,436.50 a street light, taken as one every 30m. Other councils run up to about £2,000 a metre, so put in your own if you have one";
+  `Devon County Council’s rates for new estate roads, 2024: £1,130.81 a metre for a 5.5m road, £89.80 for each pavement and £1,436.50 a street light, taken as one every 30m. ${ROAD_COST_RISE_SOURCE}. Other councils run up to about £2,000 a metre, so put in your own if you have one`;
 
+const IN_2024 = CARRIAGEWAY_PER_M2 * rules.ROAD_WIDTH_M + 2 * PAVEMENT_PER_M + LIGHTING_PER_M;
 /** £ for each metre of new road, with a pavement each side. */
-export const ROAD_PER_M = Math.round(CARRIAGEWAY_PER_M2 * rules.ROAD_WIDTH_M + 2 * PAVEMENT_PER_M + LIGHTING_PER_M);
+export const ROAD_PER_M = Math.round((IN_2024 * ROAD_COST_RISE) / 10) * 10;
 
 /** A turning circle, as metres of road costing the same: the part that isn't already the road running through it. */
 const HEAD = rules.TURNING_HEAD_DIAMETER_M;
-export const HEAD_AS_ROAD_M = (HEAD * (HEAD - rules.ROAD_WIDTH_M - 2 * rules.PAVEMENT_WIDTH_M) * CARRIAGEWAY_PER_M2) / ROAD_PER_M;
+export const HEAD_AS_ROAD_M = (HEAD * (HEAD - rules.ROAD_WIDTH_M - 2 * rules.PAVEMENT_WIDTH_M) * CARRIAGEWAY_PER_M2) / IN_2024;
 
 /** How much road this layout needs, turning circles included. */
 export function roadToBuild(roads: RoadSegment[], heads: number): { roadM: number; heads: number; asRoadM: number } {
@@ -35,3 +37,6 @@ export function roadToBuild(roads: RoadSegment[], heads: number): { roadM: numbe
  * costs what the council's report says and one with more costs more.
  */
 export const USUAL_ROAD_M_PER_HOME = 6.8;
+
+/** What's left of the council's 2024 figure for everything outside the house once the usual road is taken off, at today's prices. */
+export const plotWorksPerHome = (externalWorksIn2024: number): number => Math.max(0, externalWorksIn2024 - USUAL_ROAD_M_PER_HOME * IN_2024) * BUILD_COST_RISE;

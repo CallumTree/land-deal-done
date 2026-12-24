@@ -4,7 +4,10 @@
 import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
 import { resolveJurisdiction, type ResolvedJurisdiction } from "../rules/jurisdictions";
-import { roadToBuild, ROAD_PER_M, USUAL_ROAD_M_PER_HOME } from "../rules/roadRates";
+import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
+import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
+import { formOf } from "../rules/soldPrices";
+import { BUILD_COST_RISE } from "../rules/today";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
 import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
 
@@ -72,10 +75,11 @@ function appraise(
   // placeholders when no local pack is resolved at all — see
   // src/rules/jurisdictions/national.ts for why these are never
   // presented as "real" figures.
-  const resolvedGdvPerSqm =
-    inputs.gdvPerSqm ?? bandRow?.salesPricePerSqm.value ?? jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value;
+  const areaPerSqm = inputs.gdvPerSqm ?? (bandRow ? areaSalesPerSqm(bandRow) : jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value);
+  const sold = inputs.gdvPerSqm === undefined ? inputs.soldPerSqm : undefined;
+  // The council's costs are from 2024: see rules/today.ts.
   const resolvedBuildCostPerSqm =
-    inputs.buildCostPerSqm ?? sizeRow?.buildCostPerSqm.value ?? jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value;
+    inputs.buildCostPerSqm ?? (sizeRow ? Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10 : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
 
   // --- Affordable housing % (on-site), by [marketBand][schemeSizeBand] ---
   // `null`/missing in the source table means "off-site financial
@@ -88,32 +92,30 @@ function appraise(
   const affordableUnits = Math.round((totalUnits * affordablePercentOnSite) / 100);
   const openMarketUnits = totalUnits - affordableUnits;
 
-  // v0's layout doesn't tag any specific physical plot as "affordable" —
-  // this is a financial overlay on the whole scheme's GIA, apportioned
-  // by unit count, not a per-plot distinction.
-  const avgGiaPerUnit = totalUnits > 0 ? totalGiaM2 / totalUnits : 0;
-  const openMarketGiaM2 = avgGiaPerUnit * openMarketUnits;
-  const affordableGiaM2 = avgGiaPerUnit * affordableUnits;
+  // Which homes are affordable isn't decided on the plan, so they take an
+  // equal share of everything: a money overlay, not a per-plot distinction.
+  const marketShare = totalUnits > 0 ? openMarketUnits / totalUnits : 0;
 
-  // Sales-price premiums (§5.7, §5.10 — see pembrokeshire.ts): the bungalow
-  // premium applies to each bungalow's own floor area (the source says
-  // bungalows sell for more per m², not that all-bungalow schemes do);
-  // small-site premium applies at ≤10 total units. Modelled as
-  // independent multiplicative premiums on the open-market £/m² rate —
-  // the source states each individually but doesn't say how they'd
-  // combine if both applied at once, so "multiply both" is this engine's
-  // own modelling choice, not a sourced figure.
-  let adjustedGdvPerSqm = resolvedGdvPerSqm;
-  const bungalowGiaM2 = layout.plots.reduce((sum, p) => (p.houseType === "3-bed-bungalow" ? sum + p.giaM2 : sum), 0);
-  if (bungalowGiaM2 > 0 && localAppraisal) {
-    adjustedGdvPerSqm *= 1 + (localAppraisal.bungalowSalesPremiumPercent.value / 100) * (bungalowGiaM2 / totalGiaM2);
+  // Premiums on the council's price for its area (§5.7, §5.10, see
+  // pembrokeshire.ts): bungalows sell for more per m² than two-storey homes,
+  // and so do sites of 10 or fewer. The source doesn't say how the two
+  // combine; adding both on is our own choice. Neither goes on top of sold
+  // prices by kind, which hold bungalows and small sites already, and the
+  // small-site one doesn't go on a price the user gave.
+  const bungalowPremium = localAppraisal && !sold ? localAppraisal.bungalowSalesPremiumPercent.value / 100 : 0;
+  const smallSitePremium =
+    totalUnits > 0 && totalUnits <= 10 && localAppraisal && !sold && inputs.gdvPerSqm === undefined ? localAppraisal.smallSitePremiumPercent.value / 100 : 0;
+  const priceEach: Metrics["priceEach"] = {};
+  let valueBeforePremiums = 0;
+  let openMarketValue = 0;
+  for (const p of layout.plots) {
+    const value = p.giaM2 * (sold ? sold[formOf(p.houseType)] : areaPerSqm);
+    const price = value * (1 + (p.houseType === "3-bed-bungalow" ? bungalowPremium : 0)) * (1 + smallSitePremium);
+    priceEach[p.houseType] = price;
+    valueBeforePremiums += value;
+    openMarketValue += price;
   }
-  // Not on a price the user gave: that already is what homes sell for there.
-  if (totalUnits > 0 && totalUnits <= 10 && localAppraisal && inputs.gdvPerSqm === undefined) {
-    adjustedGdvPerSqm *= 1 + localAppraisal.smallSitePremiumPercent.value / 100;
-  }
-
-  const openMarketGdv = openMarketGiaM2 * adjustedGdvPerSqm;
+  const openMarketGdv = openMarketValue * marketShare;
 
   // Affordable transfer value: social-rent/intermediate tenure split
   // (§5.13) applied to the affordable GIA share, each tenure's transfer
@@ -125,12 +127,9 @@ function appraise(
   // the README) rather than silently assumed.
   const socialRentShare = (localAppraisal?.tenureSplitSocialRentPercent.value ?? 100) / 100;
   const intermediateShare = (localAppraisal?.tenureSplitIntermediatePercent.value ?? 0) / 100;
-  const socialRentGiaM2 = affordableGiaM2 * socialRentShare;
-  const intermediateGiaM2 = affordableGiaM2 * intermediateShare;
-  const socialRentValue =
-    socialRentGiaM2 * resolvedGdvPerSqm * ((localAppraisal?.socialRentTransferValuePercentOfAcg.value ?? 0) / 100);
-  const intermediateValue =
-    intermediateGiaM2 * resolvedGdvPerSqm * ((localAppraisal?.intermediateTransferValuePercentOfOmv.value ?? 0) / 100);
+  const affordableAtMarket = valueBeforePremiums * (1 - marketShare);
+  const socialRentValue = affordableAtMarket * socialRentShare * ((localAppraisal?.socialRentTransferValuePercentOfAcg.value ?? 0) / 100);
+  const intermediateValue = affordableAtMarket * intermediateShare * ((localAppraisal?.intermediateTransferValuePercentOfOmv.value ?? 0) / 100);
   const affordableRevenue = socialRentValue + intermediateValue;
 
   const gdv = openMarketGdv + affordableRevenue;
@@ -142,7 +141,7 @@ function appraise(
   const road = roadToBuild(layout.roads, layout.turningHeadsBng?.length ?? 0);
   const roadPerM = inputs.roadCostPerM ?? ROAD_PER_M;
   const roadWorks = road.asRoadM * roadPerM;
-  const plotWorksEach = Math.max(0, (sizeRow?.externalWorksPerDwelling.value ?? 0) - USUAL_ROAD_M_PER_HOME * ROAD_PER_M);
+  const plotWorksEach = sizeRow ? plotWorksPerHome(sizeRow.externalWorksPerDwelling.value) : 0;
   const externalWorks = roadWorks + totalUnits * plotWorksEach;
   const suds = totalUnits * (localAppraisal?.sudsPerDwelling.value ?? 0);
   const s106 = totalUnits * (sizeRow?.s106PerDwelling.value ?? 0);
@@ -225,7 +224,8 @@ function appraise(
     residualLandValue,
     affordableValue: affordableRevenue,
     costLines,
-    assumptions: { salesPerSqm: resolvedGdvPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM },
+    priceEach,
+    assumptions: { salesPerSqm: totalGiaM2 > 0 ? Math.round(valueBeforePremiums / totalGiaM2) : areaPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM },
     landValueNeeded,
     viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,

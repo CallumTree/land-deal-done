@@ -118,7 +118,7 @@ export default function FrontPage() {
         <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8 md:pt-28">
           <h2 className="wide max-w-2xl text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">What it can’t do yet</h2>
           <ul className="mt-6 grid max-w-5xl gap-x-12 gap-y-4 text-base leading-relaxed text-ink-2 md:grid-cols-2">
-            <li>It draws anywhere in Great Britain, but only holds one council’s own rules and prices so far: Pembrokeshire. Elsewhere it starts from national standards and Pembrokeshire’s building costs, and asks you for a sales price.</li>
+            <li>It knows what new homes sell for in every council in England and Wales, but holds only one council’s own rules and building costs so far: Pembrokeshire’s. Elsewhere it starts from those and national standards, and asks how many homes must be affordable. In Scotland it asks for a sales price too.</li>
             <li>It can’t see trees, sewers or pumping stations. You mark them and it works round them.</li>
             <li>It does houses and bungalows. No flats, shops or offices.</li>
             <li>It’s a first look. It doesn’t replace an architect, a survey or a valuation.</li>

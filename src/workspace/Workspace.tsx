@@ -422,12 +422,12 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
       </div>
     );
   }
-  const land = !s.metrics ? null : !s.pricesKnown ? "Needs a price" : s.homes > 0 ? gbpShort(s.metrics.residualLandValue) : "None";
+  const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? gbpShort(s.metrics.residualLandValue) : "None";
   return (
     <dl className="select-none">
       <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
         <Figure label="Homes" value={s.metrics ? String(s.homes) : null} working={s.isWorking} />
-        <Figure label="Left for the land" value={land} working={s.isWorking} />
+        <Figure label="Left for the land" value={land} words={s.needs !== null} working={s.isWorking} />
       </div>
       <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
         <dt className="sr-only">Rules</dt>
@@ -440,11 +440,11 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   );
 }
 
-function Figure({ label, value, working }: { label: string; value: string | null; working: boolean }) {
+function Figure({ label, value, words = false, working }: { label: string; value: string | null; words?: boolean; working: boolean }) {
   return (
     <div className="px-5 py-2 md:py-3">
       <dt className="text-xs text-ink-2 md:text-sm">{label}</dt>
-      <dd className={`wide truncate text-xl leading-tight font-bold md:text-2xl ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
+      <dd className={`truncate ${words ? "text-base/6 font-semibold md:text-base/7" : "wide text-xl leading-tight font-bold md:text-2xl"} ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
     </div>
   );
 }

@@ -257,6 +257,16 @@ test("an older link with its roads set keeps the homes it was sent with", () => 
   assert.equal(v8([0])?.money.roadPerM, null);
 });
 
+// --- v10: the price area can be the one the site is in ---
+
+test("an older link keeps the price area it was sent with, and a new one can leave it to the site", () => {
+  const link = (version: number, band: number) => decodeHashToSiteState(b64url(JSON.stringify([-1, version, ...V1_PAYLOAD, 0, 0, 0, 0, 0, 0, 0, 0, 0, band, 0, 1])));
+  assert.equal(link(9, 2)?.money.band, 2);
+  assert.equal(link(9, 0), null);
+  assert.equal(link(10, 0)?.money.band, null);
+  assert.equal(link(10, 4)?.money.band, 4);
+});
+
 // --- Older formats still decode, with every flood zone on its default ---
 
 test("v1 (unversioned) link decodes, no flood overrides", () => {
