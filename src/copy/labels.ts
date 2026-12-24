@@ -169,7 +169,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     title: "Minimum density",
     copy: {
       pass: "Meets (or is exempt from) this council's minimum-density policy.",
-      warn: "Below the council's minimum density, or the policy couldn't be checked — see the detail below.",
+      warn: "Fewer homes per hectare than the council's own plan asks for. Schemes nearby have been approved below it, but expect to be asked why.",
     },
   },
   restrictions: {
@@ -178,7 +178,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
       // Deliberately neutral, not alarming — a keep-clear zone is land
       // being set aside, not an error, even when the status is "pass".
       pass: "Any keep-clear zones you've drawn are respected — nothing is built inside them.",
-      fail: "Something was built inside a keep-clear zone — see the detail below (this engine can't yet route a road around one).",
+      fail: "Something was built inside a keep-clear zone.",
     },
   },
 };

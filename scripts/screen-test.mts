@@ -23,7 +23,7 @@ const browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"
 const DESIGNED = 90_000;
 let failed = 0;
 
-async function test(name: string, run: (page: Page) => Promise<void>, { phone = false, council = "Pembrokeshire" } = {}) {
+async function test(name: string, run: (page: Page) => Promise<void>, { phone = false, council = "Pembrokeshire", webgl = true } = {}) {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -39,6 +39,14 @@ async function test(name: string, run: (page: Page) => Promise<void>, { phone = 
   await context.route("**/api/site-layers**", (r) =>
     r.fulfill({ json: { status: "ok", siteAreaM2: 9000, elevation: { minM: 40, maxM: 44 }, slope: { steeperThan1in15Pct: 2, steeperThan1in10Pct: 0 }, flood: { anyPct: 0, zones: [] }, sources: { lidar: { name: "LiDAR", date: "2022" }, flood: { name: "Flood map", date: "2026" } } } })
   );
+  if (!webgl) {
+    await context.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+        return kind.startsWith("webgl") ? null : (real as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+      } as typeof real;
+    });
+  }
   const page = await context.newPage();
   const crashes: string[] = [];
   page.on("pageerror", (e) => crashes.push(e.message));
@@ -184,6 +192,15 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await page.getByRole("radio", { name: "3D" }).click();
   await page.locator("main canvas").waitFor();
 });
+
+await test("a browser that can't draw 3D says so and carries on", async (page) => {
+  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await designed(page);
+  await page.getByRole("radio", { name: "3D" }).click();
+  await page.getByText("This browser can’t draw 3D").waitFor();
+  await page.getByRole("radio", { name: "Plan" }).click();
+  await page.locator(".ol-viewport").waitFor();
+}, { webgl: false });
 
 await test("phone: open a site, pull the panel up by its tabs, tap the map to put it away", async (page) => {
   await page.getByRole("button", { name: /Hays Lane/ }).tap();

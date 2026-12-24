@@ -6,7 +6,7 @@
 // library.
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { BNGPolygon, LayoutResult } from "@/engine/types";
@@ -177,7 +177,40 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
   );
 }
 
+/** Not every browser can draw 3D, and one that can may still refuse. Neither should take the page down. */
+function canDraw3D() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return gl !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function Scene3D(props: Scene3DProps) {
+  const [ok] = useState(canDraw3D);
+  const sorry = <p className="absolute inset-0 grid place-items-center px-8 text-center text-ink-2">This browser can’t draw 3D. The plan has everything else.</p>;
+  return ok ? (
+    <Catch fallback={sorry}>
+      <View3D {...props} />
+    </Catch>
+  ) : (
+    sorry
+  );
+}
+
+class Catch extends Component<{ fallback: ReactNode; children: ReactNode }, { broke: boolean }> {
+  state = { broke: false };
+  static getDerivedStateFromError() {
+    return { broke: true };
+  }
+  render() {
+    return this.state.broke ? this.props.fallback : this.props.children;
+  }
+}
+
+function View3D(props: Scene3DProps) {
   const { boundary, layout, theme } = props;
   const origin = useMemo<SceneOrigin>(() => extentCenter(polygonExtent(boundary)), [boundary]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
