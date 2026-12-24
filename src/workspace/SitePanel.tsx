@@ -45,7 +45,7 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
                   <span className="block font-medium">
                     {e.name}, {e.place}
                   </span>
-                  <span className="block text-ink-2">{e.approvedHomes} homes approved by the council</span>
+                  <span className="block text-ink-2">{e.approvedHomes} homes approved</span>
                 </span>
               </button>
             </li>

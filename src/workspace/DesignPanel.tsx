@@ -167,9 +167,9 @@ function HowMany({ s }: { s: Site }) {
         ) : (
           <>
             <strong className="font-semibold">
-              {homesLow} to {homesHigh} is what the council has approved
+              {homesLow} to {homesHigh} is what’s been approved
             </strong>{" "}
-            on land this size, going by {schemes} schemes nearby.{" "}
+            on land this size, going by {schemes} schemes in Pembrokeshire.{" "}
             {compared}
           </>
         )}

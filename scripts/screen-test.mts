@@ -112,7 +112,7 @@ await test("while drawing: Backspace takes back a point, Enter finishes, Escape 
 });
 
 await test("money changes reprice the same layout, and can be put back", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await settled(page);
   const before = await homes(page);
@@ -128,7 +128,7 @@ await test("money changes reprice the same layout, and can be put back", async (
 });
 
 await test("undo and redo", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("switch", { name: /Garages/ }).click();
   assert.equal(await page.getByRole("switch", { name: /Garages/ }).getAttribute("aria-checked"), "true");
@@ -139,7 +139,7 @@ await test("undo and redo", async (page) => {
 });
 
 await test("land marked as off limits is kept, listed and can be removed", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("tab", { name: "Site" }).click();
   const zones = page.getByRole("button", { name: /^Remove:/ });
@@ -154,7 +154,7 @@ await test("land marked as off limits is kept, listed and can be removed", async
 });
 
 await test("a shared link opens the same homes for someone else", async (page) => {
-  await page.getByRole("button", { name: /Nant y Dderwen/ }).click();
+  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
   await designed(page);
   await settled(page);
   await page.getByRole("button", { name: "Share" }).click();
@@ -169,7 +169,7 @@ await test("a shared link opens the same homes for someone else", async (page) =
 });
 
 await test("outside Pembrokeshire there is no land value until there is a price", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByText("Needs a price").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
@@ -181,7 +181,7 @@ await test("outside Pembrokeshire there is no land value until there is a price"
 }, { council: "Leeds" });
 
 await test("the report opens with every page, and 3D opens", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("tab", { name: "Report" }).click();
   await page.getByRole("button", { name: "Open the report" }).last().click();
@@ -194,7 +194,7 @@ await test("the report opens with every page, and 3D opens", async (page) => {
 });
 
 await test("a browser that can't draw 3D says so and carries on", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).click();
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("radio", { name: "3D" }).click();
   await page.getByText("This browser can’t draw 3D").waitFor();
@@ -203,7 +203,7 @@ await test("a browser that can't draw 3D says so and carries on", async (page) =
 }, { webgl: false });
 
 await test("phone: open a site, pull the panel up by its tabs, tap the map to put it away", async (page) => {
-  await page.getByRole("button", { name: /Hays Lane/ }).tap();
+  await page.getByRole("button", { name: /Fern Rise/ }).tap();
   await page.getByText("Every rule we check is met").waitFor({ timeout: DESIGNED });
   const top = async () => (await page.locator("aside").boundingBox())!.y;
   await page.waitForTimeout(400);

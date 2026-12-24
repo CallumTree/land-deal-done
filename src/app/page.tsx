@@ -15,13 +15,13 @@ export const metadata: Metadata = {
 const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+location.hash)`;
 
 /**
- * Same land and the same mix of homes as the approved plan, run 23 December
+ * Same land and the same mix of homes as the real plan, run 23 December
  * 2026: test-sites/LIKELY-SCHEME-TEST.md and the scorecard in CLAUDE.md.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 117, note: "The real site also has 10 flats" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 117, note: "Its 10 flats are left out" },
   { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 75 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 44 },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 44, note: "Recommended for approval. Its 8 flats are left out" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
@@ -78,16 +78,16 @@ export default function FrontPage() {
         <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8 md:pt-28">
           <div className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-16">
             <div>
-              <h2 className="wide text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">Tested on sites that got approved</h2>
+              <h2 className="wide text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">Tested against real schemes</h2>
               <p className="mt-5 text-base leading-relaxed text-ink-2">
-                We gave Arnor the same land and the same mix of homes as real approved plans, then compared the count. It came within 13% each time, over on two and under on two.
+                We gave Arnor the same land and the same mix of homes as real planning schemes, then compared the count. It came within 13% each time, over on two and under on two.
               </p>
             </div>
             <table className="w-full self-start text-base">
               <thead className="text-left text-ink-2">
                 <tr className="border-b border-ink [&>th]:pb-2 [&>th]:font-normal">
                   <th scope="col">Site</th>
-                  <th scope="col" className="px-4 text-right">Approved</th>
+                  <th scope="col" className="px-4 text-right">Real plan</th>
                   <th scope="col" className="text-right">Arnor</th>
                 </tr>
               </thead>
