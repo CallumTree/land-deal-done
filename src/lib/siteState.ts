@@ -418,13 +418,6 @@ export function readHashSiteState(): SiteState | null {
   return decodeHashToSiteState(hash);
 }
 
-/** Writes state into the page's URL hash (replacing history, not pushing a new entry — this isn't "back button" navigation state). */
-export function writeHashSiteState(state: SiteState): void {
-  if (typeof window === "undefined") return;
-  const encoded = encodeSiteStateToHash(state);
-  window.history.replaceState(null, "", `#${encoded}`);
-}
-
 /** The one auto-save slot. SSR-safe: a no-op server-side, like every reader here. */
 export function readStoredSiteState(): SiteState | null {
   if (typeof window === "undefined") return null;
@@ -458,6 +451,12 @@ export function storeSiteState(state: SiteState): void {
   } catch {
     // Storage can throw (quota, private mode) — saving is a convenience, never worth crashing the app over.
   }
+}
+
+export function clearStoredSiteState(): void {
+  try {
+    window.localStorage.removeItem(LOCAL_STORAGE_KEY);
+  } catch {}
 }
 
 /** Builds the full, absolute shareable URL for the given state (origin + pathname + encoded hash). */

@@ -39,7 +39,7 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
       </Block>
 
       {s.homes > 0 && (
-        <Block title={s.roadsAreTheirs ? "Your own roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
+        <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
           {s.options.length > 1 && (
             <div className="mb-3 grid grid-cols-3 gap-2">
               {s.options.map((d) => (
@@ -59,7 +59,7 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
             </div>
           )}
           <p className="text-ink-2">
-            {s.roadsAreTheirs ? "You’ve moved a road, so we leave the roads where you put them." : "Drag any road by its ends to move it, or by its middle to bend it."}
+            {s.roadsAreTheirs ? "The roads stay as they are now, whatever else you change." : "Drag any road by its ends to move it, or by its middle to bend it."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {s.roads && s.roads.sideRoads.length < MAX_SIDE_ROADS && (

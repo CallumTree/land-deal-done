@@ -5,6 +5,8 @@
 // and the report all read from this one object.
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { ACCOUNTS_ON } from "@/account/config";
+import { keepCopy, lastWasSaved, readSaved, readUnsaved } from "@/account/thisBrowser";
 import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, RestrictionBars, RoadPlan } from "@/engine/types";
@@ -20,7 +22,7 @@ import { COUNCIL_PACK, moneyInputs, roadsToShare, siteEngineInputs } from "@/lib
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
-import { buildShareUrl, DEFAULT_MONEY, quantizePoint, readHashSiteState, readStoredSiteState, storeSiteState, writeHashSiteState, type Money, type SiteState } from "@/lib/siteState";
+import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
 import type { Verdict } from "@/ui/controls";
@@ -88,8 +90,6 @@ function history(h: History, step: Step): History {
   }
 }
 
-const NAME_KEY = "arnor.siteName";
-
 export function useSite() {
   const [{ past, now: site, future }, step] = useReducer(history, { past: [], now: EMPTY_SITE, future: [] });
   const edit = useCallback((change: Partial<SiteState> | ((s: SiteState) => SiteState), quiet = false) => {
@@ -102,34 +102,65 @@ export function useSite() {
   const { boundary, entrance, roadEnd } = site;
   const hasSite = boundary.length >= 3;
 
-  // --- Opening: a shared link wins over the last site in this browser ---
+  // --- Opening ---
   const [name, setNameState] = useState("");
+  const setName = useCallback((n: string) => {
+    setNameState(n);
+    keepCopy({ name: n });
+  }, []);
+  /** The saved site this is, if it's in someone's account. */
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const shared = readHashSiteState();
-    const opened = shared ?? readStoredSiteState();
-    if (opened) {
+  /** Put a whole site on screen, from a link, an account or this browser. */
+  const load = useCallback(
+    (opened: SiteState, called: string) => {
       step({ do: "load", site: opened });
-      if (shared) storeSiteState(shared);
+      setName(called);
       if (opened.boundary.length >= 3) show({ fit: opened.boundary });
-    }
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (!shared) setNameState(localStorage.getItem(NAME_KEY) ?? "");
-    } catch {}
-    setReady(true);
-  }, [show]);
+      setReady(true);
+    },
+    [setName, show]
+  );
+  /** Whatever was being drawn here before, or a clean start. */
+  const loadUnsaved = useCallback(() => {
+    const copy = readUnsaved();
+    load(copy?.site ?? EMPTY_SITE, copy?.name ?? "");
+  }, [load]);
+  const opened = useRef(false);
+  useEffect(() => {
+    // Once only: opening clears the address, so a second look would find nothing.
+    if (opened.current) return;
+    opened.current = true;
+    // A shared link wins, then the saved site in the address, then whatever
+    // was last open in this browser.
+    const shared = readHashSiteState();
+    const address = new URLSearchParams(window.location.search);
+    const saved = ACCOUNTS_ON ? readSaved() : null;
+    // Someone else's link and a new site both start as nobody's saved site.
+    const id =
+      shared || !ACCOUNTS_ON || address.has("new") || address.has("unsaved") ? null : (address.get("site") ?? (lastWasSaved() ? (saved?.savedAs.id ?? null) : null));
+    const copy = id !== null && id === saved?.savedAs.id ? saved : null;
+    keepCopy({ site: null, savedAs: copy?.savedAs ?? null });
+    setSavedId(id);
+    window.history.replaceState(null, "", window.location.pathname + (id ? `?site=${id}` : ""));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (shared) load(shared, "");
+    else if (address.has("new")) load(EMPTY_SITE, "");
+    else if (copy) load(copy.site, copy.name);
+    else if (id === null) loadUnsaved();
+    // Otherwise it's only in the account: useSaving fetches it.
+  }, [load, loadUnsaved]);
+  /** This is different land now, so it isn't the saved site any more. */
+  const newLand = useCallback(() => {
+    setSavedId(null);
+    keepCopy({ savedAs: null });
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   // `ready` is state, not a ref, so the first save can only happen in a
   // render that already holds the restored site.
   useEffect(() => {
-    if (ready && !isDragging) storeSiteState(site);
+    if (ready && !isDragging) keepCopy({ site });
   }, [ready, isDragging, site]);
-  const setName = useCallback((n: string) => {
-    setNameState(n);
-    try {
-      localStorage.setItem(NAME_KEY, n);
-    } catch {}
-  }, []);
 
   // --- Drawing ---
   const [drawingZone, setDrawingZone] = useState<RestrictionBars | null>(null);
@@ -167,6 +198,8 @@ export function useSite() {
         // A new red line is a new site. How the homes and money are set stays.
         edit((s) => ({ ...s, boundary: draft, entrance: null, restrictions: [], floodOverrides: {}, ...NO_ROADS }));
         show({ fit: draft });
+        setName("");
+        newLand();
       }
       stopDrawing();
     },
@@ -293,13 +326,12 @@ export function useSite() {
   const density = APPROVED_DENSITY[COUNCIL_PACK];
   const areaHa = areaM2 / 10000;
 
-  const share = useCallback(() => {
-    // The entrance and roads on screen go into the link. The search has a
-    // time limit, so another device could otherwise design it differently.
-    const state: SiteState = { ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) };
-    writeHashSiteState(state);
-    return buildShareUrl(state);
-  }, [site, entranceShown, output]);
+  // The entrance and roads on screen go into links and saved sites. The search
+  // has a time limit, so another device could otherwise design it differently.
+  const asShown = useMemo((): SiteState => ({ ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) }), [site, entranceShown, output]);
+  const isWorking = live.isComputing || suggested.isSuggesting;
+  /** The site as saved text, once there's a settled design to save. */
+  const packed = useMemo(() => (ready && hasSite && !isWorking && !isDragging ? encodeSiteStateToHash(asShown) : null), [ready, hasSite, isWorking, isDragging, asShown]);
 
   return {
     site,
@@ -353,7 +385,7 @@ export function useSite() {
     steep,
     tightPlotIds,
     noHomesReason,
-    isWorking: live.isComputing || suggested.isSuggesting,
+    isWorking,
     isImproving: live.isImproving,
     error: live.error,
     options,
@@ -380,7 +412,12 @@ export function useSite() {
     addingSideRoad,
     setAddingSideRoad,
     sideRoadTapped,
-    share,
+    share: () => buildShareUrl(asShown),
+    packed,
+    savedId,
+    setSavedId,
+    load,
+    loadUnsaved,
     open: useCallback(
       (e: ExampleSite) => {
         step({
@@ -395,10 +432,11 @@ export function useSite() {
           }),
         });
         setName(`${e.name}, ${e.place}`);
+        newLand();
         stopDrawing();
         show({ fit: e.boundary });
       },
-      [setName, show, stopDrawing]
+      [newLand, setName, show, stopDrawing]
     ),
   };
 }

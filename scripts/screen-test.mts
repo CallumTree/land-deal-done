@@ -3,11 +3,15 @@
 //
 //   npm run build && npm run test:screens
 //
-// Outside services are stood in for, so it runs anywhere with Chrome.
+// Outside services are stood in for, so it runs anywhere with Chrome. The
+// account tests need a build that has accounts on:
+//
+//   NEXT_PUBLIC_SUPABASE_URL=https://accounts.example NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=stand-in npm run build
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { AccountServer } from "./account-stand-in";
 
 const PORT = 3217;
 const BASE = `http://localhost:${PORT}`;
@@ -23,13 +27,15 @@ const browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"
 const DESIGNED = 90_000;
 let failed = 0;
 
-async function test(name: string, run: (page: Page) => Promise<void>, { phone = false, council = "Pembrokeshire", webgl = true } = {}) {
+/** A browser of its own: nothing saved in it, and every outside service stood in for. */
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
     isMobile: phone,
     permissions: ["clipboard-read", "clipboard-write"],
   });
+  await accounts.standIn(context);
   await context.route("**/api.os.uk/**", (r) => r.abort());
   await context.route("**/api.postcodes.io/**", (r) => {
     const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, country: "Wales", parish: "Johnston" };
@@ -47,6 +53,12 @@ async function test(name: string, run: (page: Page) => Promise<void>, { phone = 
       } as typeof real;
     });
   }
+  return context;
+}
+
+async function test(name: string, run: (page: Page) => Promise<void>, options: Parameters<typeof newBrowser>[0] = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  const context = await newBrowser(options);
   const page = await context.newPage();
   const crashes: string[] = [];
   page.on("pageerror", (e) => crashes.push(e.message));
@@ -58,7 +70,7 @@ async function test(name: string, run: (page: Page) => Promise<void>, { phone = 
     console.log(`PASS  ${name}`);
   } catch (e) {
     failed++;
-    console.log(`FAIL  ${name}\n      ${(e as Error).message.split("\n").slice(0, 6).join("\n      ")}${crashes.length ? `\n      crashed: ${crashes.join("; ")}` : ""}`);
+    console.log(`FAIL  ${name}\n      ${(e as Error).message.split("\n").slice(0, 10).join("\n      ")}${crashes.length ? `\n      crashed: ${crashes.join("; ")}` : ""}`);
     await page.screenshot({ path: `/tmp/screen-test-${failed}.png` }).catch(() => {});
   } finally {
     await context.close();
@@ -216,6 +228,183 @@ await test("phone: open a site, pull the panel up by its tabs, tap the map to pu
   assert.equal(Math.round(await top()), Math.round(low));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
 }, { phone: true });
+
+// --- Accounts ---
+
+const CODE = "123456";
+async function signIn(page: Page, email = "sam@example.com") {
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await page.getByLabel("Code").fill(CODE);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({ timeout: 20_000 });
+
+{
+  const accounts = new AccountServer();
+  await test("save: sign in on the spot, and it opens the same on another computer", async (page) => {
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await designed(page);
+    await settled(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await signIn(page);
+    await saved(page);
+    const n = await homes(page);
+    assert.equal(accounts.sites.length, 1);
+    assert.equal(accounts.sites[0].homes, n);
+    assert.match(page.url(), /\/design\?site=/);
+
+    const other = await (await newBrowser({ accounts })).newPage();
+    await other.goto(`${BASE}/sites`);
+    await signIn(other);
+    await other.getByRole("link", { name: /Fern Rise/ }).click();
+    await designed(other);
+    await settled(other);
+    await saved(other);
+    assert.equal(await homes(other), n);
+    const { updated_at } = accounts.sites[0];
+    await other.waitForTimeout(3000);
+    assert.equal(accounts.sites[0].updated_at, updated_at, "opening a site must not change it");
+    await other.context().close();
+  }, { accounts });
+}
+
+{
+  const accounts = new AccountServer();
+  await test("a saved site saves its own changes, and keeps them while offline", async (page) => {
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await designed(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await signIn(page);
+    await saved(page);
+    await page.getByLabel("Site name").fill("Mill Field");
+    await page.waitForTimeout(2000);
+    await saved(page);
+    assert.equal(accounts.sites[0].name, "Mill Field");
+
+    accounts.down = true;
+    await page.getByLabel("Site name").fill("Mill Field two");
+    await page.getByText("Not saved yet").waitFor();
+    await page.close();
+    accounts.down = false;
+    const again = await page.context().newPage();
+    await again.goto(`${BASE}/design`);
+    await designed(again);
+    await saved(again);
+    assert.equal(await again.getByLabel("Site name").inputValue(), "Mill Field two");
+    await again.waitForTimeout(2500);
+    assert.equal(accounts.sites[0].name, "Mill Field two");
+  }, { accounts });
+}
+
+{
+  const accounts = new AccountServer();
+  await test("changed on two computers: neither version is lost without asking", async (page) => {
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await designed(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await signIn(page);
+    await saved(page);
+    accounts.changeElsewhere(0, { name: "Their name" });
+    await page.getByLabel("Site name").fill("My name");
+    await page.getByRole("dialog", { name: /changed somewhere else/ }).waitFor();
+    assert.equal(accounts.sites[0].name, "Their name");
+    await page.getByRole("button", { name: "Keep what’s on screen" }).click();
+    await saved(page);
+    assert.equal(accounts.sites[0].name, "My name");
+
+    accounts.changeElsewhere(0, { name: "Their name again" });
+    await page.getByLabel("Site name").fill("My name again");
+    await page.getByRole("button", { name: "Open the other version" }).click();
+    await saved(page);
+    assert.equal(await page.getByLabel("Site name").inputValue(), "Their name again");
+    assert.equal(accounts.sites[0].name, "Their name again");
+  }, { accounts });
+}
+
+{
+  const accounts = new AccountServer();
+  await test("one site is free: a second is refused, and opening new land never overwrites the first", async (page) => {
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await designed(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await signIn(page);
+    await saved(page);
+    const first = accounts.sites[0].state;
+    await page.goto(`${BASE}/design?new`);
+    await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+    await designed(page);
+    await settled(page);
+    await page.waitForTimeout(2000);
+    assert.equal(accounts.sites[0].state, first);
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("dialog", { name: "You’ve already got a saved site" }).waitFor();
+    await page.getByRole("link", { name: "Go to my sites" }).click();
+    // Both are listed: the saved one, and the one only this browser has.
+    await page.getByRole("link", { name: /Fern Rise/ }).waitFor();
+    await page.getByRole("link", { name: /Beaconing Fields/ }).waitFor();
+    // Looking at the saved one doesn't lose the unsaved one.
+    await page.getByRole("link", { name: /Fern Rise/ }).click();
+    await designed(page);
+    await page.goto(`${BASE}/sites`);
+    await page.getByRole("link", { name: /Beaconing Fields/ }).waitFor();
+    // Going back and forth always opens the one that was pressed.
+    await page.getByRole("link", { name: /Beaconing Fields/ }).click();
+    await designed(page);
+    await page.getByRole("link", { name: "My sites", exact: true }).first().click();
+    await page.getByRole("link", { name: /Fern Rise/ }).click();
+    await designed(page);
+    assert.match(await page.getByLabel("Site name").inputValue(), /Fern Rise/);
+    await page.getByRole("link", { name: "My sites", exact: true }).first().click();
+    await page.getByRole("link", { name: /Beaconing Fields/ }).click();
+    await designed(page);
+    assert.match(await page.getByLabel("Site name").inputValue(), /Beaconing Fields/);
+    assert.equal(accounts.sites[0].state, first);
+    await page.getByRole("link", { name: "My sites", exact: true }).first().click();
+    await page.getByRole("button", { name: /^Delete Fern Rise/ }).click();
+    await page.getByRole("button", { name: "Delete it" }).click();
+    await page.getByRole("link", { name: /Fern Rise/ }).waitFor({ state: "detached" });
+    assert.equal(accounts.sites.length, 0);
+    await page.getByRole("link", { name: /Beaconing Fields/ }).click();
+    await designed(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await saved(page);
+    assert.match(accounts.sites[0].name, /Beaconing Fields/);
+  }, { accounts });
+}
+
+{
+  const accounts = new AccountServer();
+  await test("signing in: a wrong code, a used link, signing out and deleting the account", async (page) => {
+    await page.goto(`${BASE}/sites#error=access_denied&error_code=otp_expired`);
+    await page.getByText("That link has run out").waitFor();
+    await page.getByLabel("Email").fill("sam@example.com");
+    await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+    await page.getByLabel("Code").fill("000000");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByText("That code is wrong or has run out").waitFor();
+    await page.getByLabel("Code").fill(CODE);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByText("Signed in as").waitFor();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    await signIn(page);
+    await page.getByRole("button", { name: "Delete my account" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete my account" }).click();
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    assert.equal(accounts.deleted, 1);
+  }, { accounts });
+}
+
+{
+  const accounts = new AccountServer();
+  await test("someone else’s saved site can’t be opened, and says so", async (page) => {
+    await page.goto(`${BASE}/design?site=00000000-0000-4000-8000-000000000009`);
+    await page.getByRole("dialog", { name: "Sign in to open this site" }).waitFor();
+    await signIn(page);
+    await page.getByRole("dialog", { name: "That site isn’t in your account" }).waitFor();
+  }, { accounts });
+}
 
 await browser.close();
 console.log(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

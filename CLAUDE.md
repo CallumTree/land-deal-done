@@ -21,6 +21,7 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - **The look (24 Dec): light, with a dark option. Desktop first, and the phone works well.** Callum handed the redesign to Claude: see "The look" below.
 - **Must be in before launch (24 Dec):** accounts and saved projects, the PDF report, a public front page, taking payments.
 - **New work goes on a private link first (24 Dec).** The live app stays as it is until Callum says. The pages ask search engines to stay out until then.
+- **What's free (24 Dec):** one saved site, with the full design and costs. **About £99 a month** for as many sites as you like and the report. The number of sites is limited in the database, not just on screen. The report stays open to everyone until payments exist.
 - Parked: flats, commercial, planner accounts, lender integration, for-sale listings.
 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
@@ -34,6 +35,17 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
 - `npm run build && npm run test:screens` drives the real app in Chrome. Run it after any change to a screen.
+
+## Accounts and saved sites
+- Supabase project `arnor` (`dzayjvflngzfnvujtvtb`, London). The two older projects aren't used.
+- **Sign-in is by email only:** a link, or a code to type. No passwords.
+- A saved site is the same text as a share link, so there is one format to keep reading (`src/lib/siteState.ts`). Never change what an old version means.
+- The first save is a button. After that every change saves itself (`src/workspace/useSaving.ts`). A change made on another device is noticed, never written over without asking.
+- This browser keeps the last unsaved site and the last saved one apart (`src/account/thisBrowser.ts`), so opening one never loses the other.
+- With the two `NEXT_PUBLIC_SUPABASE_` settings empty, accounts are off and nothing on screen mentions them.
+- `npm run test:database` builds the database from the migrations and checks who can see and change what. Run it after touching `supabase/`.
+- Next keeps the last page alive but hidden. Anything that must start clean on each visit has to say so (see `Workspace`).
+- **Before launch:** our own email sender. Supabase's built-in one only reaches our own team, and on the free plan its emails can't be changed to include the code.
 
 ## How the engine works
 `src/engine/generateLayout.ts` is the way in. Read its header first.
@@ -90,7 +102,8 @@ Two audiences, one tool, priced accessibly for both:
 
 ## Stack
 - **Frontend**: Next.js + TypeScript, deployed to Vercel.
-- **Backend**: existing Supabase project (Postgres + Auth). No Stripe, no PostGIS, no storage buckets currently — add only when a real need earns it.
+- **Backend**: Supabase (Postgres + Auth), see "Accounts and saved sites". No Stripe yet, no PostGIS, no storage buckets: add only when a real need earns it.
+- **`@supabase/supabase-js`**: keeps people signed in across tabs and days, which is easy to get wrong by hand. Loaded only when someone signs in.
 - **Browser test**: `playwright-core` (dev only), because a blank screen passes every type check.
 - **Layout generation runs client-side** — must be fast enough to regenerate live as inputs change, not a server round-trip per edit.
 - Coordinates: **British National Grid (EPSG:27700) metres**, not lat/lng — a UK site boundary should never need equirectangular reprojection or suffer latitude distortion; BNG is already a flat metric plane.

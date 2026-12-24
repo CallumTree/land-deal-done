@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ACCOUNTS_ON } from "@/account/config";
 import type { BNGPolygon, LayoutResult } from "@/engine/types";
 import { HeroPlan } from "@/front/HeroPlan";
 import plan from "@/front/plan.json";
@@ -34,7 +35,14 @@ export default function FrontPage() {
           <Mark className="size-7" />
           <span className="wide text-lg font-bold">Arnor</span>
         </span>
-        <Start kind="plain">Open the app</Start>
+        <nav className="flex items-center gap-2">
+          {ACCOUNTS_ON && (
+            <Link href="/sites" className="inline-flex h-10 items-center rounded-md px-4 font-medium text-blue hover:bg-blue-soft">
+              My sites
+            </Link>
+          )}
+          <Start kind="plain">Open the app</Start>
+        </nav>
       </header>
 
       <main>

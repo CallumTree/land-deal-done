@@ -5,6 +5,7 @@
 // phone the panel becomes a sheet that pulls up over the map.
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GridRulers, ScaleAndNorth } from "@/map/MapFrame";
 import { OS_CREDIT } from "@/map/osTiles";
@@ -16,7 +17,9 @@ import { setTheme, useTheme } from "@/ui/theme";
 import { CostsPanel } from "./CostsPanel";
 import { DesignPanel } from "./DesignPanel";
 import { ReportPanel } from "./ReportPanel";
+import { SaveButton, SaveDialogs } from "./SaveControls";
 import { SitePanel } from "./SitePanel";
+import { useSaving, type Saving } from "./useSaving";
 import { useSite, type Site } from "./useSite";
 
 const Scene3D = dynamic(() => import("@/map/Scene3D").then((m) => m.Scene3D), { ssr: false });
@@ -34,8 +37,19 @@ type SheetAt = "low" | "half" | "tall";
 const LOW_PX = 118;
 const SHEET: Record<SheetAt, string> = { low: `${LOW_PX}px`, half: "54dvh", tall: "calc(100dvh - 9rem)" };
 
+/**
+ * A clean start each time it's opened. Next keeps the last page alive but
+ * hidden, and would otherwise bring back the site that was open before.
+ */
 export function Workspace() {
+  const [visit, setVisit] = useState(0);
+  useEffect(() => () => setVisit((n) => n + 1), []);
+  return <Tool key={visit} />;
+}
+
+function Tool() {
   const s = useSite();
+  const saving = useSaving(s);
   const theme = useTheme();
   const [tab, setTab] = useState<Tab>("site");
   const [sheet, setSheet] = useState<SheetAt>("half");
@@ -69,7 +83,7 @@ export function Workspace() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden" style={{ "--sheet-low": `${LOW_PX}px` } as React.CSSProperties}>
-      <TopBar s={s} />
+      <TopBar s={s} saving={saving} />
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 overflow-hidden bg-board">
           {flat ? (
@@ -139,7 +153,7 @@ export function Workspace() {
             )}
           </div>
 
-          <Hint s={s} />
+          <Hint s={s} saving={saving} />
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-[10px] text-ink-2 md:bottom-0">
             {flat ? OS_CREDIT : "Drag to turn, pinch or scroll to zoom"}
           </p>
@@ -152,6 +166,7 @@ export function Workspace() {
           {tab === "report" && <ReportPanel s={s} />}
         </Panel>
       </div>
+      <SaveDialogs saving={saving} opening={!s.ready} />
     </div>
   );
 }
@@ -174,7 +189,7 @@ function useKeys(s: Site) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { draw, undo, redo, addingSideRoad, setAddingSideRoad, selectedRoad, removeSelectedRoad, selectRoad } = latest.current;
-      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, [role=dialog]")) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, dialog, [role=dialog]")) return;
       const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z";
       const act = draw.kind
         ? e.key === "Enter"
@@ -203,7 +218,7 @@ function useKeys(s: Site) {
   }, []);
 }
 
-function TopBar({ s }: { s: Site }) {
+function TopBar({ s, saving }: { s: Site; saving: Saving }) {
   const theme = useTheme();
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const share = async () => {
@@ -212,15 +227,17 @@ function TopBar({ s }: { s: Site }) {
       () => true,
       () => false
     );
+    // No clipboard here: put the link where they can copy it by hand.
+    if (!ok) window.history.replaceState(null, "", url);
     setCopied(ok ? "yes" : "no");
     setTimeout(() => setCopied(null), 2500);
   };
   return (
     <header className="z-20 flex h-13 shrink-0 items-center border-b border-rule bg-sheet pr-2 pl-3 md:pl-4">
-      <span className="flex items-center gap-2 pr-3 md:pr-4">
+      <Link href={saving.state === "off" ? "/" : "/sites"} title={saving.state === "off" ? undefined : "My sites"} className="flex items-center gap-2 self-stretch pr-3 md:pr-4">
         <Mark className="size-6" />
         <span className="wide text-base font-bold max-sm:sr-only">Arnor</span>
-      </span>
+      </Link>
       <div className="flex min-w-0 flex-1 items-center self-stretch border-l border-rule pl-2">
         {s.hasSite && (
           <input
@@ -239,24 +256,33 @@ function TopBar({ s }: { s: Site }) {
           <>
             <IconButton icon="undo" label="Undo" disabled={!s.undo} onClick={() => s.undo?.()} />
             <IconButton icon="redo" label="Redo" disabled={!s.redo} onClick={() => s.redo?.()} className="max-sm:hidden" />
+            <SaveButton saving={saving} />
             <Button className="mx-1.5" onClick={share}>
               {copied === "yes" ? "Link copied" : copied === "no" ? "Copy it from the address bar" : "Share"}
             </Button>
           </>
         )}
-        <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Use light colours" : "Use dark colours"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
+        {saving.account.status !== "off" && (
+          <Link href="/sites" className="inline-flex min-h-9 items-center rounded-md px-3 font-medium text-blue hover:bg-blue-soft max-md:hidden">
+            {saving.account.status === "out" ? "Sign in" : "My sites"}
+          </Link>
+        )}
+        <IconButton className={saving.state === "off" ? "" : "max-sm:hidden"} icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Use light colours" : "Use dark colours"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
       </div>
     </header>
   );
 }
 
 /** What to do on the map right now, with the buttons to do it. */
-function Hint({ s }: { s: Site }) {
+function Hint({ s, saving }: { s: Site; saving: Saving }) {
   const { draw } = s;
   const n = draw.points.length;
   let text: React.ReactNode = null;
   let buttons: React.ReactNode = null;
-  if (draw.kind) {
+  if (!s.ready && s.savedId) {
+    if (saving.asking) return null;
+    text = saving.state === "waiting" ? "We can’t reach your account. Trying again" : <span className="working">Opening your site</span>;
+  } else if (draw.kind) {
     text =
       n === 0
         ? draw.kind === "boundary"
@@ -290,7 +316,7 @@ function Hint({ s }: { s: Site }) {
       </Button>
     );
   }
-  if (!text || !s.ready) return null;
+  if (!text || (!s.ready && !s.savedId)) return null;
   return (
     <div role={s.roadProblem ? "alert" : "status"} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift md:bottom-8">
       <p className="min-h-9 content-center pr-1 font-medium">{text}</p>

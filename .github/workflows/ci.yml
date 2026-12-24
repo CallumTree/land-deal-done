@@ -23,7 +23,13 @@ jobs:
       - run: npx next typegen
       - run: npx tsc --noEmit
       - run: npm run lint
+      # Who can see and change what in the account database.
+      - run: npm run test:database
+      # A made-up account server: the browser tests stand in for it.
       - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://accounts.example
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: stand-in
       # Drives the built app in Chrome: a screen that crashes on opening
       # passes every other check here.
       - run: npm run test:screens
