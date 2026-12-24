@@ -9,7 +9,7 @@ import type { MarketBand, MarketBandRow } from "./types";
 
 /** The report's price per m² for an area, at today's prices. */
 export const areaSalesPerSqm = (row: MarketBandRow): number => Math.round((row.salesPricePerSqm.value * WALES_RISE_IN_TWO_YEARS) / 10) * 10;
-export const AREA_PRICE_RISE_SOURCE = `Moved from 2024 to 2026 by what new homes sell for in Wales, up ${((WALES_RISE_IN_TWO_YEARS - 1) * 100).toFixed(1)}% (Office for National Statistics)`;
+export const AREA_PRICE_RISE_SOURCE = `Up ${((WALES_RISE_IN_TWO_YEARS - 1) * 100).toFixed(1)}% since, by ONS prices of new homes in Wales`;
 
 const PEMBROKESHIRE: Record<MarketBand, string[]> = {
   1: [

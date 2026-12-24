@@ -308,7 +308,7 @@ function SourceTable({ s }: { s: Site }) {
             <tr key={e.id} className="border-b border-rule align-top [&>td]:py-1">
               <td className="w-[46mm] pr-2 font-medium">{e.label}</td>
               <td className="w-[36mm] pr-2">{e.valueDisplay}</td>
-              <td className="text-ink-2">{shortSource(e.source)}</td>
+              <td className="text-ink-2">{shortSource(e.source)}{e.updated && `. ${e.updated}`}</td>
             </tr>
           ))}
         </tbody>
@@ -317,8 +317,8 @@ function SourceTable({ s }: { s: Site }) {
   );
 }
 
-/** The citation without our working notes: enough to look it up. */
+/** The citation without the quote or our working notes: enough to look it up. */
 function shortSource(source: string) {
-  const first = source.split(/\. (?=[A-Z])| NOTE:/)[0];
+  const first = source.split(/\. (?=[A-Z£])| NOTE:|: '/)[0];
   return first.length > 150 ? `${first.slice(0, 147).trimEnd()}…` : first;
 }

@@ -7,13 +7,13 @@
 
 import * as rules from "../engine/rules";
 import type { RoadSegment } from "../engine/types";
-import { BUILD_COST_RISE, ROAD_COST_RISE, ROAD_COST_RISE_SOURCE } from "./today";
+import { BUILD_COST_RISE, ROAD_COST_RISE } from "./today";
 
 const CARRIAGEWAY_PER_M2 = 1130.81 / 5.5;
 const PAVEMENT_PER_M = 89.8;
 const LIGHTING_PER_M = 1436.5 / 30;
 export const ROAD_RATE_SOURCE =
-  `Devon County Council’s rates for new estate roads, 2024: £1,130.81 a metre for a 5.5m road, £89.80 for each pavement and £1,436.50 a street light, taken as one every 30m. ${ROAD_COST_RISE_SOURCE}. Other councils run up to about £2,000 a metre, so put in your own if you have one`;
+  `Devon County Council’s rates for new estate roads, 2024. £1,130.81 a metre for a 5.5m road, £89.80 for each pavement and £1,436.50 a street light, taken as one every 30m. Other councils run up to about £2,000 a metre, so put in your own if you have one`;
 
 const IN_2024 = CARRIAGEWAY_PER_M2 * rules.ROAD_WIDTH_M + 2 * PAVEMENT_PER_M + LIGHTING_PER_M;
 /** £ for each metre of new road, with a pavement each side. */

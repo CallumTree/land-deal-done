@@ -43,4 +43,4 @@ export function soldPricesIn(councilCode: string): SoldPrices | null {
   };
 }
 
-export const SOLD_PRICE_SOURCE = `Office for National Statistics and HM Land Registry, new homes sold up to ${SALES_TO}, with earlier years added where few sold and moved to today’s prices. Price per m² assumes the middle one is a 115 m² detached, an 84 m² semi or a 78 m² terrace`;
+export const SOLD_PRICE_SOURCE = `ONS and HM Land Registry, new homes sold up to ${SALES_TO}. Earlier years are added where few sold, moved to today’s prices. Price per m² assumes the middle one is a 115 m² detached, an 84 m² semi or a 78 m² terrace`;

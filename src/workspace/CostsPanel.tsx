@@ -202,7 +202,7 @@ function Row({ label, note, amount, bar }: { label: string; note: string; amount
 /** Figures we hold but don’t use, and notes too long for a table. */
 const SKIP = /^(density-emerging|ndss-status|plan-status|lifetime-homes)/;
 
-export const SOURCE_KEY = "FVR is the Financial Viability Report for Pembrokeshire’s draft local plan (Burrows-Hutchinson, July 2024). LDP2 is that draft plan.";
+export const SOURCE_KEY = "FVR is the Financial Viability Report for Pembrokeshire’s draft local plan (Burrows-Hutchinson, July 2024). LDP2 is that draft plan. ONS is the Office for National Statistics.";
 
 export function useSources(s: Site): ProvenanceEntry[] {
   const homes = s.homes;
@@ -233,6 +233,7 @@ function Sources({ s }: { s: Site }) {
             <dd className="text-xs text-ink-2">
               {e.classification !== "sourced" && <strong className="font-semibold text-warn">{e.classification === "approximated" ? "Approximate. " : "Our assumption. "}</strong>}
               {e.source}
+              {e.updated && `. ${e.updated}`}
             </dd>
           </div>
         ))}

@@ -8,6 +8,5 @@ export const BUILD_COST_RISE = 162.7 / 151.4;
 /** The same for roads and other infrastructure: 138.6 to 147.9. */
 export const ROAD_COST_RISE = 147.9 / 138.6;
 
-const INDEX = "Office for National Statistics, Construction output price indices, September 2026";
-export const BUILD_COST_RISE_SOURCE = `Moved from May 2024 to September 2026 by the cost of building new homes, up ${((BUILD_COST_RISE - 1) * 100).toFixed(1)}% (${INDEX})`;
-export const ROAD_COST_RISE_SOURCE = `Moved from 2024 to September 2026 by the cost of building infrastructure, up ${((ROAD_COST_RISE - 1) * 100).toFixed(1)}% (${INDEX})`;
+export const BUILD_COST_RISE_SOURCE = `Up ${((BUILD_COST_RISE - 1) * 100).toFixed(1)}% since, by the ONS cost index for new homes`;
+export const ROAD_COST_RISE_SOURCE = `Up ${((ROAD_COST_RISE - 1) * 100).toFixed(1)}% since, by the ONS cost index for infrastructure`;

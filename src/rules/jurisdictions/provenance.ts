@@ -8,7 +8,7 @@ import { homeGiaM2 } from "../../engine/rules";
 import { BUILT_NEARBY } from "./builtNearby";
 import { plotWorksPerHome, ROAD_PER_M, ROAD_RATE_SOURCE, USUAL_ROAD_M_PER_HOME } from "../roadRates";
 import { SOLD_PRICE_SOURCE, type SoldPrices } from "../soldPrices";
-import { BUILD_COST_RISE, BUILD_COST_RISE_SOURCE } from "../today";
+import { BUILD_COST_RISE, BUILD_COST_RISE_SOURCE, ROAD_COST_RISE_SOURCE } from "../today";
 import { AREA_PRICE_RISE_SOURCE, areaSalesPerSqm } from "./priceAreas";
 import { classifySource, type SchemeSizeBand, type MarketBand } from "./types";
 import type { ResolvedJurisdiction } from "./index";
@@ -19,6 +19,8 @@ export interface ProvenanceEntry {
   valueDisplay: string;
   classification: ReturnType<typeof classifySource>;
   source: string;
+  /** How a figure from an older source was brought up to date. */
+  updated?: string;
 }
 
 export function appraisalProvenance(
@@ -32,26 +34,27 @@ export function appraisalProvenance(
   const national = jurisdiction.nationalAppraisal;
   const entries: ProvenanceEntry[] = [];
 
-  const push = (id: string, label: string, valueDisplay: string, source: string) => {
-    entries.push({ id, label, valueDisplay, classification: classifySource(source), source });
+  const push = (id: string, label: string, valueDisplay: string, source: string, updated?: string) => {
+    entries.push({ id, label, valueDisplay, classification: classifySource(source), source, ...(updated && { updated }) });
   };
 
   if (local) {
     const sizeRow = local.bySchemeSize[schemeSizeBand];
     const bandRow = local.byMarketBand[marketBand];
     if (sold) push("sales-price", "Homes sell for", `£${Math.round(sold.perM2.detached).toLocaleString()}/m² detached, £${Math.round(sold.perM2.semi).toLocaleString()} semi, £${Math.round(sold.perM2.terrace).toLocaleString()} terraced`, SOLD_PRICE_SOURCE);
-    else push("sales-price", "Homes sell for", `£${areaSalesPerSqm(bandRow).toLocaleString()}/m²`, `£${bandRow.salesPricePerSqm.value.toLocaleString()} in ${bandRow.salesPricePerSqm.source}. ${AREA_PRICE_RISE_SOURCE}`);
+    else push("sales-price", "Homes sell for", `£${areaSalesPerSqm(bandRow).toLocaleString()}/m²`, `£${bandRow.salesPricePerSqm.value.toLocaleString()} in ${bandRow.salesPricePerSqm.source}`, AREA_PRICE_RISE_SOURCE);
     push("land-value", "What a landowner needs", `£${bandRow.landValuePerNetAcre.value.toLocaleString()} a net acre`, bandRow.landValuePerNetAcre.source);
-    push("build-cost", "Building costs", `£${(Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10).toLocaleString()}/m²`, `£${sizeRow.buildCostPerSqm.value.toLocaleString()} in ${sizeRow.buildCostPerSqm.source}. ${BUILD_COST_RISE_SOURCE}`);
+    push("build-cost", "Building costs", `£${(Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10).toLocaleString()}/m²`, `£${sizeRow.buildCostPerSqm.value.toLocaleString()} in ${sizeRow.buildCostPerSqm.source}`, BUILD_COST_RISE_SOURCE);
     push("design-fees", "Design and professional fees", `${sizeRow.designFeesPercent.value}% of building costs`, sizeRow.designFeesPercent.source);
     push("finance-rate", "Finance", `${sizeRow.financeRatePercentPA.value}% a year`, sizeRow.financeRatePercentPA.source);
     push("profit", "Target profit", `${sizeRow.developerProfitPercentGDV.value}% of sales`, sizeRow.developerProfitPercentGDV.source);
-    push("roads", "New roads", `£${ROAD_PER_M.toLocaleString()} a metre`, ROAD_RATE_SOURCE);
+    push("roads", "New roads", `£${ROAD_PER_M.toLocaleString()} a metre`, ROAD_RATE_SOURCE, ROAD_COST_RISE_SOURCE);
     push(
       "external-works",
       "Drives, gardens and connections",
       `£${Math.round(plotWorksPerHome(sizeRow.externalWorksPerDwelling.value)).toLocaleString()} a home`,
-      `Approximated: £${sizeRow.externalWorksPerDwelling.value.toLocaleString()} a home for all external works, less a usual ${USUAL_ROAD_M_PER_HOME} m of road, which is priced off the layout instead. ${BUILD_COST_RISE_SOURCE}. ${sizeRow.externalWorksPerDwelling.source}`
+      `Approximated: £${sizeRow.externalWorksPerDwelling.value.toLocaleString()} a home for all external works, less a usual ${USUAL_ROAD_M_PER_HOME} m of road, which is priced off the layout instead. ${sizeRow.externalWorksPerDwelling.source}`,
+      BUILD_COST_RISE_SOURCE
     );
     push("s106", "Section 106 contributions", `£${sizeRow.s106PerDwelling.value.toLocaleString()} a home`, sizeRow.s106PerDwelling.source);
     push("suds", "Sustainable drainage", `£${local.sudsPerDwelling.value.toLocaleString()} a home`, local.sudsPerDwelling.source);
