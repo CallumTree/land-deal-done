@@ -11,18 +11,20 @@ import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
-import { checkRoads } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
+import { useRoads } from "@/hooks/useRoads";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import type { ExampleSite } from "@/lib/examples";
-import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
+import { breaksARule } from "@/lib/dragRoad";
+import { addSideRoad, fromPlan, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
 import { COUNCIL_PACK, moneyInputs, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
+import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
@@ -35,7 +37,7 @@ export const EMPTY_SITE: SiteState = {
   sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 },
   bungalows: 0,
   garages: false,
-  faceRoad: true,
+  faceRoad: null,
   money: DEFAULT_MONEY,
   restrictions: [],
   floodOverrides: {},
@@ -108,6 +110,9 @@ function history(h: History, step: Step): History {
       return h.future.length === 0 ? h : { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) };
   }
 }
+
+/** One lasting empty list, so "no places known" never looks like news. */
+const NOWHERE: BNGPoint[] = [];
 
 /** Between two spots written "easting,northing". */
 function metresApart(a: string, b: string) {
@@ -263,17 +268,23 @@ export function useSite() {
    */
   const needs = !elsewhere ? null : !local.sold && site.money.salesPerSqm === null ? "price" : site.money.affordablePercent === null ? "affordable" : null;
 
+  const roadsNear = useRoads(boundary, hasSite && !drawing && !isDragging);
+  const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
+
   // --- The design ---
   const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadBend, sideRoads } = site;
   const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones),
-    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones]
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside]
   );
-  const suggested = useAutoEntrance(boundary, inputs, { enabled: hasSite && entrance === null, isDragging });
+  const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
   const suggestedEntrance = useMemo(() => (suggested.entrance ? quantizePoint(suggested.entrance) : null), [suggested.entrance]);
   const entranceShown = entrance ?? suggestedEntrance;
-  const live = useLiveLayout({ boundary, entrance: entranceShown, inputs, isDragging });
+  /** How far the way in is from a real road: past a pavement and a verge, there's somebody's land to cross. */
+  const wayInM = useMemo(() => (roadsNear.shapes && entranceShown ? metresToRoad(entranceShown, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown]);
+  const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
+  const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting ? null : entranceShown, inputs, isDragging });
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
 
@@ -299,6 +310,8 @@ export function useSite() {
   const roadProblem = roadEnd && metrics?.zeroHomesCause === "road-breaks-rule" ? metrics.zeroHomesReason : null;
   const [selectedRoad, setSelectedRoad] = useState<number | null>(null);
   const [addingSideRoad, setAddingSideRoad] = useState(false);
+  const [roadStop, setRoadStop] = useState<string | null>(null);
+  const noRoads = useMemo(() => inputs.restrictions.filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon), [inputs]);
   // An edit fixes every road: the parts not being held must stay where they can be seen.
   const setRoads = useCallback(
     (r: HandRoads, quiet = false) => edit((s) => ({ ...s, entrance: r.entrance, roadEnd: r.end, roadBend: r.bend, sideRoads: r.sideRoads }), quiet),
@@ -315,12 +328,12 @@ export function useSite() {
   const sideRoadTapped = useCallback(
     (r: HandRoads, from: number, at: number) => {
       // The longest one that fits, square to its road.
-      const nothingHere = inputs.restrictions.filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon);
       const options = squareEnds(r, from, at).map((end) => addSideRoad(r, from, at, end));
-      const fits = options.find((o) => !checkRoads(handRoadPaths(o), o.sideRoads, boundary, nothingHere).fault);
-      sideRoadAdded(fits ?? options[options.length - 4]);
+      const fits = options.find((o) => !breaksARule(o, { boundary, nothingHere: noRoads }));
+      if (fits) sideRoadAdded(fits);
+      else setRoadStop("There’s no room for a side road from here. Try further along.");
     },
-    [boundary, inputs, sideRoadAdded]
+    [boundary, noRoads, sideRoadAdded]
   );
 
   // The engine's designs for this land, kept while the user tries them out or drags one about.
@@ -354,6 +367,7 @@ export function useSite() {
     const broken = checks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
     if (broken) return { verdict: "fail", text: getComplianceCopy(broken).title };
     if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
+    if (wayInGapM !== null) return { verdict: "warn", text: wayInGapM > 200 ? "No road near the way in" : `The way in is ${Math.round(wayInGapM)} m short of a road` };
     if (steep) return { verdict: "warn", text: "Steep site: check levels" };
     const unsure = checks.find((c: ComplianceCheck) => c.status === "warn");
     if (unsure) return { verdict: "warn", text: `Worth a look: ${getComplianceCopy(unsure).title.toLowerCase()}` };
@@ -368,7 +382,7 @@ export function useSite() {
   const asShown = useMemo((): SiteState => ({ ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) }), [site, entranceShown, output]);
   const question = useMemo(() => questionKey(boundary, entranceShown, inputs), [boundary, entranceShown, inputs]);
   // Mid-drag the figures are always a frame behind, and that's fine.
-  const isWorking = live.isComputing || suggested.isSuggesting || (near !== "" && !placeStands) || (output !== null && !isDragging && live.answers !== question && !live.error);
+  const isWorking = live.isComputing || suggested.isSuggesting || roadsNear.isWaiting || (near !== "" && !placeStands) || (output !== null && !isDragging && live.answers !== question && !live.error);
   /** The site as saved text, once there's a settled design to save. */
   const packed = useMemo(() => (ready && hasSite && !isWorking && !isDragging ? encodeSiteStateToHash(asShown) : null), [ready, hasSite, isWorking, isDragging, asShown]);
 
@@ -405,6 +419,8 @@ export function useSite() {
     elsewhere,
     needs,
     local,
+    /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
+    roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
     floodZones,
     mapFloodZones,
@@ -455,6 +471,10 @@ export function useSite() {
     roadsAreSet: roadEnd !== null,
     setRoads,
     roadProblem,
+    noRoads,
+    /** Why the road being dragged won't follow the finger. */
+    roadStop,
+    setRoadStop,
     selectedRoad: selectedRoad !== null && roads?.sideRoads[selectedRoad - 1] ? selectedRoad : null,
     selectRoad: setSelectedRoad,
     removeSelectedRoad: () => {
@@ -462,7 +482,10 @@ export function useSite() {
       setSelectedRoad(null);
     },
     addingSideRoad,
-    setAddingSideRoad,
+    setAddingSideRoad: (on: boolean) => {
+      setAddingSideRoad(on);
+      setRoadStop(null);
+    },
     sideRoadTapped,
     share: () => buildShareUrl(asShown),
     packed,

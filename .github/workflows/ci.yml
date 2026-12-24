@@ -44,6 +44,8 @@ jobs:
       # moved, always checked.
       - run: npm run test:road
       - run: npm run test:hand-roads
+      # Homes face outwards only where a real road runs along the red line.
+      - run: npm run test:beside-road
       # Dragging a corner or the entrance: the roads follow and every frame is legal.
       - run: npm run test:follow
       # Always prints the full % with homes / cause breakdown (an

@@ -1,7 +1,6 @@
-// Where should the road come in, when nobody has said? Tries places all
-// round the edge, then looks harder at the best few. It can't see where the
-// public road is, so it goes by which one gives the best layout, and the app
-// asks the user to check.
+// Where should the road come in, when nobody has said? Tries the places where
+// a real road meets the red line, or all round the edge when we can't see the
+// roads, then looks harder at the ones that give the best layouts.
 
 import { generateLayout } from "./generateLayout";
 import * as geo from "./geometry";
@@ -37,14 +36,13 @@ function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoi
       raw.push([a[0] + dx * t, a[1] + dy * t]);
     }
   }
-  if (raw.length <= maxCandidates) return raw;
-  const step = raw.length / maxCandidates;
-  const picked: BNGPoint[] = [];
-  for (let i = 0; i < maxCandidates; i++) picked.push(raw[Math.floor(i * step)]);
-  return picked;
+  return spread(raw, maxCandidates);
 }
 
-export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs): EntranceSuggestion {
+const spread = (places: BNGPoint[], most: number): BNGPoint[] => (places.length <= most ? places : Array.from({ length: most }, (_, i) => places[Math.floor((i * places.length) / most)]));
+
+/** `places`: where a road meets the site (lib/roads/besideRoad.ts). None = look all round. */
+export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[] = []): EntranceSuggestion {
   const design = (entrance: BNGPoint, effort: typeof GLANCE): EntranceSuggestion | null => {
     try {
       return { entrance, output: generateLayout(boundary, entrance, { ...inputs, quality: "draft", effort }) };
@@ -54,11 +52,11 @@ export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs): Ent
   };
   const worth = ({ output }: EntranceSuggestion) => (output.metrics.totalUnits > 0 ? (output.score ?? 0) : -1);
   const ranked = (list: (EntranceSuggestion | null)[]) => list.filter((s) => s !== null).sort((a, b) => worth(b) - worth(a));
-  const all = ranked(candidateEntrances(boundary, MOST_PLACES).map((p) => design(p, GLANCE)));
+  const all = ranked((places.length > 0 ? spread(places, MOST_PLACES) : candidateEntrances(boundary, MOST_PLACES)).map((p) => design(p, GLANCE)));
   const best = ranked([...all.slice(0, LOOK_AT).map((s) => design(s.entrance, LOOK)), ...all.slice(0, LOOK_AT)])[0];
   if (best) return best;
   // A shape nothing works on: the middle of the first edge, so there is always something to drag.
   const ring = geo.stripClosingDuplicate(boundary);
-  const entrance: BNGPoint = [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
+  const entrance: BNGPoint = places[0] ?? [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
   return { entrance, output: generateLayout(boundary, entrance, { ...inputs, quality: "draft", effort: GLANCE }) };
 }

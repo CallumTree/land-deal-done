@@ -94,6 +94,20 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
   return { ...base, entrance: quantizePoint(suggested.entrance) };
 }
 
+// Homes facing the road outside: left to where real roads are, taken on the user's word, or never.
+test("a link keeps whether homes face the road outside", () => {
+  for (const faceRoad of [null, true, false]) assert.equal(decodeHashToSiteState(encodeSiteStateToHash({ ...senderState({}), faceRoad }))?.faceRoad, faceRoad);
+});
+
+test("homes only face a road that's known to be there, or that the user says is", () => {
+  const state = senderState({});
+  const street: [BNGPoint, BNGPoint] = [[195220, 215840], [195340, 215840]];
+  assert.deepEqual(siteEngineInputs({ ...state, faceRoad: null }, []).roadsOutside, []);
+  assert.deepEqual(siteEngineInputs({ ...state, faceRoad: null }, [], [street]).roadsOutside, [street]);
+  assert.equal(siteEngineInputs({ ...state, faceRoad: true }, [], []).roadsOutside, undefined);
+  assert.equal(siteEngineInputs({ ...state, faceRoad: false }, [], [street]).faceExistingRoad, false);
+});
+
 // Rivers Zone 3 opened to homes, Rivers Zone 2 and surface water blocked:
 // every kind of override, both directions.
 const OVERRIDES = { "rivers-3": false, "rivers-2": true, "surface-2": true } as const;
@@ -253,7 +267,7 @@ test("a damaged v8 link is rejected, not misread", () => {
 
 test("an older link with its roads set keeps the homes it was sent with", () => {
   const v8 = (road: number[]) => decodeHashToSiteState(b64url(JSON.stringify([-1, 8, ...V1_PAYLOAD, 0, 0, ...road, 0, 0, 0, 0, 0, 0, 2])));
-  assert.deepStrictEqual([v8([0])?.faceRoad, v8([1, 700, 810, 0, 0])?.faceRoad], [true, false]);
+  assert.deepStrictEqual([v8([0])?.faceRoad, v8([1, 700, 810, 0, 0])?.faceRoad], [null, false]);
   assert.equal(v8([0])?.money.roadPerM, null);
 });
 

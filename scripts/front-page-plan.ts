@@ -16,7 +16,7 @@ const entrance: BNGPoint = [100095, 100003];
 const pond: BNGPolygon = [[100146, 100128], [100158, 100124], [100166, 100134], [100160, 100146], [100147, 100146], [100141, 100137]];
 const restrictions: Restriction[] = [{ polygon: pond, label: "Nothing here", hardness: "hard", reason: "choice", bars: "everything" }];
 
-const out = generateLayout(boundary, entrance, { localAuthority: "pembrokeshire", scheme: "likely", quality: "full", effort: { tries: 6000, timeBudgetMs: 60000 }, restrictions });
+const out = generateLayout(boundary, entrance, { localAuthority: "pembrokeshire", scheme: "likely", quality: "full", effort: { tries: 6000, timeBudgetMs: 60000 }, restrictions, roadsOutside: [] });
 const { layout, metrics } = out;
 const failing = out.compliance.filter((c) => c.status === "fail");
 if (metrics.totalUnits === 0 || failing.length > 0) throw new Error(`Not fit to show: ${failing.map((c) => c.id).join()}`);

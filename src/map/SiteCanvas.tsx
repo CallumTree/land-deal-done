@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { pavementPolygons } from "@/engine/pavements";
 import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
-import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import { holdRoad, type Dragged } from "@/lib/dragRoad";
+import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
 import { greenShapes } from "./greens";
 import { OsMapBasemap } from "./OsMapBasemap";
 import { homeColour, mapPalette } from "./palette";
@@ -118,6 +119,10 @@ interface SiteCanvasProps {
   onSideRoadAdded: (roads: HandRoads) => void;
   /** A road was tapped, not dragged, while adding: the parent picks where the side road goes. */
   onSideRoadTap: (roads: HandRoads, from: number, at: number) => void;
+  /** Land roads can't cross. */
+  noRoads: BNGPolygon[];
+  /** Why the road being dragged won't follow the finger any further, or null when it does. */
+  onRoadStop: (reason: string | null) => void;
   /** Why the road can't be where it is. Turns that road red. */
   roadProblem: string | null;
   /** True from the moment a drag starts until it is let go. */
@@ -151,6 +156,7 @@ function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandl
     ];
   });
 }
+const middleOf = (ring: BNGPolygon): BNGPoint => [0, 1].map((k) => ring.reduce((sum, p) => sum + p[k], 0) / ring.length) as BNGPoint;
 const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
 
 
@@ -292,6 +298,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
         | { kind: "road"; handle: RoadHandle; base: HandRoads; grabOffset: BNGPoint }
         | { kind: "new"; from: number; at: number; base: HandRoads; pressedPx: number[] };
       let held: Held | null = null;
+      /** Works out where the held road goes for each place the finger goes. */
+      let follow: ((p: BNGPoint) => Dragged) | null = null;
       let latest: BNGPoint | null = null;
       let handleRafId: number | null = null;
       // A press on a handle also ends in a click, which must not then be
@@ -338,20 +346,21 @@ export function SiteCanvas(props: SiteCanvasProps) {
       }
       function sendHandle() {
         if (!held || !latest) return;
-        const { boundary: b, onEntranceChange: moveEntrance, onRoadsChange: moveRoads } = propsRef.current;
-        if (held.kind === "entrance") {
-          if (b.length >= 3) moveEntrance?.(nearestPointOnPolygon(latest, b));
-        } else if (held.kind === "new") {
-          moveRoads?.(addSideRoad(held.base, held.from, held.at, latest));
-        } else {
-          const isEntrance = held.handle.road === 0 && held.handle.part === "start";
-          if (isEntrance && !propsRef.current.roadsAreSet) moveEntrance?.(nearestPointOnPolygon(latest, b));
-          else moveRoads?.(moveHandle(held.base, held.handle, isEntrance ? nearestPointOnPolygon(latest, b) : latest));
+        const { boundary: b, noRoads, onEntranceChange: moveEntrance, onRoadsChange: moveRoads, onRoadStop, roadsAreSet } = propsRef.current;
+        if (held.kind === "entrance" || (held.kind === "road" && held.handle.road === 0 && held.handle.part === "start" && !roadsAreSet)) {
+          if (b.length >= 3) moveEntrance(nearestPointOnPolygon(latest, b));
+          return;
         }
+        follow ??= holdRoad(held.base, held.kind === "new" ? { from: held.from, at: held.at } : held.handle, { boundary: b, nothingHere: noRoads });
+        const { roads, stop } = follow(latest);
+        if (roads !== held.base) moveRoads(roads);
+        // A finger a little off the handle is just a finger.
+        onRoadStop(stop && stop.shortM > HANDLE_HIT_PX * (map!.getView().getResolution() ?? 1) ? stop.reason : null);
+        return roads;
       }
       roadHandles = new PointerInteraction({
         handleDownEvent: (evt) => {
-          latest = null;
+          latest = follow = null;
           ignoreNextClick = false;
           const { addingSideRoad: adding, roads, drawing } = propsRef.current;
           if (drawing) return false;
@@ -394,10 +403,15 @@ export function SiteCanvas(props: SiteCanvasProps) {
           if (held?.kind === "new") {
             const { onSideRoadAdded: added, onSideRoadTap: tapped } = propsRef.current;
             const movedPx = Math.hypot(evt.pixel[0] - held.pressedPx[0], evt.pixel[1] - held.pressedPx[1]);
-            if (!latest || movedPx < HANDLE_HIT_PX) tapped?.(held.base, held.from, held.at);
-            else added?.(addSideRoad(held.base, held.from, held.at, latest));
-          } else sendHandle();
-          held = null;
+            const dragged = movedPx < HANDLE_HIT_PX ? null : sendHandle();
+            propsRef.current.onRoadStop(null);
+            if (!dragged) tapped(held.base, held.from, held.at);
+            else if (dragged !== held.base) added(dragged);
+          } else {
+            sendHandle();
+            propsRef.current.onRoadStop(null);
+          }
+          held = follow = null;
           if (isDraggingRef.current) {
             isDraggingRef.current = false;
             propsRef.current.onDragStateChange?.(false);
@@ -446,12 +460,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
         // Ground first, then what is built on it, then the red line.
         const hasSite = b.length >= 3;
         if (hasSite) paint([b], fill(c.siteWash));
-        for (const fz of floods) {
-          const edge = new Stroke({ color: c.flood, width: fz.noHomes ? 1.5 : 1, lineDash: fz.noHomes ? undefined : [4, 4] });
-          for (const rings of fz.polygons) paint(rings, new Style({ fill: new Fill({ color: hatch(c.flood, -1, fz.zone === 3 ? 6 : 10) }), stroke: edge }));
-        }
 
-        const road = fill(c.road);
         if (l && !problem) {
           const green = fill(c.green);
           for (const ring of greenShapes(l)) paint([ring], green);
@@ -467,16 +476,19 @@ export function SiteCanvas(props: SiteCanvasProps) {
           } else for (const rings of pavementPolygons(drawn, b, zones.map((z) => z.polygon))) paint(rings, pavement);
         }
         if (like) {
-          lines.forEach((line, i) => {
-            const outline = roadOutline(line, like.widthM);
-            if (!outline) return;
-            if (i === broken) paint([outline], new Style({ fill: new Fill({ color: c.fault }), zIndex: 1 }));
-            else if (i === selected || adding) paint([outline], new Style({ fill: new Fill({ color: c.road }), stroke: new Stroke({ color: c.handle, width: 2 }) }));
-            else paint([outline], road);
-          });
-        }
-        if (!problem) {
-          for (const ring of l?.turningHeadsBng ?? []) paint([ring], road);
+          const circles = problem ? [] : (l?.turningHeadsBng ?? []);
+          const isLit = (i: number) => i !== broken && (i === selected || adding);
+          // The edge of a highlighted road goes under all the tarmac, so a road and its turning circle light up as one shape.
+          const glow = new Style({ stroke: new Stroke({ color: c.handle, width: 5 }) });
+          const outlines = lines.map((line) => roadOutline(line, like.widthM));
+          outlines.forEach((outline, i) => outline && isLit(i) && paint([outline], glow));
+          for (const ring of circles) {
+            const middle = middleOf(ring);
+            if (lines.some((line, i) => isLit(i) && Math.hypot(line[line.length - 1][0] - middle[0], line[line.length - 1][1] - middle[1]) < 12)) paint([ring], glow);
+          }
+          const tarmac = fill(c.road);
+          for (const ring of circles) paint([ring], tarmac);
+          outlines.forEach((outline, i) => outline && paint([outline], i === broken ? new Style({ fill: new Fill({ color: c.fault }), zIndex: 1 }) : tarmac));
         }
 
         const drive = new Style({ fill: new Fill({ color: c.drive }), stroke: new Stroke({ color: c.plotLine, width: 1 }) });
@@ -500,6 +512,12 @@ export function SiteCanvas(props: SiteCanvasProps) {
           const line = new Style({ stroke: new Stroke({ color: c.wall, width: 0.75 }) });
           f.setStyle((_, resolution) => (resolution < 0.45 ? line : undefined));
           source.addFeature(f);
+        }
+
+        // Over the homes, so what floods reads as one area rather than scraps between them.
+        for (const fz of floods) {
+          const edge = new Stroke({ color: c.flood, width: fz.noHomes ? 1.5 : 1, lineDash: fz.noHomes ? undefined : [4, 4] });
+          for (const rings of fz.polygons) paint(rings, new Style({ fill: new Fill({ color: hatch(c.flood, -1, fz.zone === 3 ? 6 : 10) }), stroke: edge }));
         }
 
         // Land kept clear: open hatching for "no homes", close for "nothing".

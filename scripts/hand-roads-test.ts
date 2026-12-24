@@ -7,6 +7,7 @@
 import { generateLayout, geo, unusedLandPercent } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, SideRoad } from "../src/engine/types";
 import { addSideRoad, handRoadPaths, moveHandle, removeSideRoad, fromPlan, type HandRoads } from "../src/lib/handRoads";
+import { breaksARule, holdRoad, type Grip } from "../src/lib/dragRoad";
 import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
@@ -68,6 +69,42 @@ check("dragging the middle nearly straight makes it straight", moveHandle({ ...s
 const carried = moveHandle({ ...straight, bend: at(100, 70) }, { road: 0, part: "end" }, at(80, 70));
 check("a bend keeps its shape when the end moves", geo.length(geo.sub(carried.bend!, at(90, 35))) < 0.15, String(carried.bend));
 
+// --- Dragging ---
+{
+  const land = { boundary: site, nothingHere: [] as BNGPolygon[] };
+  const crossed = addSideRoad(addSideRoad(straight, 0, 0.5, at(150, 70)), 0, 0.5, at(10, 70));
+  const ends = (r: HandRoads) => handRoadPaths(r).map((p) => p[p.length - 1]);
+  const near = (a: BNGPoint, b: BNGPoint, m: number) => geo.length(geo.sub(a, b)) <= m;
+
+  const far = holdRoad(straight, { road: 0, part: "end" }, land)(at(80, 190));
+  check("a road pulled past the edge stops short of it", !breaksARule(far.roads, land) && far.roads.end[1] > at(0, 140)[1] && far.stop!.reason.includes("outside the site"), JSON.stringify(far));
+  const aside = holdRoad(straight, { road: 0, part: "end" }, land)(at(190, 100));
+  check("...and slides along it to where the finger is", aside.roads.end[0] > at(145, 0)[0] && Math.abs(aside.roads.end[1] - at(0, 100)[1]) < 1, String(aside.roads.end));
+  check("a road let go nearly square goes square", holdRoad(straight, { road: 0, part: "end" }, land)(at(82, 120)).roads.end[0] === at(80, 0)[0]);
+  check("...but one meant to lean leans", holdRoad(straight, { road: 0, part: "end" }, land)(at(92, 120)).roads.end[0] === at(92, 0)[0]);
+
+  const shorter = holdRoad(crossed, { road: 0, part: "end" }, land)(at(80, 110)).roads;
+  check("pulling a road shorter leaves its side roads where they are", handRoadPaths(shorter).slice(1).every((p) => near(p[0], at(80, 70), 0.3)), JSON.stringify(shorter.sideRoads));
+  const pushed = holdRoad(crossed, { road: 0, part: "middle" }, land)(at(110, 75));
+  check("a road pushed towards a side road's end shortens it rather than stopping", pushed.stop === null || pushed.stop.shortM < 12, JSON.stringify(pushed.stop));
+
+  // Pulled out from nothing: a proper road from the first moment, on the side it's pulled to.
+  const pull = holdRoad(straight, { from: 0, at: 0.5 }, land);
+  const steps = [3, 6, 9, 12, 20, 40, 60, 90, 120].map((m) => pull(at(80 + m, 71)));
+  check("a new side road is never broken on its way out", steps.every((s) => !breaksARule(s.roads, land)));
+  check("...and comes off square", steps.slice(4).every((s) => ends(s.roads)[1][1] === at(0, 70)[1]), JSON.stringify(steps.map((s) => ends(s.roads)[1])));
+
+  const strait: BNGPolygon = [at(0, 0), at(36, 0), at(36, 150), at(0, 150)];
+  const inside: HandRoads = { ...straight, entrance: at(8, 0), end: at(8, 140) };
+  const noRoom = holdRoad(inside, { from: 0, at: 0.5 }, { boundary: strait, nothingHere: [] })(at(2, 70));
+  check("where there's no room for a side road, nothing changes and it says why", noRoom.roads === inside && noRoom.stop !== null, JSON.stringify(noRoom));
+
+  const blocked = { boundary: site, nothingHere: [[at(70, 100), at(90, 100), at(90, 110), at(70, 110)]] as BNGPolygon[] };
+  const broken = holdRoad(straight, { road: 0, part: "end" }, blocked);
+  check("a road that was already broken shows where the finger is", ends(broken(at(80, 135)).roads)[0][1] === at(0, 135)[1]);
+  check("...until it works, and then it stays working", !breaksARule(broken(at(80, 85)).roads, blocked) && !breaksARule(broken(at(80, 135)).roads, blocked));
+}
+
 // --- Site not used ---
 {
   const out = run(straight);
@@ -93,7 +130,8 @@ const rand = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const shapes = generateShapes(42, 300, true).filter((s) => s.areaHectares <= 3);
-const tally = { homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, taken: 0 };
+const dragTimes: number[] = [];
+const tally = { dragged: 0, stopped: 0, homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, taken: 0 };
 const reasons = new Map<string, number>();
 const times: number[] = [];
 let runs = 0;
@@ -111,6 +149,35 @@ for (const [index, shape] of shapes.entries()) {
     if (again.metrics.totalUnits !== d.homes) {
       bad++;
       console.log(`  ${shape.id}: "${d.label}" says ${d.homes} homes but gives ${again.metrics.totalUnits} when picked up. ${again.metrics.zeroHomesReason ?? ""}`);
+    }
+  }
+  // Dragging any part of one of them anywhere never leaves a road the engine would refuse.
+  if (auto.plan && auto.metrics.totalUnits > 0) {
+    const land = { boundary: b, nothingHere: (shape.restrictions ?? []).filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon) };
+    const roads = fromPlan(shape.entranceBng, auto.plan);
+    if (!breaksARule(roads, land)) {
+      for (let d = 0; d < 6; d++) {
+        const road = Math.floor(rand() * (roads.sideRoads.length + 1));
+        const grip: Grip = d === 5 ? { from: road, at: 0.2 + rand() * 0.6 } : { road, part: (["start", "middle", "end", "end", "middle"] as const)[d] };
+        const path = handRoadPaths(roads)[road];
+        let p = path[!("part" in grip) || grip.part === "start" ? 0 : path.length - 1];
+        const drag = holdRoad(roads, grip, land);
+        const count = roads.sideRoads.length + ("part" in grip ? 0 : 1);
+        const way = rand() * 2 * Math.PI;
+        for (let step = 0; step < 12; step++) {
+          p = geo.add(p, geo.scale([Math.cos(way + step * (rand() - 0.5)), Math.sin(way + step * (rand() - 0.5))], 1 + rand() * 9));
+          const t0 = performance.now();
+          const { roads: now, stop } = drag(p);
+          dragTimes.push(performance.now() - t0);
+          if (stop) tally.stopped++;
+          if (now !== roads && now.sideRoads.length !== count) bad++;
+          if (step % 4 !== 3) continue;
+          const out = generateLayout(b, now.entrance, inputsOf(now, { restrictions: shape.restrictions }));
+          tally.dragged++;
+          const why = out.metrics.zeroHomesCause === "road-breaks-rule" ? out.metrics.zeroHomesReason : problems(out, b, now, inputsOf(now, { restrictions: shape.restrictions }));
+          if (why && ++bad <= 12) console.log(`  ${shape.id}: dragging ${JSON.stringify(grip)} left a bad road. ${why}`);
+        }
+      }
     }
   }
   for (let k = 0; k < 12; k++) {
@@ -176,6 +243,8 @@ for (const [index, shape] of shapes.entries()) {
 times.sort((a, b) => a - b);
 console.log(`      ${runs} random layouts on ${shapes.length} sites: ${tally.homes} with homes (${tally.bends} with bends, ${tally.sides} with side roads), ${tally.empty} valid but empty, ${tally.refused} refused`);
 console.log(`      ${tally.taken} of the engine's own designs picked up by hand`);
+dragTimes.sort((a, b) => a - b);
+console.log(`      ${tally.dragged} designs checked mid-drag, ${tally.stopped} of ${dragTimes.length} moves stopped short. Time a move: median ${dragTimes[dragTimes.length >> 1].toFixed(1)}ms, 95% under ${dragTimes[Math.floor(dragTimes.length * 0.95)].toFixed(1)}ms`);
 for (const [why, n] of reasons) console.log(`        ${n} × ${why}`);
 console.log(`      solve time: median ${times[times.length >> 1].toFixed(1)}ms, 95% under ${times[Math.floor(times.length * 0.95)].toFixed(1)}ms, max ${times[times.length - 1].toFixed(1)}ms`);
 check("every random layout passes the checker", bad === 0, `${bad} of ${runs} failed`);

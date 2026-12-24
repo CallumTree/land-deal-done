@@ -2,7 +2,7 @@
 // scripts/share-link-test.ts, so the test checks what a recipient's browser
 // really runs.
 
-import type { EngineInputs, Restriction, RoadPlan } from "@/engine/types";
+import type { BNGPoint, EngineInputs, Restriction, RoadPlan } from "@/engine/types";
 import type { SiteCouncil } from "@/lib/places";
 import type { SiteState } from "@/lib/siteState";
 import { priceAreaOf } from "@/rules/jurisdictions/priceAreas";
@@ -39,12 +39,14 @@ export const COUNCIL_PACK = "pembrokeshire";
 /** Everything that shapes the layout. Prices are left out on purpose: see moneyInputs. */
 export function siteEngineInputs(
   state: Pick<SiteState, "mixMode" | "sizeMix" | "bungalows" | "garages" | "faceRoad" | "restrictions" | "floodOverrides"> & Roads,
-  floodZones: FloodZoneLayer[]
+  floodZones: FloodZoneLayer[],
+  /** Stretches of the red line with a real road against them. None when we can't see the roads: homes never face one we only suppose is there. */
+  streets: [BNGPoint, BNGPoint][] = []
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
   return {
     ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "nearby" ? "likely" : "most" }),
     ...(state.garages && { garages: true }),
-    ...(!state.faceRoad && { faceExistingRoad: false }),
+    ...(state.faceRoad === false ? { faceExistingRoad: false } : state.faceRoad === null && { roadsOutside: streets }),
     localAuthority: COUNCIL_PACK,
     restrictions: [...state.restrictions, ...floodRestrictions(floodZones, state.floodOverrides)],
     ...handRoadInputs(state),

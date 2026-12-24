@@ -1,0 +1,118 @@
+// Where the red line has a real road against it, worked out from the road
+// shapes Ordnance Survey holds. Three questions: which stretches can homes
+// face, where can the way in go, and how far is the way in from a road.
+
+import * as geo from "@/engine/geometry";
+import type { BNGPoint, BNGPolygon } from "@/engine/types";
+
+/**
+ * How far from the kerb the red line can be and still count as on the road:
+ * a 2m pavement and up to 3m of verge, which usually belong to the highway.
+ * Any further and somebody else may own the ground between. Our own choice.
+ */
+export const BESIDE_M = 5;
+/** A road that only ends against the site (a stub left for it, say) gives a way in, not a street to face. */
+const STREET_M = 15;
+/** Too narrow a gap to bring a road in through. */
+const WAY_IN_M = 4;
+const STEP_M = 1;
+
+type Stretch = [BNGPoint, BNGPoint];
+
+export interface RoadsBeside {
+  /** Stretches of the red line homes can face the road from. */
+  streets: Stretch[];
+  /** Places a way in would meet a road, best spread first. Where none touches the site, the closest places. */
+  waysIn: BNGPoint[];
+}
+
+interface Shape {
+  rings: BNGPolygon[];
+  box: [number, number, number, number];
+}
+
+const boxOf = (ring: BNGPolygon): Shape["box"] => {
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+const shapesOf = (roads: BNGPolygon[][]): Shape[] => roads.filter((r) => r[0]?.length >= 3).map((rings) => ({ rings, box: boxOf(rings[0]) }));
+const on = (p: BNGPoint, { rings, box }: Shape) =>
+  p[0] >= box[0] && p[0] <= box[2] && p[1] >= box[1] && p[1] <= box[3] && geo.pointInPolygon(p, rings[0]) && !rings.slice(1).some((hole) => geo.pointInPolygon(p, hole));
+
+export function roadsBeside(boundary: BNGPolygon, roads: BNGPolygon[][]): RoadsBeside {
+  const all = shapesOf(roads);
+  const outward = geo.signedArea(boundary) > 0 ? 1 : -1;
+  const streets: Stretch[] = [];
+  const waysIn: BNGPoint[] = [];
+  boundary.forEach((a, i) => {
+    const b = boundary[(i + 1) % boundary.length];
+    const sideM = geo.length(geo.sub(b, a));
+    if (sideM < WAY_IN_M) return;
+    const u = geo.normalize(geo.sub(b, a));
+    const out: BNGPoint = [u[1] * outward, -u[0] * outward];
+    const [l, d, r, t] = boxOf([a, b]);
+    const near = all.filter(({ box }) => box[0] <= r + BESIDE_M && box[2] >= l - BESIDE_M && box[1] <= t + BESIDE_M && box[3] >= d - BESIDE_M);
+    if (near.length === 0) return;
+    const steps = Math.max(1, Math.round(sideM / STEP_M));
+    const at = (along: number) => geo.add(a, geo.scale(u, along));
+    const touches = (along: number) => {
+      const p = at(along);
+      // From just inside the line, as people draw it along the kerb and a little over.
+      for (let x = -0.5; x <= BESIDE_M; x += 0.5) if (near.some((s) => on(geo.add(p, geo.scale(out, x)), s))) return true;
+      return false;
+    };
+    let from: number | null = null;
+    let last = 0;
+    const end = () => {
+      if (from === null) return;
+      // The samples stand for the metre round them.
+      const [s, e] = [Math.max(0, from - STEP_M / 2), Math.min(sideM, last + STEP_M / 2)];
+      if (e - s >= STREET_M || e - s >= sideM * 0.8) streets.push([s === 0 ? a : at(s), e === sideM ? b : at(e)]);
+      if (e - s >= WAY_IN_M) {
+        const n = Math.max(1, Math.round((e - s) / 12));
+        for (let k = 0; k < n; k++) waysIn.push(at(s + ((k + 0.5) / n) * (e - s)));
+      }
+      from = null;
+    };
+    for (let k = 0; k < steps; k++) {
+      const along = ((k + 0.5) / steps) * sideM;
+      if (touches(along)) {
+        from ??= along;
+        last = along;
+      } else if (from !== null && along - last > 2.5) end(); // A gap this small is a drain or a joint between two shapes.
+    }
+    end();
+  });
+  return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all) };
+}
+
+/** How far a point is from the nearest road, 0 on it. */
+export function metresToRoad(p: BNGPoint, roads: BNGPolygon[][]): number {
+  return toNearest(p, shapesOf(roads));
+}
+
+function toNearest(p: BNGPoint, shapes: Shape[]): number {
+  let best = Infinity;
+  for (const s of shapes) {
+    const away = Math.hypot(Math.max(s.box[0] - p[0], 0, p[0] - s.box[2]), Math.max(s.box[1] - p[1], 0, p[1] - s.box[3]));
+    if (away >= best) continue;
+    if (on(p, s)) return 0;
+    for (const ring of s.rings) ring.forEach((a, i) => (best = Math.min(best, geo.distancePointToSegment(p, a, ring[(i + 1) % ring.length]))));
+  }
+  return best;
+}
+
+/** No road touches the site: the three places along the red line nearest to one. */
+function closest(boundary: BNGPolygon, shapes: Shape[]): BNGPoint[] {
+  const places = boundary.flatMap((a, i) => {
+    const b = boundary[(i + 1) % boundary.length];
+    const n = Math.max(1, Math.round(geo.length(geo.sub(b, a)) / 4));
+    return Array.from({ length: n }, (_, k) => {
+      const p = geo.add(a, geo.scale(geo.sub(b, a), (k + 0.5) / n));
+      return { p, m: toNearest(p, shapes) };
+    });
+  });
+  const nearest = Math.min(...places.map((x) => x.m));
+  return nearest > 60 ? [] : places.filter((x) => x.m <= nearest + 3).sort((x, y) => x.m - y.m).slice(0, 3).map((x) => x.p);
+}

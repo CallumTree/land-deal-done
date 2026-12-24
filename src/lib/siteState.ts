@@ -26,8 +26,8 @@ export interface SiteState {
   /** Bungalow weight beside sizeMix. */
   bungalows: number;
   garages: boolean;
-  /** Homes may face the road outside the entrance side. Added in v9. */
-  faceRoad: boolean;
+  /** Homes may face the road outside: null = wherever a real one runs along the red line, true = the user says one runs along the whole side the entrance is on, false = never. Added in v9, null in v11. */
+  faceRoad: boolean | null;
   /** The user's own money assumptions; null = ours. */
   money: Money;
   /** Drawn keep-clear zones. Always hard and "choice", so only the shape and what it bars are packed. */
@@ -173,7 +173,7 @@ function packSiteState(state: SiteState): number[] {
   out.push(band ?? 0); // 0 since v10
 
   // v9: what a metre of new road costs, and whether homes may face the road outside.
-  out.push(...(state.money.roadPerM === null ? [0] : [1, state.money.roadPerM]), state.faceRoad ? 1 : 0);
+  out.push(...(state.money.roadPerM === null ? [0] : [1, state.money.roadPerM]), state.faceRoad === null ? 2 : state.faceRoad ? 1 : 0);
 
   return out;
 }
@@ -322,7 +322,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
   let money = DEFAULT_MONEY;
   // An older link with its roads set keeps the homes it was sent with. Before
   // v9 none could face the road outside once there was a new one.
-  let faceRoad = roadEnd === null;
+  let faceRoad: boolean | null = roadEnd === null ? null : false;
   // Nothing left = an older auto-save.
   if (formatVersion >= 8 && rest[cursor] !== undefined) {
     const next = () => rest[cursor++];
@@ -335,7 +335,11 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     // Missing = an older link or auto-save: our own figure.
     const roadPerM = formatVersion >= 9 && next() === 1 ? next() : null;
     if (roadPerM === undefined || (roadPerM !== null && !(roadPerM >= 0))) return null;
-    if (formatVersion >= 9 && rest[cursor] !== undefined) faceRoad = next() === 1;
+    if (formatVersion >= 9 && rest[cursor] !== undefined) {
+      const flag = next();
+      // Before v11, 1 only said homes were allowed to, and a road was taken for granted.
+      faceRoad = flag === 0 ? false : flag === 1 && formatVersion >= 11 ? true : null;
+    }
     money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band === 0 ? null : (band as MarketBand) };
   }
 
@@ -394,8 +398,9 @@ function base64UrlDecode(s: string): string {
 // outside, appended last.
 // 10 = the price area can be 0: the one the site is in. Before that it was
 // always a number, so an older link keeps the area it was sent with.
+// 11 = homes facing the road outside can be left to where real roads are.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 10;
+export const HASH_FORMAT_VERSION = 11;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

@@ -1,0 +1,111 @@
+// Which parts of a red line have a real road against them. Homes are only
+// ever faced outwards along these, so a wrong answer puts front doors on
+// somebody else's field.
+//
+// Run with: npm run test:beside-road
+
+import assert from "node:assert/strict";
+import { geo, generateLayout, suggestEntrance } from "../src/engine";
+import type { BNGPoint, BNGPolygon } from "../src/engine/types";
+import { metresToRoad, roadsBeside } from "../src/lib/roads/besideRoad";
+import { areaRound, readArea } from "../src/lib/roads/types";
+import { QUICK } from "./effort";
+import { checkInvariants } from "./invariants";
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    console.log(`PASS  ${name}`);
+  } catch (err) {
+    process.exitCode = 1;
+    console.log(`FAIL  ${name}\n      ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+const at = (x: number, y: number): BNGPoint => [200000 + x, 200000 + y];
+const box = (x0: number, y0: number, x1: number, y1: number): BNGPolygon => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const site = box(0, 0, 120, 80);
+const long = (streets: [BNGPoint, BNGPoint][]) => streets.map(([a, b]) => Math.round(geo.length(geo.sub(b, a))));
+
+test("a road along one side: that side and no other", () => {
+  const { streets, waysIn } = roadsBeside(site, [[box(-50, -8, 170, -2.5)]]);
+  assert.deepEqual(streets, [[at(0, 0), at(120, 0)]]);
+  assert.ok(waysIn.length >= 8 && waysIn.every((p) => p[1] === 200000));
+});
+
+test("the same whichever way round the site was drawn", () => {
+  assert.deepEqual(long(roadsBeside([...site].reverse(), [[box(-50, -8, 170, -2.5)]]).streets), [120]);
+});
+
+test("a road with a field between isn't against the site", () => {
+  const { streets, waysIn } = roadsBeside(site, [[box(-50, -30, 170, -24)]]);
+  assert.deepEqual(streets, []);
+  assert.ok(waysIn.length > 0 && waysIn.every((p) => p[1] === 200000), "the way in is suggested from the nearest side");
+});
+
+test("a road that stops short only counts as far as it goes", () => {
+  assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 40, -2)]]).streets), [40]);
+});
+
+test("a stub ending at the site gives a way in, not a street", () => {
+  const { streets, waysIn } = roadsBeside(site, [[box(60, -40, 65.5, 0)]]);
+  assert.deepEqual(streets, []);
+  assert.equal(waysIn.length, 1);
+  assert.ok(Math.abs(waysIn[0][0] - 200062.75) < 1);
+});
+
+test("a road joined from several pieces is one street", () => {
+  assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 60, -2)], [box(60.5, -8, 170, -2)]]).streets), [120]);
+});
+
+test("a red line drawn a little over the kerb still has its road", () => {
+  assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 170, 0.6)]]).streets), [120]);
+});
+
+test("the grass in the middle of a road isn't road", () => {
+  const loop = [box(-20, -60, 140, 100), box(-10, -30, 130, 90)];
+  assert.deepEqual(roadsBeside(site, [loop]).streets, []);
+});
+
+test("nothing near: no streets and no guesses", () => assert.deepEqual(roadsBeside(site, []), { streets: [], waysIn: [] }));
+
+test("how far the way in is from a road", () => {
+  assert.equal(metresToRoad(at(60, 0), [[box(-50, -30, 170, -24)]]), 24);
+  assert.equal(metresToRoad(at(60, -26), [[box(-50, -30, 170, -24)]]), 0);
+  assert.equal(metresToRoad(at(60, 0), []), Infinity);
+});
+
+test("the road is brought in where a real one is", () => {
+  const { waysIn } = roadsBeside(site, [[box(124, -50, 130, 130)]]);
+  assert.equal(suggestEntrance(site, { effort: QUICK }, waysIn).entrance[0], 200120);
+});
+
+test("homes face outwards only along the streets", () => {
+  const entrance = at(60, 0);
+  const homesOut = (roadsOutside: [BNGPoint, BNGPoint][]) => {
+    const inputs = { effort: QUICK, roadsOutside };
+    const out = generateLayout(site, entrance, inputs);
+    assert.deepEqual(checkInvariants(out, site, entrance, inputs).filter((r) => !r.pass), []);
+    const middle = (ring: BNGPolygon) => geo.scale(ring.reduce((sum, p) => geo.add(sum, p), [0, 0]), 1 / ring.length);
+    // Its garden straight behind it, away from that side, and nothing but its drive in front.
+    const facing = (y: number) =>
+      out.layout.plots.filter((p) => {
+        const back = geo.normalize(geo.sub(middle(p.gardenBng!), middle(p.footprintBng)));
+        return back[1] * (y > 200040 ? -1 : 1) > 0.95 && Math.min(...p.footprintBng.map((q) => Math.abs(q[1] - y))) < 9;
+      }).length;
+    return { homes: out.metrics.totalUnits, facing };
+  };
+  const none = homesOut([]);
+  assert.equal(none.facing(200000), 0);
+  assert.equal(none.facing(200080), 0);
+  const top = homesOut([[at(120, 80), at(0, 80)]]);
+  assert.ok(top.facing(200080) > 0, "a street on the far side is used");
+  assert.equal(top.facing(200000), 0);
+  console.log(`      ${none.homes} homes with no street outside, ${top.homes} with one along the top`);
+});
+
+test("areas asked for are whole squares, and nothing else is accepted", () => {
+  assert.equal(areaRound(site), "199900,199900,200200,200200");
+  assert.deepEqual(readArea(areaRound(site)), [199900, 199900, 200200, 200200]);
+  for (const bad of [null, "", "1,2,3", "0,0,100,150", "0,0,9000,100", "100,0,0,100", "0,0,100,100;"]) assert.equal(readArea(bad), null);
+});

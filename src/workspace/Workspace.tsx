@@ -110,6 +110,8 @@ function Tool() {
                 onSideRoadAdded={s.dropSideRoad}
                 onSideRoadTap={s.sideRoadTapped}
                 roadProblem={s.roadProblem}
+                noRoads={s.noRoads}
+                onRoadStop={s.setRoadStop}
                 onDragStateChange={s.drag}
                 view={s.view}
                 padding={fitPadding()}
@@ -306,8 +308,10 @@ function Hint({ s, saving }: { s: Site; saving: Saving }) {
   } else if (s.crossed) {
     text = <span className="font-medium text-red">The red line crosses itself. Move that corner back</span>;
     buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
+  } else if (s.isDragging && s.roadStop) {
+    text = `It can’t go there. ${s.roadStop}`;
   } else if (s.addingSideRoad) {
-    text = "Tap a road, or drag a new one out of it";
+    text = s.roadStop ?? "Tap a road, or drag a new one out of it";
     buttons = <IconButton icon="close" label="Cancel" onClick={() => s.setAddingSideRoad(false)} />;
   } else if (s.roadProblem) {
     text = <span className="font-medium text-red">{s.roadProblem}</span>;

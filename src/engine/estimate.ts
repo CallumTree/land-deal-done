@@ -9,7 +9,7 @@
 import * as rules from "./rules";
 import { greenNeededM2 } from "./openSpace";
 import { SECOND_ENTRANCE } from "./roadPath";
-import { needsTurningCircle, type PlacementRules } from "./userRoads";
+import { junctionsOn, needsTurningCircle, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 const FRONT = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M;
@@ -92,7 +92,7 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: num
       }
       roadM += lengthM;
       const side = r > 0 && sideRoads[r - 1].from !== SECOND_ENTRANCE;
-      if (needsTurningCircle(side, lengthM)) {
+      if (needsTurningCircle(side, lengthM, junctionsOn(r, sideRoads))) {
         const end = path[path.length - 1];
         const c: BNGPoint = [end[0] - (d[0] * HEAD) / 2, end[1] - (d[1] * HEAD) / 2];
         heads.push({ c, d });
@@ -149,10 +149,9 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: num
         endRun();
       }
     }
-    // The road outside: the near side only.
-    if (rule.frontRoad) {
+    // Roads outside: the near side only.
+    for (const [a, b] of rule.frontRoads) {
       id = Math.min(254, id + 1);
-      const [a, b] = rule.frontRoad;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
       for (let s = step / 2; s < len; s += step) {

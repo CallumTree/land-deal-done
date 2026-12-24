@@ -56,13 +56,18 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - `userRoads.ts` fills any set of roads with homes. Designed and hand-dragged roads go through exactly the same code.
 - `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
 - `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
-- **Homes may face the road that's already there** (on the side the entrance is on), and need no new road. There's a switch, because some councils won't have it. Before this, a strip along a road got a road and one home.
+- **Homes may face the road that's already there**, and need no new road. Before this, a strip along a road got a road and one home. There's a switch, because some councils won't have it.
+  - **Only where a real road runs against the red line (24 Dec).** Callum's own site had four homes with front doors onto a field, because the app took a road for granted along the whole side the entrance is on. `besideRoad.ts` finds the stretches from Ordnance Survey's road shapes (`/api/roads`): kerb within 5m, at least 15m long. Where we can't see the roads, no home faces outwards unless the user says there's one.
+  - The same lookup suggests where the way in goes, and warns when it stops short of a road.
+  - **Needs "OS NGD API – Features" added to the project the map key belongs to** (osdatahub.os.uk). Until then the lookup is refused and the app says it can't see the roads.
+- **A dead end needs a turning circle only if it runs more than 20m past its last junction:** a lorry can back up that far and turn in the side road (Manual for Streets 6.7.2).
 - **Gardens and drives run up to the boundary; houses stand at least 1m inside it.** You own the land up to the line, and a garden fence goes on it.
 - Every road needs room for a pavement on one side or the other all the way along.
 
 ### On screen
 - `useLiveLayout.ts` runs up to four searches side by side (`engineLane.ts`, one worker each) and shows better designs as they turn up.
 - **Dragging never searches.** The roads keep their shape and follow the land or the entrance (`followRoads.ts`), and only the newest position is worked out. Letting go fills the same roads properly at once, then looks for better. `npm run test:follow` checks every frame is legal and that going back brings back the same design.
+- **A dragged road never breaks** (`dragRoad.ts`). It follows the finger until a rule stops it, slides along whatever is in the way, and says why it won't go further. It goes square when it's nearly square, side roads shorten to make room, and pulling a road longer or shorter leaves the roads off it where they are. A side road is only added where one fits. `npm run test:hand-roads` drags roads about on random sites and checks every stop.
 - `npm run report:speed` times the engine and fingerprints each layout, to prove a speed-up changed nothing. Time it bundled, not through `tsx`, which is several times slower.
 
 ### The money
@@ -75,27 +80,27 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run 24 Dec 2026, 0 checker failures. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
+Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
 | Scheme | Site | Real | Council mix | Likely scheme | Same mix | Reading |
 |---|---|---|---|---|---|---|
-| Pond Bridge | 4.55 ha | 123 | 158 | 129 | not known | |
-| Slade Lane | 4.23 ha | 105 | 134 | 116 | 120 | 10 flats also stand on the real site |
+| Pond Bridge | 4.55 ha | 123 | 158 | 133 | not known | |
+| Slade Lane | 4.23 ha | 105 | 132 | 116 | 117 | 10 flats also stand on the real site |
 | Sageston | 0.65 ha | 12 | 19 | 16 | not known | |
-| Fern Rise | 0.51 ha | 9 | 19 | 16 | 8 | All bungalows, as approved |
-| Gibbas Way | 2.70 ha | 50 | 88 | 81 | not known | Audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | 140 | 118 | 83 | **Failed the blind test** (112, 38% over). Same mix is with garages |
-| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 65 | 54 | 54 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
-| Meads | 2.93 ha | 59 | 87 | not run | not known | Not comparable: the real scheme includes 30 flats |
+| Fern Rise | 0.51 ha | 9 | 19 | 17 | 8 | All bungalows, as approved |
+| Gibbas Way | 2.70 ha | 50 | 91 | 74 | not known | Audit before believing it |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | 140 | 115 | 90 | **Failed the blind test** (112, 38% over). Same mix is with garages |
+| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 68 | 53 | 56 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
+| Meads | 2.93 ha | 59 | 88 | not run | not known | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
-- **By that measure we are level with a real architect on two and over on two:** Beaconing Fields +2%, Fern Rise -11%, Slade Lane +14%, Nant y Dderwen +38%. The two that are over also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
+- **By that measure we are close to a real architect on three and over on one:** Fern Rise -11%, Beaconing Fields +11%, Slade Lane +11%, Nant y Dderwen +44%. Beaconing Fields was +2% before the turning circle change. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 6 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
 - **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
 - **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
-- **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "homes fit", with the range really approved here beside it (`approvedDensity.ts`: four schemes, and only ones whose decision notice we have read). With real sizes and mix it misses by 39% on average, against 63% for the council's mix and 18% for a flat density guess (34% and 55% on 23 Dec: laying land out better takes it further from what gets approved, which is the whole problem). Within 10% on the two dense estates, 33 to 78% over on the other five, because approvals there are far below what fits. **Knowing how dense approvals are near the site won't fix it:** across 76 real estates, neighbours predict neither density nor mix, while the mix of homes itself predicts density well (`test-sites/ESTATE-DENSITY.md`). Next step: show what estates with the same mix run at, instead of the flat range. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
+- **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "homes fit", with the range really approved here beside it (`approvedDensity.ts`: four schemes, and only ones whose decision notice we have read). With real sizes and mix it misses by 38% on average, against 65% for the council's mix and 18% for a flat density guess (34% and 55% on 23 Dec: laying land out better takes it further from what gets approved, which is the whole problem). Within 10% on the two dense estates, 33 to 89% over on the other five, because approvals there are far below what fits. **Knowing how dense approvals are near the site won't fix it:** across 76 real estates, neighbours predict neither density nor mix, while the mix of homes itself predicts density well (`test-sites/ESTATE-DENSITY.md`). Next step: show what estates with the same mix run at, instead of the flat range. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
 - The search weighs homes in the mix against road cost. It doesn't know that some homes make more than others, or look at the viability test.
 - **Road cost is one council's rate:** Devon's for new estate roads, about £1,450 a metre at today's prices with pavements and lights (`roadRates.ts`). Birmingham publishes about £1,970. The user can put in their own. The council's £18,000 a home for everything outside the house is split into roads, measured, and the rest.
 - **Within a kind of home, price goes up in step with size,** which probably flatters 5-beds. Between kinds there's little in it: across England and Wales new detached homes sell for about 6% more per m² than semis, so Pembrokeshire keeps one price per m² (bungalows +20%). Every type costs the same to build per m². Don't rank mixes on land value.
@@ -103,7 +108,6 @@ Run 24 Dec 2026, 0 checker failures. "Council mix" is the council's mix of homes
 - The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long search and several short ones come out equal for the same work.
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
-- Homes face the outside road only along the side the entrance is on: the engine doesn't know where else public roads run.
 - When a drag cuts off the roads altogether, that frame falls back to a rough design and the count dips until you let go.
 - A semi can end up standing alone when its other half doesn't fit.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.

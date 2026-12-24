@@ -10,7 +10,7 @@ import type { BNGPoint, BNGPolygon, EngineInputs } from "@/engine/types";
 import { sameLand } from "@/lib/land";
 import { EngineLane } from "./engineLane";
 
-export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, { enabled, isDragging }: { enabled: boolean; isDragging: boolean }): { entrance: BNGPoint | null; isSuggesting: boolean } {
+export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[], { enabled, isDragging }: { enabled: boolean; isDragging: boolean }): { entrance: BNGPoint | null; isSuggesting: boolean } {
   const [picked, setPicked] = useState<{ entrance: BNGPoint; boundary: BNGPolygon } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const lane = useRef<EngineLane | null>(null);
@@ -25,9 +25,9 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, { en
 
   const known = picked !== null && sameLand(picked.boundary, boundary);
   // Read when the search starts. A change to the mix alone must not start one.
-  const latest = useRef(inputs);
+  const latest = useRef({ inputs, places });
   useEffect(() => {
-    latest.current = inputs;
+    latest.current = { inputs, places };
   });
   useEffect(() => {
     if (!enabled || known || isDragging) return;
@@ -39,10 +39,10 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, { en
       setPicked({ entrance, boundary });
       setIsSuggesting(false);
     };
-    lane.current?.run({ kind: "entrance", boundary, inputs: latest.current }).then(
+    lane.current?.run({ kind: "entrance", boundary, ...latest.current }).then(
       ({ entrance }) => pick(entrance),
-      // Couldn't look for the best place: start from the longest side, and the user can drag it.
-      () => pick(middleOfLongestSide(boundary))
+      // Couldn't look for the best place: start where a road is, or from the longest side, and the user can drag it.
+      () => pick(latest.current.places[0] ?? middleOfLongestSide(boundary))
     );
     return () => {
       left = true;

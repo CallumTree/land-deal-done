@@ -68,8 +68,16 @@ export function moveHandle(base: HandRoads, { road, part }: RoadHandle, p: BNGPo
           : withBend(side, bendAt(p, start, end));
     next = { ...base, sideRoads: base.sideRoads.map((s, i) => (i === road - 1 ? moved : s)) };
   }
-  // Side roads slide with the road they leave; their own bends keep their shape.
+  // Pulling a road longer or shorter doesn't slide the roads that leave it: they keep their distance from the end that stays put.
   const sideRoads = [...next.sideRoads];
+  if (part !== "middle") {
+    const longer = pathLength(before[road]) / Math.max(1, pathLength(handRoadPaths(next)[road]));
+    sideRoads.forEach((s, i) => {
+      if (s.from !== road || s.at >= 0.999) return;
+      sideRoads[i] = { ...s, at: snapAt(Math.max(0, Math.min(1, part === "end" ? s.at * longer : 1 - (1 - s.at) * longer))) };
+    });
+  }
+  // Their own bends keep their shape.
   for (let i = 0; i < sideRoads.length; i++) {
     const bend = sideRoads[i].bend;
     if (!bend || (i === road - 1 && part === "middle")) continue;

@@ -28,7 +28,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -42,6 +42,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
+  await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads } : { status: "unavailable", reason: "refused" } }));
   await context.route("**/api/site-layers**", (r) =>
     r.fulfill({ json: { status: "ok", siteAreaM2: 9000, elevation: { minM: 40, maxM: 44 }, slope: { steeperThan1in15Pct: 2, steeperThan1in10Pct: 0 }, flood: { anyPct: 0, zones: [] }, sources: { lidar: { name: "LiDAR", date: "2022" }, flood: { name: "Flood map", date: "2026" } } } })
   );
@@ -176,6 +177,60 @@ await test("dragging a corner: the homes keep up, and going back brings back the
   await page.getByRole("button", { name: "Undo" }).click();
   await settled(page);
   assert.equal(await homes(page), before);
+});
+
+/** A road right across the map, along or below the foot of the site `drawSite` draws round Johnston (193540, 210950). */
+const across = (topM: number): [number, number][][] => [[[193000, topM - 6], [194200, topM - 6], [194200, topM], [193000, topM]]];
+
+await test("homes face the road outside where there is one", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  const facing = page.getByRole("switch", { name: /face the road outside/ });
+  assert.equal(await facing.getAttribute("aria-checked"), "true");
+  await page.getByText("Wherever one runs along the red line").waitFor();
+  assert.equal(await page.getByText(/short of a road/).count(), 0);
+}, { roads: [across(210904)] });
+
+await test("no road against the land: homes don't face out, and it says the way in stops short", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  assert.equal(await page.getByRole("switch", { name: /face the road outside/ }).getAttribute("aria-checked"), "false");
+  await page.getByText(/The way in is \d+ m short of a road/).waitFor();
+}, { roads: [across(210880)] });
+
+await test("a road dragged somewhere it can't go stops, says why, and never loses the homes", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  await page.waitForTimeout(600);
+  // Any handle well inside the site: the one on the edge is the way in.
+  const box = (await page.locator("main").boundingBox())!;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const perM = Math.min((box.width - 130) / 110, (box.height - 120) / 90);
+  let found: [number, number] | null = null;
+  for (let y = -45 * perM + 40; y <= 45 * perM - 40 && !found; y += 18) {
+    for (let x = -55 * perM + 40; x <= 55 * perM - 40 && !found; x += 18) {
+      await page.mouse.move(cx + x, cy + y);
+      if (await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main div")].some((d) => d.style.cursor === "grab"))) found = [cx + x, cy + y];
+    }
+  }
+  assert.ok(found, "no road handle to take hold of");
+  await page.mouse.down();
+  const counts: number[] = [];
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(found[0] + Math.sin(i / 4) * i * 12, found[1] - i * 14);
+    await page.waitForTimeout(40);
+    counts.push(await homes(page));
+  }
+  await page.getByText(/It can’t go there/).waitFor();
+  await page.mouse.up();
+  assert.ok(Math.min(...counts) > 0, `the homes vanished mid-drag: ${counts}`);
+  await settled(page);
+  assert.ok((await homes(page)) > 0);
+  assert.equal(await page.locator("main").getByRole("alert").count(), 0);
 });
 
 await test("the engine fails to load: says so, and Try again works", async (page) => {

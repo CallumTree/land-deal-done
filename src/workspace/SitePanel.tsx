@@ -99,6 +99,13 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
                 : "Slope and flood maps didn’t load. Check both yourself, or reload to try again."}
           </p>
         )}
+        {s.roadsOutside.wayInGapM !== null && (
+          <div className="mt-2">
+            <Note kind="warn">
+              {s.roadsOutside.wayInGapM > 200 ? "There’s no road near the way in." : `The way in stops ${Math.round(s.roadsOutside.wayInGapM)} m short of the nearest road.`} You’d need the right to cross the land between. Drag the blue dot to where a road meets your land, if one does.
+            </Note>
+          </div>
+        )}
         {s.steep && (
           <div className="mt-2">
             <Note kind="warn">Much of this site is steep. Layouts are drawn as if it were flat, so have the levels checked before relying on one.</Note>

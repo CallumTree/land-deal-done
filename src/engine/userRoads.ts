@@ -37,10 +37,18 @@ export interface CheckedRoads {
   headChoices: (BNGPolygon[] | null)[];
 }
 
-/** Does this road need a turning circle? Vehicles may reverse up to 20m (Manual for Streets 6.7.2), measured from the kerb of the road it leaves. */
-export function needsTurningCircle(isSideRoad: boolean, lengthM: number): boolean {
-  return !isSideRoad || lengthM - HALF_ROAD > rules.MAX_REVERSE_M;
+/**
+ * Does this road need a turning circle? Vehicles may reverse up to 20m
+ * (Manual for Streets 6.7.2), measured from the kerb of the last road it
+ * meets: the one it leaves, or a side road further along that they can turn in.
+ */
+export function needsTurningCircle(isSideRoad: boolean, lengthM: number, sideRoadsAt: number[]): boolean {
+  const lastJunction = Math.max(isSideRoad ? 0 : -1, ...sideRoadsAt);
+  return lastJunction < 0 || lengthM * (1 - lastJunction) - HALF_ROAD > rules.MAX_REVERSE_M;
 }
+
+/** Where along road `i` (0 to 1) its side roads leave. */
+export const junctionsOn = (i: number, sideRoads: SideRoad[]): number[] => sideRoads.filter((s) => s.from === i).map((s) => s.at);
 
 /** The first rule any hand-placed road breaks, in plain English, or where its turning circles can go. */
 export function checkRoads(
@@ -48,14 +56,23 @@ export function checkRoads(
   sideRoads: SideRoad[],
   boundary: BNGPolygon,
   nothingHere: BNGPolygon[],
-  clearance?: Clearance
+  clearance?: Clearance,
+  /** Roads that haven't moved since these roads last passed. Skips what can't have changed; only `fault` means anything then. */
+  still: (road: number) => boolean = () => false
 ): CheckedRoads {
   const headChoices: (BNGPolygon[] | null)[] = [];
   for (let i = 0; i < paths.length; i++) {
-    const reason = roadFault(i);
+    const reason = still(i) ? newlyInTheWay(i) : roadFault(i);
     if (reason) return { fault: { road: i, reason }, headChoices: [] };
   }
   return { fault: null, headChoices };
+
+  /** A road that hasn't moved can only be spoiled by one that has. */
+  function newlyInTheWay(i: number): string | null {
+    const end = paths[i][paths[i].length - 1];
+    const near = paths.some((other, j) => !still(j) && ((j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
+    return near ? roadFault(i) : null;
+  }
 
   function roadFault(i: number): string | null {
     const path = paths[i];
@@ -96,7 +113,7 @@ export function checkRoads(
     }
     for (let j = 0; j < i; j++) if (roadsCollide(i, j)) return `${The} runs into another road here.`;
 
-    if (!needsTurningCircle(side !== null, lengthM)) headChoices.push(null);
+    if (!needsTurningCircle(side !== null, lengthM, junctionsOn(i, sideRoads))) headChoices.push(null);
     else {
       const choices: BNGPolygon[] = [];
       for (const sq of headPositions(path)) {
@@ -296,8 +313,8 @@ export interface PlacementRules {
   /** Quick preview: one arrangement instead of trying several. */
   draft: boolean;
   openSpace: OpenSpaceRule;
-  /** The road already there, outside the site, when homes may face it: homes on its near side only, and nothing to build. */
-  frontRoad?: BNGPoint[];
+  /** Roads already there, outside the site, that homes may face: homes on the near side only, and nothing to build. */
+  frontRoads: BNGPoint[][];
   /** Stop once a layout can't beat this many homes in the mix. */
   mustBeat?: number;
   /** How far inside the buildable land, and the site, any point is. Only ever saves an exact test. */
@@ -412,14 +429,18 @@ function rowAt(r: Row, distanceM: number): { point: BNGPoint; dir: BNGPoint } {
   return { point: r.line[0], dir: [0, 1] };
 }
 
-/** The road outside the edge the entrance is on, placed so homes along it start at the boundary. Local frame: that edge lies along Y = 0. */
-export function existingRoadPath(site: BNGPolygon): BNGPoint[] {
-  const ccw = geo.ensureCCW(site);
-  const i = geo.nearestEdgeIndex(ccw, [0, 0]);
-  const [a, b] = [ccw[i], ccw[(i + 1) % ccw.length]];
+/** A road outside, placed so homes along it start at the boundary. The stretch runs anticlockwise round the site. */
+export function outsideRoadPath([a, b]: [BNGPoint, BNGPoint]): BNGPoint[] {
   const dir = geo.normalize(geo.sub(b, a));
   const out = geo.scale([dir[1], -dir[0]], PLOT_FRONT);
   return [geo.add(a, out), geo.add(b, out)];
+}
+
+/** The whole side the entrance is on. Local frame: the entrance is at the origin. */
+export function entranceSide(site: BNGPolygon): [BNGPoint, BNGPoint] {
+  const ccw = geo.ensureCCW(site);
+  const i = geo.nearestEdgeIndex(ccw, [0, 0]);
+  return [ccw[i], ccw[(i + 1) % ccw.length]];
 }
 
 /** The three sides of a turning circle that homes can face: all but the one the road comes in on. */
@@ -477,7 +498,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   const sideFirst = [...mainFirst.slice(1), 0];
   const orders = only ? [only.sideRoadsFirst ? sideFirst : mainFirst] : paths.length > 1 && !rule.draft ? [mainFirst, sideFirst] : [mainFirst];
   const rows = paths.map((p) => [row(p, 1), row(p, -1)]);
-  const frontRow = rule.frontRoad ? [[{ ...row(rule.frontRoad, 1), outside: true }]] : [];
+  const frontRow = rule.frontRoads.map((r) => [{ ...row(r, 1), outside: true }]);
   const roadBoxes = paths.flatMap((p) =>
     p.slice(1).map((b, i) => {
       const step = geo.sub(b, p[i]);

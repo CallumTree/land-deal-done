@@ -153,6 +153,22 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   report("user-roads", "Roads kept exactly as drawn", moved);
   if (roads.length !== sides.length + 1) return results;
 
+  /** How far a lorry would have to reverse: from the end of the road back to the last place another road meets it. The whole way for a road from outside with none. */
+  const deadEndM = (i: number) => {
+    const total = segments(lines[i]).reduce((sum, [a, b]) => sum + dist(a, b), 0);
+    let last = comesInAt[i] ? -Infinity : 0;
+    lines.forEach((other, j) => {
+      if (j === i || comesInAt[j] || toLine(other[0], lines[i]) > 0.02) return;
+      let before = 0;
+      for (const [a, b] of segments(lines[i])) {
+        if (geo.distancePointToSegment(other[0], a, b) <= 0.02) last = Math.max(last, before + dist(a, other[0]));
+        before += dist(a, b);
+      }
+    });
+    // A side road's own start is where it leaves, not a junction further along.
+    return total - last;
+  };
+
   // 2. Road rules, found from the drawn lines.
   const faults: { kind: RegExp; certain: boolean; text: string }[] = [];
   const fault = (kind: RegExp, certain: boolean, text: string) => faults.push({ kind, certain, text });
@@ -253,7 +269,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     }
 
     // Is there anywhere for a turning circle at the end?
-    if (inAt || lengthM > 20 + HALF) {
+    if (deadEndM(i) > 20 + HALF) {
       const { p: end, dir } = w[w.length - 1];
       const spot = (x: number, back: number): BNGPoint => [end[0] - dir[1] * x - dir[0] * back, end[1] + dir[0] * x - dir[1] * back];
       let found = false;
@@ -278,7 +294,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   // 3. Turning circles that were built.
   let headProblem: string | null = null;
   lines.forEach((l, i) => {
-    if (!comesInAt[i] && lengths[i] <= 20 + HALF) return;
+    if (deadEndM(i) <= 20 + HALF) return;
     const end = l[l.length - 1];
     if (output.metrics.zeroHomesCause !== "boundary-too-complex" && !heads.some((h) => Math.min(...segments([...h, h[0]]).map(([a, b]) => geo.distancePointToSegment(end, a, b))) < 0.01)) headProblem = `Road ${i + 1} has no turning circle.`;
   });
@@ -340,9 +356,9 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     const forward = geo.scale(out, -1);
     if (!geo.convexPolygonFullyInside(nudgedIn(p.plotBng), boundary)) site = `${p.id} leaves the site.`;
     if (!geo.convexPolygonFullyInside(nudgedIn(p.footprintBng), ctx.buildable) || (p.garageBng && !geo.convexPolygonFullyInside(nudgedIn(p.garageBng), ctx.buildable))) site = `${p.id}'s house is too close to the edge of the site.`;
-    // Facing the road outside: its whole front lies along the side the entrance is on.
+    // Facing a road outside: its whole front lies along a stretch known to have one, or else the side the entrance is on.
     const frontEdge = [...p.plotBng].sort((a, b) => geo.dot(b, forward) - geo.dot(a, forward)).slice(0, 2);
-    const facesOutside = inputs.faceExistingRoad !== false && accessAt(entrance).some(([a, b]) => frontEdge.every((q) => geo.distancePointToSegment(q, a, b) < 0.01));
+    const facesOutside = inputs.faceExistingRoad !== false && (inputs.roadsOutside ?? accessAt(entrance)).some(([a, b]) => frontEdge.every((q) => geo.distancePointToSegment(q, a, b) < 0.01));
     const strip = beyond(p.plotBng, forward, rules.PAVEMENT_WIDTH_M);
     if (!facesOutside && !geo.convexPolygonFullyInside(strip, boundary)) pavement = `The pavement outside ${p.id} leaves the site.`;
     let fronts = facesOutside;

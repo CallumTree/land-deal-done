@@ -175,13 +175,15 @@ export interface EngineInputs {
     /** Searches with different numbers look in different places, so several can run side by side. */
     seed?: number;
   };
+  /** Homes may face a road outside the site, each with its own drive. Omit = yes. The user says no where it's a main road, say. */
+  faceExistingRoad?: boolean;
+  /** Stretches of the red line with a road right against them (lib/roads/besideRoad.ts), each along one side of the boundary. Omit to take the whole side the entrance is on as having one. */
+  roadsOutside?: [BNGPoint, BNGPoint][];
   /**
    * A design to carry on from, and the land it was made for. A quick preview
    * keeps its roads, fitted to the land as it is now. A full search tries it
    * alongside everything else and only moves off it for something clearly better.
    */
-  /** Homes may face the road outside, along the side the entrance is on, each with its own drive. Omit = yes. The user says no where it's a main road or doesn't run along that side. */
-  faceExistingRoad?: boolean;
   startFrom?: { plan: RoadPlan; boundary: BNGPolygon; entrance: BNGPoint; arrangement?: EngineOutput["arrangement"] };
   /**
    * "full" (default): search every candidate position at the normal

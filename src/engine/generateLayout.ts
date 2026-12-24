@@ -21,7 +21,7 @@ import * as rules from "./rules";
 import { resolveJurisdiction } from "../rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../rules/jurisdictions/types";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot, RoadPlan, RoadSegment } from "./types";
-import { checkRoads, existingRoadPath, placeHomes, type Arrangement, type HomeShape, type Placement, type PlacementRules } from "./userRoads";
+import { checkRoads, entranceSide, outsideRoadPath, placeHomes, type Arrangement, type HomeShape, type Placement, type PlacementRules } from "./userRoads";
 
 /** How hard to look for a design. The time limits keep slow phones usable; scripts lift them so results never depend on the machine. */
 const EFFORT = {
@@ -99,10 +99,11 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   const roughHomes = (siteM2 * 0.5) / meanPlotM2;
 
   // Homes straight onto the road that's already there, where there's enough of it to be worth having.
-  const outside = existingRoadPath(site);
-  const canFront = inputs.faceExistingRoad !== false && geo.length(geo.sub(outside[1], outside[0])) >= 2 * rules.PAVEMENT_WIDTH_M + rules.ROAD_WIDTH_M;
+  const anticlockwise = geo.signedArea(site) > 0;
+  const outside = inputs.roadsOutside?.map(([a, b]) => (anticlockwise ? [toLocal(a), toLocal(b)] : [toLocal(b), toLocal(a)]) as [BNGPoint, BNGPoint]) ?? [entranceSide(site)];
+  const worthFacing = ([a, b]: [BNGPoint, BNGPoint]) => geo.length(geo.sub(b, a)) >= 2 * rules.PAVEMENT_WIDTH_M + rules.ROAD_WIDTH_M;
   const placing: PlacementRules = {
-    ...(canFront && { frontRoad: outside }),
+    frontRoads: inputs.faceExistingRoad === false ? [] : outside.filter(worthFacing).map(outsideRoadPath),
     buildable,
     boundary: site,
     nothingHere,
