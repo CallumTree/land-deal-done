@@ -40,11 +40,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   const pass = (id: string, label: string, ruleRef: string, detail: string) => compliance.push({ id, label, status: "pass", ruleRef, detail });
 
   // ------------------------------------------------------ 1. the land
-  // Local frame: the entrance at the origin, straight into the site = +Y.
-  const { normal } = geo.entranceEdgeFrame(boundary, entrance, Infinity);
-  const angle = Math.PI / 2 - Math.atan2(normal[1], normal[0]);
-  const toLocal = (p: BNGPoint) => geo.rotateAround(geo.sub(p, entrance), [0, 0], angle);
-  const toWorld = (p: BNGPoint) => geo.add(geo.rotateAround(p, [0, 0], -angle), entrance);
+  const { toLocal, toWorld } = geo.siteFrame(boundary, entrance);
 
   const site = boundary.map(toLocal);
   const siteM2 = geo.area(site);

@@ -153,12 +153,13 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   report("user-roads", "Roads kept exactly as drawn", moved);
   if (roads.length !== sides.length + 1) return results;
 
-  /** How far a lorry would have to reverse: from the end of the road back to the last place another road meets it. The whole way for a road from outside with none. */
+  /** How far a lorry would have to reverse: from the end of the road back to the last place it can turn: another road at least 16m long. The whole way for a road from outside with none. */
+  const lineM = (i: number) => segments(lines[i]).reduce((sum, [a, b]) => sum + dist(a, b), 0);
   const deadEndM = (i: number) => {
-    const total = segments(lines[i]).reduce((sum, [a, b]) => sum + dist(a, b), 0);
+    const total = lineM(i);
     let last = comesInAt[i] ? -Infinity : 0;
     lines.forEach((other, j) => {
-      if (j === i || comesInAt[j] || toLine(other[0], lines[i]) > 0.02) return;
+      if (j === i || comesInAt[j] || toLine(other[0], lines[i]) > 0.02 || lineM(j) < HEAD - 1e-6) return;
       let before = 0;
       for (const [a, b] of segments(lines[i])) {
         if (geo.distancePointToSegment(other[0], a, b) <= 0.02) last = Math.max(last, before + dist(a, other[0]));

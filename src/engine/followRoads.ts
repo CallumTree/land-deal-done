@@ -78,7 +78,7 @@ export function followRoads(
     const gapM = runTo(oldEdges, from, geo.normalize(across)) - lengthM;
     const roomM = runTo(newEdges, start, dir);
     const wantedM = moved ? geo.length(to) : lengthM;
-    const reachM = gapM < REACHES_EDGE_M ? roomM - Math.max(0.5, gapM) : Math.min(wantedM, roomM - 0.5);
+    const reachM = gapM < REACHES_EDGE_M ? roomM - (gapM > 0 ? gapM : 0.5) : Math.min(wantedM, roomM - 0.5);
     const newM = (moved && geo.length(geo.sub(start, from)) > 0.05 ? Math.min(reachM, Math.max(wantedM, lengthM)) : reachM) * k;
     const size = newM / lengthM;
     if (!bend) return { end: geo.add(start, geo.scale(dir, newM)), bend: null };
@@ -87,41 +87,49 @@ export function followRoads(
     const b = geo.sub(bend, from);
     return { end: geo.add(start, geo.scale(dir, newM)), bend: geo.add(start, geo.scale([b[0] * c - b[1] * s, b[0] * s + b[1] * c], size)) };
   };
-  const fits = (r: Roads) => checkRoads(layRoads(now.entrance, r.end, r.bend, r.sideRoads, now.secondEntrance), r.sideRoads, now.boundary, now.nothingHere).fault === null;
+  const fits = (r: Roads, turningLater = false) =>
+    checkRoads(layRoads(now.entrance, r.end, r.bend, r.sideRoads, now.secondEntrance), r.sideRoads, now.boundary, now.nothingHere, undefined, { turningLater }).fault === null;
 
-  let roads: Roads | null = null;
-  for (const how of ADJUST) {
-    const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [] };
-    if (fits(main)) {
-      roads = main;
-      break;
-    }
-  }
-  if (!roads) return null;
+  // A lorry may turn in a side road, so a road may only pass once its side roads are back on it.
+  // Leave that check to the end, and start again without them to lean on if it fails.
+  const all = rebuild(true);
+  return all && fits(all) ? all : rebuild(false);
 
-  /** Old road number to new, for side roads that leave side roads. */
-  const index = new Map([[0, 0], [SECOND_ENTRANCE, SECOND_ENTRANCE]]);
-  for (let i = 0; i < was.sideRoads.length; i++) {
-    const old = was.sideRoads[i];
-    const from = index.get(old.from);
-    if (from === undefined || (from === SECOND_ENTRANCE && !now.secondEntrance)) continue;
-    const parent: BNGPoint[] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, now.secondEntrance)[Math.max(0, from)];
-    // Keep its place on the ground, not its fraction, when the road it leaves grows or shrinks.
-    const oldParent = oldPaths[Math.max(0, old.from)];
-    const alongM = old.at * pathLength(oldParent);
-    const at = old.at >= 0.999 ? 1 : Math.min(1, alongM / pathLength(parent));
-    const start = from === SECOND_ENTRANCE ? now.secondEntrance! : pathAt(parent, at * pathLength(parent)).point;
+  function rebuild(turningLater: boolean): Roads | null {
+    let roads: Roads | null = null;
     for (const how of ADJUST) {
-      const next: SideRoad = { from, at, ...bare(carry(oldPaths[i + 1], old.bend ?? null, start, false, how)) };
-      if (geo.length(geo.sub(next.end, start)) < MIN_SIDE_ROAD_M) continue;
-      const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, next] };
-      if (!fits(tried)) continue;
-      roads = tried;
-      index.set(i + 1, roads.sideRoads.length);
-      break;
+      const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [] };
+      if (fits(main, turningLater)) {
+        roads = main;
+        break;
+      }
     }
+    if (!roads) return null;
+
+    /** Old road number to new, for side roads that leave side roads. */
+    const index = new Map([[0, 0], [SECOND_ENTRANCE, SECOND_ENTRANCE]]);
+    for (let i = 0; i < was.sideRoads.length; i++) {
+      const old = was.sideRoads[i];
+      const from = index.get(old.from);
+      if (from === undefined || (from === SECOND_ENTRANCE && !now.secondEntrance)) continue;
+      const parent: BNGPoint[] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, now.secondEntrance)[Math.max(0, from)];
+      // Keep its place on the ground, not its fraction, when the road it leaves grows or shrinks.
+      const oldParent = oldPaths[Math.max(0, old.from)];
+      const alongM = old.at * pathLength(oldParent);
+      const at = old.at >= 0.999 ? 1 : Math.min(1, alongM / pathLength(parent));
+      const start = from === SECOND_ENTRANCE ? now.secondEntrance! : pathAt(parent, at * pathLength(parent)).point;
+      for (const how of ADJUST) {
+        const next: SideRoad = { from, at, ...bare(carry(oldPaths[i + 1], old.bend ?? null, start, false, how)) };
+        if (geo.length(geo.sub(next.end, start)) < MIN_SIDE_ROAD_M) continue;
+        const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, next] };
+        if (!fits(tried, turningLater)) continue;
+        roads = tried;
+        index.set(i + 1, roads.sideRoads.length);
+        break;
+      }
+    }
+    return roads;
   }
-  return roads;
 }
 
 const bare = ({ end, bend }: { end: BNGPoint; bend: BNGPoint | null }) => (bend ? { end, bend } : { end });

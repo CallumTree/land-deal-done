@@ -39,6 +39,10 @@ const oneSide = good("a side road carries homes", addSideRoad(straight, 0, 0.6, 
 const twoSides = good("two side roads carry homes", addSideRoad(addSideRoad(straight, 0, 0.6, at(150, 84)), 0, 0.6, at(10, 84)));
 good("a side road off a side road", addSideRoad(addSideRoad(straight, 0, 0.35, at(150, 49)), 1, 0.6, at(122, 120)));
 good("a short side road needs no turning circle", addSideRoad(straight, 0, 0.6, at(102, 84)));
+// The road runs 15m past the side road. A lorry can back up that far, but only turns if the side road takes all of it.
+const circles = (sideM: number) => run(addSideRoad({ ...straight, end: at(80, 135) }, 0, 120 / 135, at(80 + sideM, 120))).layout.turningHeadsBng?.length;
+check("no turning circle just past a side road a lorry can turn in", circles(20) === 0, `${circles(20)} circles`);
+check("...but a stub too short for one doesn't count", circles(12) === 1, `${circles(12)} circles`);
 console.log(`      homes: straight ${plain}, bent ${bent}, one side road ${oneSide}, two ${twoSides}`);
 
 const zone = { polygon: [at(100, 80), at(110, 80), at(110, 90), at(100, 90)], label: "x", hardness: "hard" as const, reason: "choice" as const, bars: "everything" as const };

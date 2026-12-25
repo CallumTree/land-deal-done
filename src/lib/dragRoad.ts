@@ -26,8 +26,23 @@ const SQUARE_M = 2.5;
 const MOST_CHECKS = 80;
 const COMPASS = Array.from({ length: 8 }, (_, i): BNGPoint => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 
-export const breaksARule = (r: HandRoads, land: Land, clearance?: Clearance, still?: (road: number) => boolean) =>
-  checkRoads(handRoadPaths(r), r.sideRoads, land.boundary, land.nothingHere, clearance, still).fault;
+/**
+ * Checks roads exactly as the engine will, in its own frame: worked out any
+ * other way, a road that only just fits here can only just fail there.
+ */
+function ruler(land: Land) {
+  let frame: { entrance: BNGPoint; toLocal: (p: BNGPoint) => BNGPoint; site: BNGPolygon; nothingHere: BNGPolygon[]; clearance: Clearance } | null = null;
+  return (r: HandRoads, still?: (road: number) => boolean) => {
+    if (!frame || frame.entrance[0] !== r.entrance[0] || frame.entrance[1] !== r.entrance[1]) {
+      const { toLocal } = geo.siteFrame(land.boundary, r.entrance);
+      const site = land.boundary.map(toLocal);
+      frame = { entrance: r.entrance, toLocal, site, nothingHere: land.nothingHere.map((z) => z.map(toLocal)), clearance: clearanceMap(site) };
+    }
+    const { toLocal, site, nothingHere, clearance } = frame;
+    return checkRoads(handRoadPaths(r).map((path) => path.map(toLocal)), r.sideRoads, site, nothingHere, clearance, { still }).fault;
+  };
+}
+export const breaksARule = (r: HandRoads, land: Land) => ruler(land)(r);
 
 export interface Dragged {
   roads: HandRoads;
@@ -43,15 +58,15 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
   const paths = handRoadPaths(base);
   const parent = isNew ? paths[grip.from] : road > 0 ? paths[base.sideRoads[road - 1].from] : null;
   const put = (p: BNGPoint) => (isNew ? addSideRoad(base, grip.from, grip.at, p) : moveHandle(base, grip, p));
-  const clearance = clearanceMap(land.boundary);
+  const faultIn = ruler(land);
   let checks = 0;
   const check = (r: HandRoads) => {
     checks++;
-    return breaksARule(r, land, clearance, still);
+    return faultIn(r, still);
   };
   const settle = (p: BNGPoint) => makeRoom(put(p), road, check);
   // Everything but the held road and those that leave it stays put, so it only has to be checked against them.
-  const wasFine = !breaksARule(base, land, clearance);
+  const wasFine = !faultIn(base);
   const still = (i: number) => wasFine && i !== road && !leaves(base.sideRoads, i, road);
 
   /** The last place it worked: the hand can go anywhere, the road only from there. */
@@ -73,7 +88,7 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
       }
     }
     const wanted = put(p);
-    const reason = breaksARule(wanted, land, clearance)?.reason ?? "";
+    const reason = faultIn(wanted)?.reason ?? "";
     last ??= isNew ? shortest(finger) : null;
     if (!last) {
       // No room for a new road at all: leave things as they were.

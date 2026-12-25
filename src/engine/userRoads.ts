@@ -40,15 +40,19 @@ export interface CheckedRoads {
 /**
  * Does this road need a turning circle? Vehicles may reverse up to 20m
  * (Manual for Streets 6.7.2), measured from the kerb of the last road it
- * meets: the one it leaves, or a side road further along that they can turn in.
+ * meets: the one it leaves, or a side road further along that they can turn in (`turnsOn`).
  */
-export function needsTurningCircle(isSideRoad: boolean, lengthM: number, sideRoadsAt: number[]): boolean {
-  const lastJunction = Math.max(isSideRoad ? 0 : -1, ...sideRoadsAt);
+export function needsTurningCircle(isSideRoad: boolean, lengthM: number, turnsAt: number[]): boolean {
+  const lastJunction = Math.max(isSideRoad ? 0 : -1, ...turnsAt);
   return lastJunction < 0 || lengthM * (1 - lastJunction) - HALF_ROAD > rules.MAX_REVERSE_M;
 }
 
-/** Where along road `i` (0 to 1) its side roads leave. */
-export const junctionsOn = (i: number, sideRoads: SideRoad[]): number[] => sideRoads.filter((s) => s.from === i).map((s) => s.at);
+/**
+ * Where along road `i` (0 to 1) a lorry can turn in a side road. A stub won't
+ * do: it has to be at least as long as a turning circle is wide (our own
+ * choice), so the whole lorry can back into it.
+ */
+export const turnsOn = (i: number, sideRoads: SideRoad[], paths: BNGPoint[][]): number[] => sideRoads.filter((s, k) => s.from === i && pathLength(paths[k + 1]) >= HEAD - 1e-6).map((s) => s.at);
 
 /** The first rule any hand-placed road breaks, in plain English, or where its turning circles can go. */
 export function checkRoads(
@@ -57,8 +61,16 @@ export function checkRoads(
   boundary: BNGPolygon,
   nothingHere: BNGPolygon[],
   clearance?: Clearance,
-  /** Roads that haven't moved since these roads last passed. Skips what can't have changed; only `fault` means anything then. */
-  still: (road: number) => boolean = () => false
+  /** Quicker or looser checks. Only `fault` means anything with either. */
+  {
+    still = () => false,
+    turningLater = false,
+  }: {
+    /** Roads that haven't moved since these roads last passed: what can't have changed is skipped. */
+    still?: (road: number) => boolean;
+    /** More side roads are to come, and lorries may turn in those. */
+    turningLater?: boolean;
+  } = {}
 ): CheckedRoads {
   const headChoices: (BNGPolygon[] | null)[] = [];
   for (let i = 0; i < paths.length; i++) {
@@ -70,7 +82,8 @@ export function checkRoads(
   /** A road that hasn't moved can only be spoiled by one that has. */
   function newlyInTheWay(i: number): string | null {
     const end = paths[i][paths[i].length - 1];
-    const near = paths.some((other, j) => !still(j) && ((j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
+    // Its own side roads count wherever they are: a lorry may have been turning in one.
+    const near = paths.some((other, j) => !still(j) && ((j > 0 && sideRoads[j - 1].from === i) || (j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
     return near ? roadFault(i) : null;
   }
 
@@ -113,7 +126,7 @@ export function checkRoads(
     }
     for (let j = 0; j < i; j++) if (roadsCollide(i, j)) return `${The} runs into another road here.`;
 
-    if (!needsTurningCircle(side !== null, lengthM, junctionsOn(i, sideRoads))) headChoices.push(null);
+    if (turningLater || !needsTurningCircle(side !== null, lengthM, turnsOn(i, sideRoads, paths))) headChoices.push(null);
     else {
       const choices: BNGPolygon[] = [];
       for (const sq of headPositions(path)) {

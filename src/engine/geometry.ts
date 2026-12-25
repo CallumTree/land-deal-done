@@ -505,3 +505,17 @@ export function entranceEdgeFrame(
     `entranceEdgeFrame: entrance point [${entrance}] is not within ${toleranceM}m of any boundary edge`
   );
 }
+
+/**
+ * The frame everything is laid out in: the entrance at the origin, straight
+ * into the site = +Y. Anything that must agree with the engine to the last
+ * decimal has to work in this frame too.
+ */
+export function siteFrame(boundary: BNGPolygon, entrance: BNGPoint): { toLocal: (p: BNGPoint) => BNGPoint; toWorld: (p: BNGPoint) => BNGPoint } {
+  const { normal } = entranceEdgeFrame(boundary, entrance, Infinity);
+  const angle = Math.PI / 2 - Math.atan2(normal[1], normal[0]);
+  return {
+    toLocal: (p) => rotateAround(sub(p, entrance), [0, 0], angle),
+    toWorld: (p) => add(rotateAround(p, [0, 0], -angle), entrance),
+  };
+}
