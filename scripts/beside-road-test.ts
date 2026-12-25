@@ -54,6 +54,16 @@ test("a stub ending at the site gives a way in, not a street", () => {
   assert.ok(Math.abs(waysIn[0][0] - 200062.75) < 1);
 });
 
+test("a road that runs on into the site is a way in, not a street, however wide its mouth", () => {
+  const { streets, waysIn } = roadsBeside(site, [[box(50, -40, 70, 60)]]);
+  assert.deepEqual(streets, []);
+  assert.ok(waysIn.length > 0);
+});
+
+test("a street with a road off it into the site is two streets", () => {
+  assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 170, -2)], [box(50, -8, 60, 60)]]).streets), [50, 60]);
+});
+
 test("a road joined from several pieces is one street", () => {
   assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 60, -2)], [box(60.5, -8, 170, -2)]]).streets), [120]);
 });

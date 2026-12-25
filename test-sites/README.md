@@ -163,9 +163,10 @@ Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
   the road enters square, as on the plan. No document states a site area
   to check against, and the location plan's hand-drawn outline is wider
   (roughly 79 x 62m), so treat the exact shape as good, not certain.
-- **Position: approximate.** Centred where the earlier OS-checked trace
-  sat, not re-checked against OS mapping. This doesn't affect the
-  engine's count.
+- **Position: fitted to OS roads (2026-12-25).** The approved cul-de-sac
+  was built, so OS holds its shape. The site was moved 46m south to put
+  its entrance where that road leaves the estate road. Until then the
+  entrance sat 21m short of the main road.
 - **Approved plans:** condition 2 of the decision substitutes amended
   plans received 2 August 2004. Those replace Plot 16's house (now with
   a detached garage) and re-issue Plot 24.

@@ -13,6 +13,8 @@ import type { BNGPoint, BNGPolygon } from "@/engine/types";
 export const BESIDE_M = 5;
 /** A road that only ends against the site (a stub left for it, say) gives a way in, not a street to face. */
 const STREET_M = 15;
+/** Road this far inside the line isn't just a line drawn over the kerb. */
+const INSIDE_M = 3;
 /** Too narrow a gap to bring a road in through. */
 const WAY_IN_M = 4;
 const STEP_M = 1;
@@ -56,35 +58,46 @@ export function roadsBeside(boundary: BNGPolygon, roads: BNGPolygon[][]): RoadsB
     if (near.length === 0) return;
     const steps = Math.max(1, Math.round(sideM / STEP_M));
     const at = (along: number) => geo.add(a, geo.scale(u, along));
+    const roadAt = (along: number, outM: number) => {
+      const p = geo.add(at(along), geo.scale(out, outM));
+      return near.some((s) => on(p, s));
+    };
     const touches = (along: number) => {
-      const p = at(along);
       // From just inside the line, as people draw it along the kerb and a little over.
-      for (let x = -0.5; x <= BESIDE_M; x += 0.5) if (near.some((s) => on(geo.add(p, geo.scale(out, x)), s))) return true;
+      for (let x = -0.5; x <= BESIDE_M; x += 0.5) if (roadAt(along, x)) return true;
       return false;
     };
-    let from: number | null = null;
-    let last = 0;
-    const end = () => {
-      if (from === null) return;
-      // The samples stand for the metre round them.
-      const [s, e] = [Math.max(0, from - STEP_M / 2), Math.min(sideM, last + STEP_M / 2)];
-      if (e - s >= STREET_M || e - s >= sideM * 0.8) streets.push([s === 0 ? a : at(s), e === sideM ? b : at(e)]);
-      if (e - s >= WAY_IN_M) {
-        const n = Math.max(1, Math.round((e - s) / 12));
-        for (let k = 0; k < n; k++) waysIn.push(at(s + ((k + 0.5) / n) * (e - s)));
-      }
-      from = null;
-    };
-    for (let k = 0; k < steps; k++) {
-      const along = ((k + 0.5) / steps) * sideM;
-      if (touches(along)) {
-        from ??= along;
-        last = along;
-      } else if (from !== null && along - last > 2.5) end(); // A gap this small is a drain or a joint between two shapes.
+    for (const [s, e] of stretches(sideM, steps, touches)) {
+      if (e - s < WAY_IN_M) continue;
+      const n = Math.max(1, Math.round((e - s) / 12));
+      for (let k = 0; k < n; k++) waysIn.push(at(s + ((k + 0.5) / n) * (e - s)));
     }
-    end();
+    // Where the road carries on into the site it crosses the line. There's nothing there to face.
+    for (const [s, e] of stretches(sideM, steps, (along) => touches(along) && !roadAt(along, -INSIDE_M))) {
+      if (e - s >= STREET_M || e - s >= sideM * 0.8) streets.push([s === 0 ? a : at(s), e === sideM ? b : at(e)]);
+    }
   });
   return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all) };
+}
+
+/** The parts of a side, from and to in metres, where `holds` is true. Tried once a metre, each try standing for the metre round it. */
+function stretches(sideM: number, steps: number, holds: (along: number) => boolean): [number, number][] {
+  const found: [number, number][] = [];
+  let from: number | null = null;
+  let last = 0;
+  const end = () => {
+    if (from !== null) found.push([Math.max(0, from - STEP_M / 2), Math.min(sideM, last + STEP_M / 2)]);
+    from = null;
+  };
+  for (let k = 0; k < steps; k++) {
+    const along = ((k + 0.5) / steps) * sideM;
+    if (holds(along)) {
+      from ??= along;
+      last = along;
+    } else if (from !== null && along - last > 2.5) end(); // A gap this small is a drain or a joint between two shapes.
+  }
+  end();
+  return found;
 }
 
 /** How far a point is from the nearest road, 0 on it. */

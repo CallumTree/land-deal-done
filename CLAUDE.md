@@ -57,9 +57,10 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
 - `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
 - **Homes may face the road that's already there**, and need no new road. Before this, a strip along a road got a road and one home. There's a switch, because some councils won't have it.
-  - **Only where a real road runs against the red line (24 Dec).** Callum's own site had four homes with front doors onto a field, because the app took a road for granted along the whole side the entrance is on. `besideRoad.ts` finds the stretches from Ordnance Survey's road shapes (`/api/roads`): kerb within 5m, at least 15m long. Where we can't see the roads, no home faces outwards unless the user says there's one.
+  - **Only where a real road runs against the red line (24 Dec).** Callum's own site had four homes with front doors onto a field, because the app took a road for granted along the whole side the entrance is on. `besideRoad.ts` finds the stretches from Ordnance Survey's road shapes (`/api/roads`): kerb within 5m, at least 15m long, and not where the road carries on into the site. Where we can't see the roads, no home faces outwards unless the user says there's one.
   - The same lookup suggests where the way in goes, and warns when it stops short of a road.
-  - **Needs "OS NGD API – Features" added to the project the map key belongs to** (osdatahub.os.uk). Until then the lookup is refused and the app says it can't see the roads.
+  - **Uses "OS NGD API – Features" on the project the map key belongs to** (X-Plot on osdatahub.os.uk). Callum switched it on 25 Dec 2026. If it's ever refused, the app says it can't see the roads and carries on.
+  - Checked on seven real sites (25 Dec), 0 checker failures. Told only the red line, the app puts Fern Rise's entrance within 1m of the one that was built.
 - **A dead end needs a turning circle only if it runs more than 20m past its last junction:** a lorry can back up that far and turn in the side road (Manual for Streets 6.7.2). The side road has to be at least 16m long, or the engine draws stubs no lorry could turn in. Some councils only let bin lorries back up 12m: not in the app yet.
 - **Gardens and drives run up to the boundary; houses stand at least 1m inside it.** You own the land up to the line, and a garden fence goes on it.
 - Every road needs room for a pavement on one side or the other all the way along.
@@ -108,6 +109,8 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long search and several short ones come out equal for the same work.
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
+- **Slade Lane's entrance is 39m from any road** in our tracing, so the site or its entrance is in the wrong place. Its counts stand (they don't depend on where it sits), but don't use it to test roads.
+- Ordnance Survey also holds roads built on the land since. The app doesn't yet say "there's already a road on this land".
 - When a drag cuts off the roads altogether, that frame falls back to a rough design and the count dips until you let go.
 - A semi can end up standing alone when its other half doesn't fit.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
