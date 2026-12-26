@@ -148,10 +148,15 @@ test("no road by the way in, no claim about the view", () => {
 
 test("Wales's flood zones are told in the same words as the rest", () => {
   assert.equal(welshFlooding([]), null);
-  const rain = welshFlooding([{ source: "surface", zone: 3, percent: 2 }, { source: "surface", zone: 2, percent: 4 }])!;
-  assert.ok(!rain.couldStop && /zone 3 from rain/.test(rain.means) && /assessment/.test(rain.needs!));
-  const river = welshFlooding([{ source: "rivers", zone: 3, percent: 20 }, { source: "surface", zone: 2, percent: 4 }])!;
-  assert.ok(river.couldStop && /rivers and rain/.test(river.means));
+  const z = (source: "rivers" | "sea" | "surface", zone: 2 | 3, percent: number, keptOff = false) => ({ source, zone, percent, keptOff });
+  const rain = welshFlooding([z("surface", 3, 2), z("surface", 2, 4)])!;
+  assert.ok(!rain.couldStop && /^2% of the site is in flood zone 3 from rain/.test(rain.means) && /assessment/.test(rain.needs!));
+  const river = welshFlooding([z("rivers", 3, 20, true), z("surface", 2, 4)])!;
+  assert.ok(river.couldStop && /^20%.*zone 3 from rivers\. .*lower risk from rain.*keeps off it/.test(river.means));
+  // Gibbas Way: a sliver of sea flooding the design already avoids. Nitrogen is what got it refused.
+  assert.ok(!welshFlooding([z("sea", 3, 1, true)])!.couldStop);
+  const letOn = welshFlooding([z("sea", 3, 0.4, false)])!;
+  assert.ok(letOn.couldStop && /^Under 1%.*let homes onto it/.test(letOn.means));
 });
 
 console.log(`\n${passed} passed`);

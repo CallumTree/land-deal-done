@@ -188,8 +188,8 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
       {(layers.status === "ok" || s.heights.status === "ok") && (
         <Block>
           <p className="text-xs text-ink-2">
-            {s.heights.status === "ok" && `Ground: ${s.heights.source.name}, ${s.heights.source.date}. `}
-            {layers.status === "ok" && `Flooding: ${layers.sources.flood.name}, ${layers.sources.flood.date}. `}
+            {s.heights.status === "ok" && `Ground: ${dated(s.heights.source)}. `}
+            {layers.status === "ok" && `Flooding: ${dated(layers.sources.flood)}. `}
             Neither replaces a survey.
           </p>
         </Block>
@@ -212,3 +212,6 @@ function ZoneButton({ title, note, onClick }: { title: string; note: string; onC
 function polygonArea(ring: [number, number][]) {
   return Math.abs(ring.reduce((sum, [x, y], i) => sum + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0)) / 2;
 }
+
+/** Not every map says when it was last updated. */
+const dated = ({ name, date }: { name: string; date: string }) => (date ? `${name}, ${date}` : name);

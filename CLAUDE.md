@@ -9,7 +9,7 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 
 The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
 
-## Settled with Callum, 22 to 24 Dec 2026
+## Settled with Callum, 22 to 26 Dec 2026
 - **The user never has to draw a road.** The engine designs; dragging is optional.
 - **Show the likely scheme first (23 Dec):** the one most likely to get planning that is also viable. The most homes that fit is one tap away, never the headline. Why: on Beaconing Fields the most that fit was 38% over what was approved, and it wasn't the scheme worth most either.
   - *Viable* is the council's own test (`Metrics.viable`): the target profit is met **and** what's left for the land is enough for the owner to sell.
@@ -27,6 +27,8 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 
 - **The site drawing has to be the best there is (Callum, 26 Dec):** he liked how Airship Site Designer's layouts look and wants ours far more detailed and more premium. Same idea, our own style. See "The drawing" below.
 
+- **Planner-ready, in four stages (Callum, 26 Dec):** what could stop it, real ground levels, land value as a range, the planner's pack. Why: "the more we can do for the planner, the quicker the process will be". Refusals and delays in the real papers were nitrogen, pipes and missing information, never the layout. All four are built. See "What could stop it" and what follows.
+
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
@@ -39,7 +41,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - Four tabs: Site, Design, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
-- `npm run build && npm run test:screens` drives the real app in Chrome. Run it after any change to a screen.
+- `npm run build && npm run test:screens` drives the real app in Chrome, printed pages included. Run it after any change to a screen.
 
 ## Movement
 Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
@@ -110,7 +112,36 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - **Outside Pembrokeshire the land value waits for the share of affordable homes.** We don't hold it and it moves the answer a long way.
 - To refresh: download the two Office for National Statistics files named in `sale-prices.py`, run it, then update `today.ts`.
 
-**What moves the land value (26 Dec).** It's what's left between two big numbers, so small errors grow. Change one thing in the app's own sums and the land moves by: sale prices 5% out, 50% on Beaconing Fields and 173% on Fern Rise; build cost 5% out, 36% and 144%; 5 points more affordable homes, 22% and 95%; an unexpected £5,000 a home, 29% and 95%; roads 20% dearer, 13% and 33%. So work on sale prices first, then build cost, then the affordable share. No figure for land can be exact: show a range and where each figure came from. Sources, licences and order of work are in the project's `claude/data-plan.md`, not agreed by Callum yet. BCIS figures can't go in the app on an ordinary subscription.
+- **Bigger homes sell for less per m²** (`homeSize.ts`): twice the size, about 14% less, from 71 groups of new homes in Pembrokeshire.
+- **Where in the council matters too** (`wherePrices.ts`): up or down with what homes sell for in that postcode sector. The national park coast was badly under-priced without it. Tests: `test-sites/SALE-PRICE-TEST.md`.
+- **The land value is a range** (`landRange.ts`). Each figure is moved alone to its low and high end, and the ends are added by squares, because they won't all go wrong the same way. Widths come from the sale price test where we have one. Costs says which figure moves it most: usually sale prices, then build cost, then the share of affordable homes.
+- Where homes need nitrogen or phosphorus credits, £4,750 a home is allowed (£2,500 to £7,000 in the range). Those are English prices: Wales has none yet.
+- BCIS figures can't go in the app on an ordinary subscription.
+
+### What could stop it
+`src/lib/siteChecks/`. Nineteen kinds of thing looked up on open maps the moment there's a red line, in Wales and England (Scotland has radon only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
+- **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear.
+- Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
+- **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
+- Garages are 3.6m wide inside in Pembrokeshire, because its highways officer asked for that in July 2026.
+- Wales gives names in two languages in either order. `inEnglish` picks.
+- **Does it work?** `test-sites/OBJECTIONS-TEST.md` counts it against every officer's letter we hold. On two schemes nobody had opened: 10 of 14 points said, 3 partly, 1 missed. Neither was a hard case. Next is thirty that were refused, England included.
+
+### Real ground
+`src/engine/levels.ts`, heights through `/api/ground` (`src/lib/ground/`).
+- Government heights measured from a plane, good to about 15cm on open ground. A level for every road, floor and garden, then the retaining walls and earth that takes. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
+- New roads never steeper than 8% (1 in 12). Councils differ, and none is in a council pack yet.
+- Rates are published averages (`groundRates.ts`). Callum's own job costs would beat them.
+- **England's heights don't work live.** The Environment Agency's service refuses us (429), one slow request at a time included, from London too. Don't work round it: ask Defra for access. Until then England is drawn flat, and says so.
+- Only level floors: no split-level homes, which steep sites like Meads really used.
+
+### The planning pack and CAD
+`src/report/PlanningPack.tsx`, `src/lib/pack/`. True-scale sheets on the paper size each needs: location plan, layout, levels, sections, homes and parking, each rule with what the layout really measures, what's on the land, what's still to get.
+- **No prices in it:** it goes to a council.
+- It says what it can't do. Surveys, drainage sums and engineers' drawings need people.
+- The CAD file (`dxf.ts`) is DXF in National Grid metres, written by hand.
+- **The council needs a location plan on a licensed Ordnance Survey copy.** Ours only shows what goes on it. Check OS's terms on printing before launch.
+- Servers run in London (`vercel.json`), next to the maps they read.
 
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
@@ -138,7 +169,7 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "homes fit", with the range really approved here beside it (`approvedDensity.ts`: four schemes, and only ones whose decision notice we have read). With real sizes and mix it misses by 38% on average, against 65% for the council's mix and 18% for a flat density guess (34% and 55% on 23 Dec: laying land out better takes it further from what gets approved, which is the whole problem). Within 12% on the two dense estates, 33 to 78% over on the other five, because approvals there are far below what fits. **Knowing how dense approvals are near the site won't fix it:** across 76 real estates, neighbours predict neither density nor mix, while the mix of homes itself predicts density well (`test-sites/ESTATE-DENSITY.md`). Next step: show what estates with the same mix run at, instead of the flat range. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
 - The search weighs homes in the mix against road cost. It doesn't know that some homes make more than others, or look at the viability test.
 - **Road cost is one council's rate:** Devon's for new estate roads, about £1,450 a metre at today's prices with pavements and lights (`roadRates.ts`). Birmingham publishes about £1,970. The user can put in their own. The council's £18,000 a home for everything outside the house is split into roads, measured, and the rest.
-- **Within a kind of home, price goes up in step with size,** which probably flatters 5-beds. Between kinds there's little in it: across England and Wales new detached homes sell for about 6% more per m² than semis, so Pembrokeshire keeps one price per m² (bungalows +20%). Every type costs the same to build per m². Don't rank mixes on land value.
+- Between kinds of home there's little in price per m²: across England and Wales new detached homes sell for about 6% more than semis, so Pembrokeshire keeps one price (bungalows +20%). Every type costs the same to build per m². Don't rank mixes on land value.
 - **Building costs are Pembrokeshire's everywhere,** and Costs says so. The usual regional factors (BCIS) need a licence. Council charges on new homes (CIL) aren't in the sums at all.
 - The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long search and several short ones come out equal for the same work.
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
@@ -149,10 +180,11 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - A semi can end up standing alone when its other half doesn't fit.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
 - Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.
-- Slope doesn't shape the design, and the green isn't placed at the low point where drainage needs it.
+- The green isn't placed at the low point, where drainage needs it.
+- No lorry's path is drawn at turning places. The pack says an engineer has to.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Councils other than Pembrokeshire fall back to the space standard. Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
-- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Slope and flooding only cover Wales. The map is Great Britain only: Northern Ireland has its own grid.
+- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights only work in Wales so far.  The map is Great Britain only: Northern Ireland has its own grid.
 - The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users

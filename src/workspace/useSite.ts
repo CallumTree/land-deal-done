@@ -300,9 +300,10 @@ export function useSite() {
   }, [maps, nation, siteLayers]);
   const hits = checks.status === "ok" ? checks.hits : NO_HITS;
   const found = useMemo(() => {
-    const flooding = nation === "W" ? welshFlooding(floodZones) : null;
-    return [...(flooding ? [flooding] : []), ...(checks.status === "ok" ? findings(checks) : [])];
-  }, [checks, nation, floodZones]);
+    const flooding = nation === "W" ? welshFlooding(floodZones.map((z) => ({ ...z, keptOff: isNoHomes(z, site.floodOverrides) }))) : null;
+    // Whatever could stop it comes first, everywhere the list is shown.
+    return [...(flooding ? [flooding] : []), ...(checks.status === "ok" ? findings(checks) : [])].sort((a, b) => Number(b.couldStop) - Number(a.couldStop));
+  }, [checks, nation, floodZones, site.floodOverrides]);
   /** Local rules and costs are Pembrokeshire's. */
   const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
   /**
@@ -444,8 +445,8 @@ export function useSite() {
     if (homes === 0) return { verdict: "fail", text: roadProblem ?? "No homes fit yet" };
     const broken = ruleChecks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
     if (broken) return { verdict: "fail", text: getComplianceCopy(broken).title };
-    const stopper = found.find((f) => f.couldStop);
-    if (stopper) return { verdict: "warn", text: `${stopper.title} could hold this up` };
+    const [stopper, ...others] = found.filter((f) => f.couldStop);
+    if (stopper) return { verdict: "warn", text: `${stopper.title}${others.length > 0 ? ` and ${others.length} more` : ""} could hold this up` };
     if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
     if (wayInGapM !== null) return { verdict: "warn", text: wayInGapM > 200 ? "No road near the way in" : `The way in is ${Math.round(wayInGapM)} m short of a road` };
     if (viewOut && viewOut.suitsMph === null) return { verdict: "warn", text: "Poor view out of the way in" };
