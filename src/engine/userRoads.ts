@@ -581,7 +581,9 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   // Where bungalows could gather: the dead ends, furthest from the way in
   // first, because they're the quietest. Then by the entrance, more dead
   // ends, and the ends of a row on the road outside.
-  const ends = paths.map((p) => p[p.length - 1]).sort((a, b) => geo.length(b) - geo.length(a));
+  // Compared to the nearest 10cm: the same roads come through here in frames
+  // that differ in the ninth decimal, and must always come out the same.
+  const ends = paths.map((p) => p[p.length - 1]).sort((a, b) => Math.round(geo.length(b) * 10) - Math.round(geo.length(a) * 10));
   const quiet = [...ends.slice(0, 2), ...paths.slice(0, 1).map((p) => p[0]), ...ends.slice(2), ...frontRow.flatMap(([r]) => [r.line[0], r.line[r.line.length - 1]])];
   const bothKinds = !rule.countOnly && rule.mixCycle.some(isLow) && rule.mixCycle.some((t) => !isLow(t));
   let corner = Math.min(only?.bungalowsAt ?? 0, Math.max(0, quiet.length - 1));
@@ -675,7 +677,8 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       const at = (depth: number) => geo.add(s.front, geo.scale(s.back, depth));
       const whole = box(at(shape.totalDepthM / 2), s.u, widthM / 2, shape.totalDepthM / 2);
       if (rule.onSite.atMost(whole.c) < Math.min(whole.hw, whole.hd) - 0.01) return null;
-      for (const h of headBoxes) if (closer(whole, h, 0)) return null;
+      // Just touching is fine, and has to be every time: plots spaced back from a dead end meet its turning circle exactly.
+      for (const h of headBoxes) if (closer(whole, h, -1e-6)) return null;
       for (const b of blocks) if (closer(whole, b.whole, rule.sideGapM - 1e-6)) return null;
       // 5mm: its own road touches it along the whole front.
       for (const b of roadBoxes) if (closer(whole, b, -0.005)) return null;
@@ -744,7 +747,10 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       const away = (b: Block) => Math.hypot(b.house.c[0] - at[0], b.house.c[1] - at[1]);
       // Each row is worked from the spot nearest the corner, both ways along.
       const ways = all.flatMap((r) => {
-        const near = Math.min(Math.max(0, r.lengthM - widthM), Math.max(0, nearestOnPath(r.line, at).at * r.lengthM - widthM / 2));
+        // On whole steps, or right at the end, so rounding can't move it.
+        const last = Math.max(0, r.lengthM - widthM);
+        const wish = Math.round((nearestOnPath(r.line, at).at * r.lengthM - widthM / 2) * 10) / 10;
+        const near = wish > last - 0.05 ? last : Math.max(0, Math.round(wish / rule.probeStepM) * rule.probeStepM);
         return [{ r, dir: -1, next: near }, { r, dir: 1, next: near + rule.probeStepM }].map((w) => ({ ...w, found: null as { block: Block; startM: number; m: number } | null }));
       });
       const out: { block: Block; r: Row; startM: number }[] = [];
@@ -764,7 +770,8 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
           const beside = out.length + already.length === 0 || besideOne(w.found.block, out, already);
           if (!beside && (already.length > 0 || wanted - out.length < 2)) continue;
           const m = w.found.m + (beside ? 0 : 1000);
-          if (m < bestM) [best, bestM] = [w, m];
+          // The two sides of a street are often dead level: the first keeps it.
+          if (m < bestM - 0.01) [best, bestM] = [w, m];
         }
         if (!best) break;
         const { block, startM } = best.found!;
