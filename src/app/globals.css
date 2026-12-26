@@ -112,9 +112,6 @@ html:has(.night) body {
 }
 
 /* Figures in columns, and the wide cut used for the numbers that matter. */
-@utility num {
-  font-variant-numeric: tabular-nums;
-}
 @utility wide {
   font-stretch: 118%;
 }

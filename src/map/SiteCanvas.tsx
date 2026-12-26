@@ -10,6 +10,8 @@ import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import { lessMotion } from "@/ui/motion";
+import { arrivalOf } from "./drawing/arrival";
 import { drawSite } from "./drawing/siteDrawing";
 import { styleFor, type Look } from "./drawing/styles";
 import { OsMapBasemap } from "./OsMapBasemap";
@@ -92,6 +94,8 @@ interface SiteCanvasProps {
   boundary: BNGPolygon;
   entrance: BNGPoint | null;
   layout: LayoutResult | null;
+  /** The layout is only a first idea, so it's sketched in faintly. */
+  rough: boolean;
   drawing: Drawing;
   /** Points placed so far for whatever is being drawn. */
   draft: BNGPolygon;
@@ -163,8 +167,11 @@ function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandl
 const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
 
 
+/** Whether the design on screen has already made its entrance. It gets one, when it's the first for this land. */
+let hasArrived = false;
+
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -439,10 +446,13 @@ export function SiteCanvas(props: SiteCanvasProps) {
       const dot = (radius: number, fill: string, rim: string, width: number, zIndex: number) =>
         new Style({ image: new CircleStyle({ radius, fill: new Fill({ color: fill }), stroke: new Stroke({ color: rim, width }) }), zIndex });
 
+      /** The design drawing itself just now. Handles and warnings wait for it. */
+      let arriving: LayoutResult | null = null;
+
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
         const c = mapPalette(theme);
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
@@ -464,12 +474,25 @@ export function SiteCanvas(props: SiteCanvasProps) {
         const hasSite = b.length >= 3;
         if (hasSite && !l) paint([b], fill(c.siteWash));
         const isLit = (i: number) => i !== broken && (i === selected || adding);
-        plan?.show(
-          drawSite({ boundary: l ? b : [], layout: l, zones, roadLines: roads ? handRoadPaths(roads) : null, lit: isLit, broken, quick: isDraggingRef.current }),
-          styleFor(look, theme),
-          b[0] ?? [0, 0]
-        );
-        if (tight.size > 0) {
+        const origin = b[0] ?? [0, 0];
+        const style = styleFor(rough ? "lines" : look, theme);
+        if (!l || rough) hasArrived = false;
+        else if (!hasArrived) {
+          hasArrived = true;
+          if (!isDraggingRef.current && broken < 0 && l.plots.length > 0 && !lessMotion()) {
+            arriving = l;
+            plan?.arrive(arrivalOf({ boundary: b, layout: l, zones }, e), style, origin, () => {
+              arriving = null;
+              if (!cancelled) redraw();
+            });
+          }
+        }
+        // Anything the user does ends it: the finished design is there at once.
+        if (arriving !== l || isDraggingRef.current) {
+          arriving = null;
+          plan?.show(drawSite({ boundary: l ? b : [], layout: l, zones, roadLines: roads ? handRoadPaths(roads) : null, lit: isLit, broken, quick: isDraggingRef.current || rough }), style, origin, rough);
+        }
+        if (tight.size > 0 && !arriving) {
           const amber = new Style({ stroke: new Stroke({ color: c.tight, width: 3 }) });
           for (const p of l?.plots ?? []) if (tight.has(p.id)) paint([p.footprintBng], amber);
         }
@@ -512,7 +535,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           });
         }
 
-        if (drawing || !editable) return;
+        if (drawing || !editable || arriving) return;
         const entranceDot = dot(9, c.handle, c.handleRim, 2.5, 3);
         if (e && !roads) {
           const f = new Feature(new Point(e));
@@ -589,7 +612,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
+  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
 
   useEffect(() => {
     if (!map || !view) return;

@@ -187,7 +187,7 @@ function Sheet({ n, title, date, pages, children }: { n: number; title: string; 
         <span className="flex-1">
           {title}, {date}
         </span>
-        <span className="num">
+        <span>
           {n} of {pages}
         </span>
       </footer>
@@ -231,7 +231,7 @@ function NorthAndScale({ scale }: { scale: number }) {
 function Homes({ s }: { s: Site }) {
   const rows = scheduleOf(s);
   return (
-    <table className="num w-full">
+    <table className="w-full">
       <thead className="text-left text-ink-2">
         <tr className="border-b border-ink [&>th]:pb-1 [&>th]:font-normal">
           <th>Type</th>
@@ -288,7 +288,7 @@ function Land({ s }: { s: Site }) {
     ["Kept clear by hand", s.site.restrictions.length === 0 ? "Nothing marked" : `${s.site.restrictions.length} marked`],
   ];
   return (
-    <dl className="num grid grid-cols-2 gap-x-8">
+    <dl className="grid grid-cols-2 gap-x-8">
       {facts.map(([k, v]) => (
         <div key={k} className="flex justify-between gap-3 border-b border-rule py-1">
           <dt className="text-ink-2">{k}</dt>
@@ -305,7 +305,7 @@ function SourceTable({ s }: { s: Site }) {
       <p className="mb-2 text-[8.5pt] text-ink-2">
         {SOURCE_KEY} A figure you changed yourself is shown on the money page as you set it.
       </p>
-      <table className="num w-full text-[7.5pt] leading-snug">
+      <table className="w-full text-[7.5pt] leading-snug">
         <tbody>
           {useSources(s).map((e) => (
             <tr key={e.id} className="border-b border-rule align-top [&>td]:py-1">

@@ -6,92 +6,177 @@
 // library.
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { BNGPolygon, LayoutResult } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
+import { easeInOut, lessMotion } from "@/ui/motion";
 import type { ClearLand } from "./drawing/land";
 import { buildScene, carShape, crownShape, type Copies } from "./scene3d/buildScene";
 import { captureGroundTexture } from "./scene3d/captureGroundTexture";
 import { bngToScene, extentCenter, polygonExtent, type Extent, type SceneOrigin } from "./scene3d/coords";
-import { boardPicture, brickPicture, EVENING_HAZE, eveningPicture, groundPicture, poolPicture, tilePicture } from "./scene3d/textures";
+import { rising, setClock, SHADOWS, STOOD_MS, TILT_MS, type Clock } from "./scene3d/rise";
+import { boardPicture, brickPicture, DAY_HAZE, EVENING_HAZE, groundPicture, poolPicture, skyPicture, tilePicture } from "./scene3d/textures";
 import { SUN } from "./drawing/homes";
 import { mapPalette } from "./palette";
 
-interface Scene3DProps {
+interface Site3D {
   boundary: BNGPolygon;
   layout: LayoutResult | null;
   zones: ClearLand[];
   theme: "light" | "dark";
 }
 
+/** What the plan was showing when 3D was opened. */
+export interface PlanView {
+  center: BNGPoint;
+  /** m a pixel. */
+  resolution: number;
+}
+
+interface Scene3DProps extends Site3D {
+  /** Where to start from, so the plan itself seems to tilt back. */
+  from: PlanView | null;
+  /** The first picture is up, so the plan underneath can go. */
+  onShown: () => void;
+}
+
 interface CameraFrame {
-  position: THREE.Vector3;
   target: THREE.Vector3;
-  /** How big the site is across, m. */
+  /** What has to fit in the picture, from the target. */
+  points: THREE.Vector3[];
+  /** Longer up the map than across it. */
+  isTall: boolean;
+  /** How big that is across, m. */
   span: number;
   minDistance: number;
-  maxDistance: number;
 }
 
-/** Frame what is built, not the whole site: a narrow scheme on a big plot would otherwise be a sliver. */
-function layoutFocusExtent(layout: LayoutResult | null, boundary: BNGPolygon): Extent {
-  const points: [number, number][] = [];
-  for (const plot of layout?.plots ?? []) points.push(...plot.plotBng);
-  for (const road of layout?.roads ?? []) points.push(...road.centerlineBng);
-  if (points.length === 0) return polygonExtent(boundary);
-  return polygonExtent(points);
-}
+const acrossOf = (e: Extent) => Math.max(e.maxX - e.minX, e.maxY - e.minY, 20);
 
 function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin): CameraFrame {
-  const focus = layoutFocusExtent(layout, boundary);
-  const spanX = focus.maxX - focus.minX;
-  const spanY = focus.maxY - focus.minY;
-  const span = Math.max(spanX, spanY, 20);
-  const distance = span * 1.2;
-  const elevation = THREE.MathUtils.degToRad(36);
-  const [targetX, targetZ] = bngToScene([(focus.minX + focus.maxX) / 2, (focus.minY + focus.maxY) / 2], origin);
-  const target = new THREE.Vector3(targetX, 0, targetZ);
-
-  // Look across the longer side, or a long thin site would be seen end-on.
-  const horizontalOffset = spanY > spanX ? new THREE.Vector3(distance * Math.cos(elevation), 0, 0) : new THREE.Vector3(0, 0, distance * Math.cos(elevation));
-
-  return {
-    position: target.clone().add(horizontalOffset).add(new THREE.Vector3(0, distance * Math.sin(elevation), 0)),
-    target,
-    span,
-    minDistance: 12,
-    maxDistance: Math.max(distance * 4, polygonExtent(boundary).maxX - polygonExtent(boundary).minX), // never clamp zoom-out tighter than the full boundary, so the user can still pull back and see the whole site
+  const built: BNGPoint[] = [...(layout?.plots ?? []).flatMap((p) => p.plotBng), ...(layout?.roads ?? []).flatMap((r) => r.centerlineBng)];
+  // The whole site, unless what's built is only a corner of it and would be a speck.
+  const show = built.length > 0 && acrossOf(polygonExtent(boundary)) > 1.6 * acrossOf(polygonExtent(built)) ? built : boundary;
+  const e = polygonExtent(show);
+  const at = (p: BNGPoint) => {
+    const [x, z] = bngToScene(p, origin);
+    return new THREE.Vector3(x, 0, z);
   };
+  const target = at([(e.minX + e.maxX) / 2, (e.minY + e.maxY) / 2]);
+  return { target, points: show.map((p) => at(p).sub(target)), isTall: e.maxY - e.minY > e.maxX - e.minX, span: acrossOf(e), minDistance: 12 };
 }
 
-/** Turn, pan and zoom. Paints only while something is moving. */
-function Controls({ frame }: { frame: CameraFrame }) {
-  const { camera, gl, invalidate } = useThree();
+const FOV = 40;
+/** How far above the ground the view ends up looking from: low enough to see the sky. */
+const LOOK_DOWN = THREE.MathUtils.degToRad(22);
+/** The site sits this far below the middle of the picture, as a share of its height, to leave room for the sky. */
+const SKY_ROOM = 0.11;
+
+/** The nearest you can stand, looking down and round by this much, with every point still in the picture. */
+function fitDistance(points: THREE.Vector3[], round: number, aspect: number): number {
+  const half = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  const back = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - LOOK_DOWN, round);
+  const right = new THREE.Vector3(Math.cos(round), 0, -Math.sin(round));
+  const up = new THREE.Vector3().crossVectors(back, right);
+  // A phone's panel covers the bottom of the picture.
+  const [side, bottom] = aspect < 0.8 ? [0.94, 0.5] : [0.92, 0.86];
+  return Math.max(20, ...points.map((p) => p.dot(back) + Math.max(Math.abs(p.dot(right)) / (side * aspect), -p.dot(up) / (bottom - 2 * SKY_ROOM)) / half));
+}
+
+/** Looking at `target` from `away` metres off, `down` from straight above (0) and `round` from the south. */
+interface Stance {
+  target: THREE.Vector3;
+  away: number;
+  down: number;
+  round: number;
+  low: number;
+}
+
+/**
+ * Turn, pan and zoom, and the way in: from right above, over the same land
+ * as the plan and as close, back to where the whole site can be seen
+ * standing up. Paints only while something is moving. Touching it hands
+ * the view over there and then.
+ */
+function Controls({ frame, from, clock, ready, quick, onShown }: { frame: CameraFrame; from: { target: THREE.Vector3; resolution: number } | null; clock: Clock; ready: boolean; quick: boolean; onShown: () => void }) {
+  const { gl, invalidate } = useThree();
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const controlsRef = useRef<OrbitControls | null>(null);
+  /** How the way in is going. `began` is null until the first picture is up: that one takes far longer than the rest. */
+  const way = useRef<{ start: Stance; end: Stance; began: number | null; held: boolean } | null>(null);
+
   useEffect(() => {
     const controls = new OrbitControls(camera, gl.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minPolarAngle = THREE.MathUtils.degToRad(5);
     controls.maxPolarAngle = THREE.MathUtils.degToRad(85); // never below the ground
     controls.minDistance = frame.minDistance;
-    controls.maxDistance = frame.maxDistance * 1.5;
-    // Further back on a tall narrow screen, so the whole site still fits across it.
-    const back = Math.max(1, 1.4 / ((camera as THREE.PerspectiveCamera).aspect || 1));
-    camera.position.copy(frame.target).addScaledVector(frame.position.clone().sub(frame.target), back);
-    controls.target.copy(frame.target);
     controls.addEventListener("change", () => invalidate());
-    controls.update();
     controlsRef.current = controls;
-    return () => controls.dispose();
+
+    const aspect = camera.aspect || 1;
+    // Look across the longer side, or a long thin site would be seen end-on. On a tall screen end-on fits better.
+    const round = frame.isTall && aspect > 1 ? Math.PI / 2 : 0;
+    const end: Stance = { target: frame.target, away: fitDistance(frame.points, round, aspect), down: Math.PI / 2 - LOOK_DOWN, round, low: SKY_ROOM };
+    // Far enough to see the whole neighbourhood, never so far it's lost.
+    controls.maxDistance = end.away * 5;
+    const height = from ? (gl.domElement.clientHeight * from.resolution) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) : Infinity;
+    // Zoomed far out, the plan has nothing to match. Start right above the site instead.
+    const start: Stance = from && height < end.away * 5 ? { target: from.target, away: height, down: 0, round: 0, low: 0 } : { ...end, down: 0, round: 0, low: 0 };
+    way.current = { start, end, began: null, held: false };
+    stand(camera, controls, start);
+
+    const hold = () => {
+      const w = way.current;
+      if (!w || w.held) return;
+      w.held = true;
+      controls.minPolarAngle = THREE.MathUtils.degToRad(5);
+    };
+    const canvas = gl.domElement;
+    canvas.addEventListener("pointerdown", hold, { capture: true });
+    canvas.addEventListener("wheel", hold, { capture: true, passive: true });
+    return () => {
+      canvas.removeEventListener("pointerdown", hold, { capture: true });
+      canvas.removeEventListener("wheel", hold, { capture: true });
+      controls.dispose();
+    };
     // The opening view only: an edit must not swing the camera round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, gl]);
+
+  useEffect(() => {
+    if (ready) invalidate();
+  }, [ready, invalidate]);
+
   useFrame(({ scene }) => {
     const controls = controlsRef.current;
-    if (!controls) return;
+    const w = way.current;
+    if (!controls || !w) return;
+    if (ready && clock.value < STOOD_MS) {
+      const still = lessMotion();
+      if (w.began === null) {
+        // This one is painted under the plan. The next is the first to move.
+        w.began = 0;
+        if (still) {
+          setClock(clock, STOOD_MS);
+          stand(camera, controls, w.end);
+        }
+        requestAnimationFrame(onShown);
+      } else {
+        w.began ||= performance.now();
+        setClock(clock, (performance.now() - w.began) * (quick ? 1.7 : 1));
+        const k = easeInOut(clock.value / TILT_MS);
+        if (!w.held) {
+          stand(camera, controls, between(w.start, w.end, k));
+          if (k === 1) controls.minPolarAngle = THREE.MathUtils.degToRad(5);
+        }
+      }
+      invalidate();
+    }
     controls.update();
+    for (const l of scene.children) if (l instanceof THREE.DirectionalLight) l.shadow.intensity = THREE.MathUtils.smoothstep(clock.value, SHADOWS.from, SHADOWS.to);
+    focus(camera, controls.getDistance());
     // Haze starts beyond the site however far back you stand, and hides where the ground ends.
     if (scene.fog instanceof THREE.Fog) {
       const away = controls.getDistance();
@@ -100,6 +185,29 @@ function Controls({ frame }: { frame: CameraFrame }) {
     }
   });
   return null;
+}
+
+/** From high up, the plan and the map under it are too close together to tell apart, unless what's right by the lens is left out. */
+function focus(camera: THREE.PerspectiveCamera, away: number) {
+  const near = Math.max(0.5, away / 40);
+  if (Math.abs(near / camera.near - 1) < 0.05) return;
+  camera.near = near;
+  camera.updateProjectionMatrix();
+}
+
+function between(a: Stance, b: Stance, k: number): Stance {
+  const mix = (x: number, y: number) => x + (y - x) * k;
+  // Distances by proportion, so the zoom feels even.
+  return { target: a.target.clone().lerp(b.target, k), away: a.away * (b.away / a.away) ** k, down: mix(a.down, b.down), round: mix(a.round, b.round), low: mix(a.low, b.low) };
+}
+
+function stand(camera: THREE.PerspectiveCamera, controls: OrbitControls, { target, away, down, round, low }: Stance) {
+  controls.target.copy(target);
+  // Never quite straight down: then there'd be no way up.
+  camera.position.setFromSphericalCoords(away, Math.max(1e-4, down), round).add(target);
+  // Measured in shares of the picture's height, so it holds at any size. It also sets the picture's shape, so that has to go in as it is.
+  camera.setViewOffset(camera.aspect, 1, 0, -low, camera.aspect, 1);
+  controls.update();
 }
 
 /** The map around the site: sharp close by, then a wider and coarser one that fades away before its edge can be seen. */
@@ -131,7 +239,7 @@ async function mapPatch(boundary: BNGPolygon, dark: boolean, solid: number, span
   return { texture, size: got.halfWidth * 2 };
 }
 
-function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
+function Ground({ boundary, dark, onMap }: { boundary: BNGPolygon; dark: boolean; onMap: () => void }) {
   const [patches, setPatches] = useState<{ near: MapPatch | null; far: MapPatch | null }>({ near: null, far: null });
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
@@ -141,6 +249,7 @@ function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
     const put = (which: "near" | "far") => (patch: MapPatch | null) => {
       if (cancelled) return patch?.texture.dispose();
       setPatches((had) => ({ ...had, [which]: patch }));
+      if (which === "near") onMap();
       invalidate();
     };
     // Wide enough for the whole site to sit inside the part that hasn't begun to fade.
@@ -149,7 +258,7 @@ function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [boundary, dark, invalidate]);
+  }, [boundary, dark, invalidate, onMap]);
   useEffect(() => () => patches.near?.texture.dispose(), [patches.near]);
   useEffect(() => () => patches.far?.texture.dispose(), [patches.far]);
 
@@ -172,7 +281,7 @@ function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
 const MATTE = { vertexColors: true, side: THREE.DoubleSide } as const;
 
 /** The plan, laid on the ground. */
-function SitePlan({ boundary, layout, zones, theme }: Scene3DProps) {
+function SitePlan({ boundary, layout, zones, theme }: Site3D) {
   const max = useThree((s) => Math.min(s.gl.capabilities.maxTextureSize, window.innerWidth < 768 ? 2048 : 4096));
   const picture = useMemo(() => groundPicture(boundary, layout, zones, theme, max), [boundary, layout, zones, theme, max]);
   useEffect(() => () => picture?.texture.dispose(), [picture]);
@@ -198,6 +307,7 @@ function Many({ of, shape, casts = true, children }: { of: Copies; shape: THREE.
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.geometry.setAttribute("when", new THREE.InstancedBufferAttribute(new Float32Array(of.whens.flat()), 2));
     mesh.computeBoundingSphere();
     invalidate();
   }, [of, invalidate]);
@@ -209,7 +319,7 @@ function Many({ of, shape, casts = true, children }: { of: Copies; shape: THREE.
   );
 }
 
-function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { origin: SceneOrigin }) {
+function Model({ boundary, layout, zones, theme, origin, clock, onMap }: Site3D & { origin: SceneOrigin; clock: Clock; onMap: () => void }) {
   const dark = theme === "dark";
   const parts = useMemo(() => buildScene(layout, boundary, origin, mapPalette(theme), zones, dark), [layout, boundary, zones, theme, origin, dark]);
   useEffect(
@@ -233,6 +343,7 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
     gl.shadowMap.needsUpdate = true;
     invalidate();
   }, [gl, parts, invalidate]);
+  const { solid, light, pool } = useMemo(() => ({ solid: rising(clock, "solid"), light: rising(clock, "light"), pool: rising(clock, "pool") }), [clock]);
   const reach = useMemo(() => {
     const e = polygonExtent(boundary);
     return Math.hypot(e.maxX - e.minX, e.maxY - e.minY) / 2 + 10;
@@ -240,7 +351,7 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
 
   return (
     <>
-      {dark && <EveningSky />}
+      <Sky dark={dark} />
       <hemisphereLight args={[dark ? "#aebfec" : "#fdfdff", dark ? "#2a2830" : "#b9c4b0", dark ? 1.25 : 1.45]} />
       {/* The same sun as the plan, so its shadows fall the same way. After dark it's only the last of the light. */}
       <directionalLight
@@ -257,7 +368,7 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
         shadow-normalBias={0.12}
         shadow-bias={-0.0004}
       />
-      <Ground boundary={boundary} dark={dark} />
+      <Ground boundary={boundary} dark={dark} onMap={onMap} />
       <SitePlan boundary={boundary} layout={layout} zones={zones} theme={theme} />
       {[
         { g: parts.walls, map: null },
@@ -267,31 +378,31 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
         { g: parts.roofs, map: kit.tiles },
       ].map(({ g, map }, i) => g && (
         <mesh key={i} geometry={g} castShadow receiveShadow>
-          <meshLambertMaterial {...MATTE} map={map} />
+          <meshLambertMaterial {...MATTE} {...solid} map={map} />
         </mesh>
       ))}
       {/* Flat on the walls, so a shadow on them would only flicker. */}
       {parts.openings && (
         <mesh geometry={parts.openings}>
-          <meshLambertMaterial {...MATTE} />
+          <meshLambertMaterial {...MATTE} {...solid} />
         </mesh>
       )}
       <Many of={parts.crowns} shape={kit.crown}>
-        <meshLambertMaterial />
+        <meshLambertMaterial {...solid} />
       </Many>
       <Many of={parts.trunks} shape={kit.trunk}>
-        <meshLambertMaterial />
+        <meshLambertMaterial {...solid} />
       </Many>
       <Many of={parts.cars} shape={kit.car}>
-        <meshLambertMaterial {...MATTE} />
+        <meshLambertMaterial {...MATTE} {...solid} />
       </Many>
       {parts.lights && (
         <mesh geometry={parts.lights}>
-          <meshBasicMaterial {...MATTE} fog={false} />
+          <meshBasicMaterial {...MATTE} {...light} fog={false} />
         </mesh>
       )}
       <Many of={parts.pools} shape={kit.flat} casts={false}>
-        <meshBasicMaterial map={kit.pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial {...pool} map={kit.pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
       </Many>
       {parts.siteLine && (
         <mesh geometry={parts.siteLine}>
@@ -305,16 +416,16 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
   );
 }
 
-/** Stays the same distance off however far you go. The sun went down where the plan's sun is. */
-function EveningSky() {
+/** Stays the same distance off however far you go. In the evening the sun went down where the plan's sun is. */
+function Sky({ dark }: { dark: boolean }) {
   const ref = useRef<THREE.Mesh>(null);
-  const picture = useMemo(() => eveningPicture((Math.atan2(-SUN[1], SUN[0]) / (2 * Math.PI) + 1.5) % 1), []);
+  const picture = useMemo(() => skyPicture(dark, (Math.atan2(-SUN[1], SUN[0]) / (2 * Math.PI) + 1.5) % 1), [dark]);
   useEffect(() => () => picture?.dispose(), [picture]);
   useFrame(({ camera }) => ref.current?.position.copy(camera.position));
   return (
     <mesh ref={ref} renderOrder={-10}>
       <sphereGeometry args={[7000, 48, 24]} />
-      <meshBasicMaterial map={picture} side={THREE.BackSide} fog={false} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial key={picture?.uuid} map={picture} side={THREE.BackSide} fog={false} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
@@ -363,17 +474,41 @@ class Catch extends Component<{ fallback: ReactNode; children: ReactNode }, { br
   }
 }
 
-function View3D(props: Scene3DProps) {
-  const { boundary, layout, theme } = props;
+/** How long to wait for the map round the site before going without it, ms. It's nearly always here already. */
+const MAP_WAIT_MS = 700;
+/** The last site to have made its full entrance. After that it's quicker: nobody wants to wait for the same show twice. */
+let lastStood = "";
+
+function View3D({ from, onShown, ...site }: Scene3DProps) {
+  const { boundary, layout, theme } = site;
   const origin = useMemo<SceneOrigin>(() => extentCenter(polygonExtent(boundary)), [boundary]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const frame = useMemo(() => computeDefaultFrame(layout, boundary, origin), []);
+  // Where the view opens is settled once.
+  const [opening] = useState(() => {
+    const land = JSON.stringify(origin);
+    const quick = lastStood === land;
+    const [x, z] = from ? bngToScene(from.center, origin) : [0, 0];
+    return { land, quick, frame: computeDefaultFrame(layout, boundary, origin), from: from && { target: new THREE.Vector3(x, 0, z), resolution: from.resolution } };
+  });
+  const haze = theme === "dark" ? EVENING_HAZE : DAY_HAZE;
+  const [clock] = useState<Clock>(() => ({ value: 0 }));
+  const [ready, setReady] = useState(false);
+  const [shown, setShown] = useState(false);
+  const begin = useCallback(() => setReady(true), []);
+  useEffect(() => {
+    const t = setTimeout(begin, MAP_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [begin]);
+  const show = useCallback(() => {
+    lastStood = opening.land;
+    setShown(true);
+    onShown();
+  }, [opening, onShown]);
   return (
-    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? EVENING_HAZE : "linear-gradient(#8fb9d6, #e3ecef 45%)" }}>
-      <Canvas shadows="percentage" frameloop="demand" camera={{ fov: 40, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
-        <fog attach="fog" args={[theme === "dark" ? EVENING_HAZE : "#e3ecef", 500, 2200]} />
-        <Controls frame={frame} />
-        <Model {...props} origin={origin} />
+    <div role="img" aria-label="The site in 3D" className={`absolute inset-0 touch-none transition-opacity duration-200 ${shown ? "" : "opacity-0"}`} style={{ background: haze }}>
+      <Canvas shadows="percentage" frameloop="demand" camera={{ fov: FOV, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
+        <fog attach="fog" args={[haze, 500, 2200]} />
+        <Controls frame={opening.frame} from={opening.from} clock={clock} ready={ready} quick={opening.quick} onShown={show} />
+        <Model {...site} origin={origin} clock={clock} onMap={begin} />
       </Canvas>
     </div>
   );

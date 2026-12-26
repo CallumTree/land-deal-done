@@ -78,11 +78,16 @@ async function test(name: string, run: (page: Page) => Promise<void>, options: P
   }
 }
 
-const homes = async (page: Page) => Number(await page.locator("dl dd").first().innerText());
+/** Figures count to a new value. Read them once they're there. */
+const still = (page: Page) => page.waitForFunction(() => !document.querySelector("dl dd [data-rolling]"));
+const homes = async (page: Page) => {
+  await still(page);
+  return Number(await page.locator("dl dd").first().innerText());
+};
 const designed = (page: Page) => page.getByText("homes fit").waitFor({ timeout: DESIGNED });
 const settled = async (page: Page) => {
   await page.waitForTimeout(400);
-  await page.waitForFunction(() => !document.querySelector("dl dd.working"), null, { timeout: DESIGNED });
+  await page.waitForFunction(() => !document.querySelector("dl dd.working, dl dd [data-rolling]"), null, { timeout: DESIGNED });
 };
 
 /** Search for the place, then click a 110 x 90 m rectangle round the middle of the map. */
@@ -158,9 +163,11 @@ await test("money changes reprice the same layout, and can be put back", async (
   const was = await land.innerText();
   await page.getByLabel("Homes sell for").fill("3500");
   await page.keyboard.press("Enter");
+  await still(page);
   assert.notEqual(await land.innerText(), was);
   assert.equal(await homes(page), before);
   await page.getByRole("button", { name: "Back to £2,370" }).click();
+  await still(page);
   assert.equal(await land.innerText(), was);
 });
 
@@ -341,9 +348,14 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await page.getByRole("button", { name: "Add a side road" }).click();
   await page.getByText("Tap a road, or drag a new one out of it").waitFor();
   await page.getByRole("radio", { name: "3D" }).click();
-  await page.locator("main canvas").waitFor();
+  await page.getByRole("img", { name: "The site in 3D" }).waitFor();
   assert.equal(await page.getByText("Tap a road, or drag a new one out of it").count(), 0);
   await page.getByText("Contains OS data © Crown copyright").first().waitFor();
+  // The plan stays under it until the first picture is up, and is there again the moment you go back.
+  await page.locator(".ol-viewport").waitFor({ state: "hidden" });
+  await page.getByRole("radio", { name: "Plan" }).click();
+  await page.locator(".ol-viewport").waitFor({ timeout: 1000 });
+  assert.equal(await page.getByRole("img", { name: "The site in 3D" }).count(), 0);
 });
 
 await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {
@@ -384,6 +396,28 @@ await test("the site is drawn on the map, in colour and in outline, and lines up
     return [Math.min(...xs.slice(0, 50000)), xs.reduce((m, x) => Math.max(m, x), 0)];
   });
   assert.ok(Math.abs(red[0] - outline.left) < 25 && Math.abs(red[1] - outline.right) < 25, `red line ${red}, drawing ${outline.left} to ${outline.right}`);
+});
+
+await test("a design draws itself once, and only when it is new", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  const counting = () => page.evaluate(() => document.querySelector("dl dd [data-rolling]") !== null);
+  assert.ok(await counting(), "the first figures count up");
+  await settled(page);
+  assert.equal(await page.locator("dl dd").first().innerText(), await page.locator("text=homes fit").locator("xpath=preceding-sibling::span").innerText());
+  // Back from another view it's simply there.
+  await page.getByRole("radio", { name: "Outline" }).click();
+  await page.getByRole("radio", { name: "Plan" }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await counting(), false);
+});
+
+await test("somebody who has asked for less movement gets the design straight away", async (page) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  assert.equal(await page.evaluate(() => document.querySelector("[data-rolling]") !== null), false);
+  assert.ok((await homes(page)) > 0);
 });
 
 await test("a browser that can't draw 3D says so and carries on", async (page) => {

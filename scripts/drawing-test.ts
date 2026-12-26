@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { generateLayout, geo } from "../src/engine";
 import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
+import { ARRIVAL_MS, arrivalOf } from "../src/map/drawing/arrival";
 import { frameOf, furnish } from "../src/map/drawing/homes";
 import { treesOn, type ClearLand } from "../src/map/drawing/land";
 import { svgParts } from "../src/map/drawing/paint";
@@ -36,6 +37,29 @@ for (const id of SITES) {
       assert.ok(!(layout.turningHeadsBng ?? []).some((h) => geo.pointInPolygon(at, h)), `${id}: a tree in a turning place`);
       assert.ok(!zones.some((z) => geo.pointInPolygon(at, z.polygon)), `${id}: a tree on land kept clear`);
     }
+
+    // The first design draws itself. It must end as exactly what the map shows, and put no home down before its road is there.
+    const arrival = arrivalOf({ boundary, layout, zones }, site.entranceBng);
+    const whole = drawSite({ boundary, layout, zones, quick: true });
+    const tally = (d: typeof whole) => JSON.stringify([...d.shapes].map(([role, shapes]) => [role, shapes.length]).sort());
+    const last = arrival.at(ARRIVAL_MS);
+    assert.equal(last.landing.length, 0, `${id}: something never landed`);
+    assert.equal(tally(last.drawing), tally(whole), `${id}: the design that drew itself isn't the one on the map`);
+    const seen = new Set<string>();
+    for (let t = 0; t <= ARRIVAL_MS; t += 40) {
+      const { drawing, landing } = arrival.at(t);
+      const surface = drawing.shapes.get("road") ?? [];
+      for (const { id: what } of landing) {
+        const plot = layout.plots.find((p) => p.id === what);
+        if (!plot || seen.has(what)) continue;
+        seen.add(what);
+        const front: BNGPoint = [(plot.plotBng[0][0] + plot.plotBng[1][0]) / 2, (plot.plotBng[0][1] + plot.plotBng[1][1]) / 2];
+        // As close to the road as it will ever be. A home facing the road outside has none of ours by it.
+        const reach = (rings: BNGPolygon[]) => Math.min(...rings.map((r) => distanceToPath([...r, r[0]], front)));
+        assert.ok(reach(surface) <= Math.max(15, reach(whole.shapes.get("road") ?? []) + 1), `${id}: a home landed before its road`);
+      }
+    }
+    assert.equal(seen.size, layout.plots.length, `${id}: a home turned up without landing`);
 
     const spaces = spacesEach(layout);
     assert.equal(spaces * layout.plots.length, layout.parkingSpacesBng.length, `${id}: parking drawn isn't the parking counted`);
@@ -78,3 +102,4 @@ const { layout } = generateLayout(site.boundaryBng, site.entranceBng, { ...site.
 const once = () => JSON.stringify(svgParts(drawSite({ boundary: site.boundaryBng, layout: structuredClone(layout), zones: [] }), styleFor("colour", "light"), 0.05, site.entranceBng));
 assert.equal(once(), once());
 console.log("PASS  the same layout is drawn the same way twice");
+console.log("PASS  the first design draws itself, and ends as the one on the map");

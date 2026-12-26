@@ -26,6 +26,7 @@ import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
+import { ARRIVAL_MS } from "@/map/drawing/arrival";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
 import type { Verdict } from "@/ui/controls";
@@ -288,6 +289,14 @@ export function useSite() {
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
 
+  /** The first design for this land has only just come up. It's drawing itself, and its figures are counting up with it. */
+  const [isArriving, setIsArriving] = useState(true);
+  const hasDesign = output !== null;
+  useEffect(() => {
+    const t = setTimeout(() => setIsArriving(!hasDesign), hasDesign ? ARRIVAL_MS : 0);
+    return () => clearTimeout(t);
+  }, [hasDesign]);
+
   const { money } = site;
   // Prices never change a layout, so they reprice the one on screen.
   const metrics = useMemo(
@@ -436,6 +445,8 @@ export function useSite() {
     entranceIsOurs: entrance === null && suggestedEntrance !== null,
     output,
     layout: live.output?.layout ?? null,
+    isRough: live.isRough,
+    isArriving,
     metrics,
     moneyDefaults: defaults,
     homes,

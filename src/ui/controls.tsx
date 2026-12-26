@@ -74,7 +74,7 @@ export function Stepper({ label, value, onChange, max = 20 }: { label: string; v
   return (
     <span className="inline-flex items-center rounded-md border border-rule bg-sheet">
       <IconButton icon="minus" label={`Less: ${label}`} disabled={value <= 0} onClick={() => onChange(value - 1)} />
-      <span className="num w-6 text-center font-medium">{value}</span>
+      <span className="w-6 text-center font-medium">{value}</span>
       <IconButton icon="plus" label={`More: ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)} />
     </span>
   );
@@ -151,7 +151,7 @@ export function NumberField({
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && commit()}
-          className="num w-full min-w-0 bg-transparent text-right font-medium outline-none"
+          className="w-full min-w-0 bg-transparent text-right font-medium outline-none"
         />
         {suffix && <span className="text-ink-2">{suffix}</span>}
       </span>
@@ -179,7 +179,7 @@ export function Line({ label, children, note }: { label: ReactNode; children: Re
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <dt className="text-ink-2">{label}</dt>
-      <dd className="num text-right font-medium">
+      <dd className="text-right font-medium">
         {children}
         {note && <span className="block font-normal text-ink-2">{note}</span>}
       </dd>

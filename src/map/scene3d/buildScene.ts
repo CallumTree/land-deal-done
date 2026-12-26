@@ -15,7 +15,9 @@ import { pathAt, pathLength, distanceToPath } from "@/engine/roadPath";
 import { chance } from "../drawing/shapes";
 import { spacesEach } from "../drawing/siteDrawing";
 import { homeRoof, type MapPalette } from "../palette";
+import { frontOf, travelTo } from "../drawing/arrival";
 import { bngToScene, type SceneOrigin } from "./coords";
+import type { When } from "./rise";
 
 const STOREY_M = 2.7;
 const GARAGE_M = 2.4;
@@ -25,7 +27,10 @@ type V3 = [number, number, number];
 
 /** Triangles with a colour at each corner, and optionally where they sit on a repeating texture. */
 class Mesh {
+  /** `now` is when whatever is being built rises and lights up, shared by every mesh. */
+  constructor(private readonly now: { when: When }) {}
   readonly at: number[] = [];
+  readonly when: number[] = [];
   readonly colour: number[] = [];
   readonly uv: number[] = [];
   private readonly seen = new Map<string, V3>();
@@ -53,6 +58,7 @@ class Mesh {
     for (let i = 1; i < points.length - 1; i++)
       for (const k of out >= 0 ? [0, i, i + 1] : [0, i + 1, i]) {
         this.at.push(...points[k]);
+        this.when.push(...this.now.when);
         const s = shades?.[k] ?? 1;
         this.colour.push(c[0] * s, c[1] * s, c[2] * s);
         this.uv.push(...(uv?.[k] ?? [0, 0]));
@@ -64,6 +70,7 @@ class Mesh {
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.at, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.colour, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute("when", new THREE.Float32BufferAttribute(this.when, 2));
     g.computeVertexNormals();
     return g;
   }
@@ -73,8 +80,9 @@ class Mesh {
 export interface Copies {
   matrices: THREE.Matrix4[];
   colours: THREE.Color[];
+  whens: When[];
 }
-const none = (): Copies => ({ matrices: [], colours: [] });
+const none = (): Copies => ({ matrices: [], colours: [], whens: [] });
 
 export interface Scene {
   walls: THREE.BufferGeometry | null;
@@ -107,23 +115,44 @@ const POOL_M = 8.5;
 const DOORS = ["#2f4a3f", "#3a3f45", "#7c2f2a", "#5a6b74", "#d8d3c6"];
 
 export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin, c: MapPalette, zones: ClearLand[], dark: boolean): Scene {
-  const walls = new Mesh();
-  const roofs = new Mesh();
-  const extras = new Mesh();
-  const brick = new Mesh();
-  const openings = new Mesh();
-  const fences = new Mesh();
-  const lights = new Mesh();
+  const now: { when: When } = { when: [0, 0] };
+  const walls = new Mesh(now);
+  const roofs = new Mesh(now);
+  const extras = new Mesh(now);
+  const brick = new Mesh(now);
+  const openings = new Mesh(now);
+  const fences = new Mesh(now);
+  const lights = new Mesh(now);
   const scene: Scene = { walls: null, brick: null, openings: null, fences: null, roofs: null, extras: null, siteLine: ribbon(boundary, origin, c.siteLine), lights: null, pools: none(), cars: none(), crowns: none(), trunks: none() };
   const dim = (hex: string) => (dark ? mix(hex, "#0e171c", 0.22) : hex);
   if (layout) {
     const spaces = spacesEach(layout);
-    for (const p of layout.plots) standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, lights: dark ? lights : null, scene, origin, c, dim });
+    // Out from the entrance, along the roads.
+    const { to, furthest } = travelTo(layout, null);
+    const next = (at: BNGPoint) => (now.when = [Math.min(1, to(at) / furthest), Math.min(1, to(at) / furthest)]);
+    /** Whatever has been put out since the last one goes up with it. */
+    const together = () => {
+      for (const c of [scene.cars, scene.crowns, scene.trunks, scene.pools]) while (c.whens.length < c.matrices.length) c.whens.push(now.when);
+    };
+    for (const p of layout.plots) {
+      next(frontOf(p));
+      standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, lights: dark ? lights : null, scene, origin, c, dim, now });
+      together();
+    }
     const like = layout.roads[0];
     if (layout.plots.length > 0) {
       const roads = { lines: layout.roads.map((r) => r.centerlineBng), widthM: like?.widthM ?? rules.ROAD_WIDTH_M, pavementM: like?.pavementWidthM ?? rules.PAVEMENT_WIDTH_M };
-      for (const t of treesOn(layout, roads, boundary, zones)) plant(scene, t.at, t.r, t.seed, origin, dim);
-      if (dark) for (const l of lampsOn(roads)) standLamp(scene, extras, lights, l, origin);
+      for (const t of treesOn(layout, roads, boundary, zones)) {
+        next(t.at);
+        plant(scene, t.at, t.r, t.seed, origin, dim);
+        together();
+      }
+      if (dark)
+        for (const l of lampsOn(roads)) {
+          next(l.at);
+          standLamp(scene, extras, lights, l, origin);
+          together();
+        }
     }
   }
   scene.walls = walls.build();
@@ -149,9 +178,10 @@ interface Kit {
   origin: SceneOrigin;
   c: MapPalette;
   dim: (hex: string) => string;
+  now: { when: When };
 }
 
-function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, lights, scene, origin, c, dim }: Kit) {
+function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, lights, scene, origin, c, dim, now }: Kit) {
   const { frame, roof } = f;
   const hf = frame.houseFrontM;
   /** The plot's own metres, and height, to the scene. */
@@ -220,10 +250,14 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
     // More people are downstairs than up.
     const home = lights !== null && chance(p.id, 200 + Math.round(mid * 7 + z0 * 31 + (back ? 500 : 0))) < (z0 < STOREY_M ? 0.62 : 0.4);
     const glow = LIT[Math.floor(chance(p.id, 300 + Math.round(mid * 5 + z0 * 17)) * LIT.length)];
+    // Nobody in a street puts the lights on in order.
+    const plot = now.when;
+    now.when = [plot[0], plot[1] * 0.7 + 0.3 * chance(p.id, 400 + Math.round(mid * 3 + z0 * 23 + (back ? 500 : 0)))];
     for (let i = 0; i < panes; i++) {
       const x0 = mid - wide / 2 + bar + i * (each + bar);
       pane(x0, x0 + each, y + step, z0 + bar, z0 + tall - bar, home ? glow : dim(GLASS), home ? lights : openings);
     }
+    now.when = plot;
   };
   // The door is beside the path when there is one, else beside the wall the neighbour shares.
   const doorX = f.pathX !== null ? Math.max(0.8, Math.min(w - 0.8, f.pathX + 0.5)) : f.drive.from > 0.01 ? 0.85 : w - 0.85;
@@ -380,7 +414,7 @@ function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp,
 
 /** The red line round the site, as a flat ribbon on the ground. */
 function ribbon(boundary: BNGPolygon, origin: SceneOrigin, hex: string) {
-  const m = new Mesh();
+  const m = new Mesh({ when: [0, 0] });
   // Thick enough to follow from far off, without being a kerb on a small site.
   const reach = Math.max(...boundary.map((p) => Math.hypot(p[0] - origin.x, p[1] - origin.y)), 1);
   const widthM = Math.max(0.3, Math.min(0.9, reach / 190));
@@ -417,7 +451,7 @@ export function crownShape(): THREE.BufferGeometry {
 
 /** A car, nose towards +z, on its wheels at y = 0. White where its own paint goes. */
 export function carShape(): THREE.BufferGeometry {
-  const m = new Mesh();
+  const m = new Mesh({ when: [0, 0] });
   const white = "#ffffff";
   const glass = "#1c262d";
   type S = [number, number];

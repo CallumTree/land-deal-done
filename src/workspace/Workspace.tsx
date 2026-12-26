@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GridRulers, ScaleAndNorth } from "@/map/MapFrame";
 import { OS_CREDIT } from "@/map/osTiles";
+import type { PlanView } from "@/map/Scene3D";
 import { SiteCanvas } from "@/map/SiteCanvas";
 import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
 import { gbpShort, hectares } from "@/ui/format";
@@ -18,6 +19,7 @@ import { CostsPanel } from "./CostsPanel";
 import { DesignPanel } from "./DesignPanel";
 import { ReportPanel } from "./ReportPanel";
 import { SaveButton, SaveDialogs } from "./SaveControls";
+import { SiteFigure } from "./SiteFigure";
 import { SitePanel } from "./SitePanel";
 import { useSaving, type Saving } from "./useSaving";
 import { useSite, type Site } from "./useSite";
@@ -56,6 +58,10 @@ function Tool() {
   const [view, setView] = useState<"plan" | "outline" | "3D">("plan");
   const in3D = view === "3D";
   const [map, setMap] = useState<import("ol/Map").default | null>(null);
+  /** What the plan was showing when 3D was opened, and whether 3D is up over it yet. */
+  const [from, setFrom] = useState<PlanView | null>(null);
+  const [covered, setCovered] = useState(false);
+  const cover = useCallback(() => setTimeout(() => setCovered(true), 250), []);
   const { hasSite, draw } = s;
 
   // A finished site goes straight to its design.
@@ -87,49 +93,53 @@ function Tool() {
       <TopBar s={s} saving={saving} />
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 overflow-hidden bg-board">
+          {/* The plan stays put under 3D, so going there and back has no gap in it. */}
+          <div className={`absolute inset-0 ${covered && !flat ? "invisible" : ""}`}>
+            <SiteCanvas
+              boundary={s.site.boundary}
+              entrance={s.entrance}
+              layout={s.layout}
+              rough={s.isRough}
+              drawing={draw.kind}
+              draft={draw.points}
+              onDraftPoint={draw.add}
+              onDraftFinish={draw.finish}
+              editable={editable}
+              zones={s.mapZones}
+              floodZones={s.mapFloodZones}
+              onBoundaryChange={s.moveBoundary}
+              onEntranceChange={s.moveEntrance}
+              roads={s.roads}
+              onRoadsChange={s.dragRoads}
+              roadsAreSet={s.roadsAreSet}
+              selectedRoad={s.selectedRoad}
+              onSelectRoad={s.selectRoad}
+              addingSideRoad={s.addingSideRoad}
+              onSideRoadAdded={s.dropSideRoad}
+              onSideRoadTap={s.sideRoadTapped}
+              roadProblem={s.roadProblem}
+              noRoads={s.noRoads}
+              onRoadStop={s.setRoadStop}
+              onDragStateChange={s.drag}
+              view={s.view}
+              padding={fitPadding()}
+              tightPlotIds={s.tightPlotIds}
+              theme={theme}
+              look={view === "outline" ? "lines" : "colour"}
+              shape={tab === "site"}
+              onMap={setMap}
+              onTap={showMap}
+            />
+          </div>
           {flat ? (
             <>
-              <SiteCanvas
-                boundary={s.site.boundary}
-                entrance={s.entrance}
-                layout={s.layout}
-                drawing={draw.kind}
-                draft={draw.points}
-                onDraftPoint={draw.add}
-                onDraftFinish={draw.finish}
-                editable={editable}
-                zones={s.mapZones}
-                floodZones={s.mapFloodZones}
-                onBoundaryChange={s.moveBoundary}
-                onEntranceChange={s.moveEntrance}
-                roads={s.roads}
-                onRoadsChange={s.dragRoads}
-                roadsAreSet={s.roadsAreSet}
-                selectedRoad={s.selectedRoad}
-                onSelectRoad={s.selectRoad}
-                addingSideRoad={s.addingSideRoad}
-                onSideRoadAdded={s.dropSideRoad}
-                onSideRoadTap={s.sideRoadTapped}
-                roadProblem={s.roadProblem}
-                noRoads={s.noRoads}
-                onRoadStop={s.setRoadStop}
-                onDragStateChange={s.drag}
-                view={s.view}
-                padding={fitPadding()}
-                tightPlotIds={s.tightPlotIds}
-                theme={theme}
-                look={view === "outline" ? "lines" : "colour"}
-                shape={tab === "site"}
-                onMap={setMap}
-                onTap={showMap}
-              />
               <GridRulers map={map} />
               <div className="absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 md:bottom-3 md:left-9">
                 <ScaleAndNorth map={map} />
               </div>
             </>
           ) : (
-            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} theme={theme} />
+            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} theme={theme} from={from} onShown={cover} />
           )}
 
           <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
@@ -141,6 +151,11 @@ function Tool() {
                   onChange={(v) => {
                     setView(v);
                     if (v === "3D") {
+                      if (in3D) return;
+                      const at = map?.getView();
+                      const center = at?.getCenter();
+                      setFrom(at && center ? { center: [center[0], center[1]], resolution: at.getResolution() ?? 1 } : null);
+                      setCovered(false);
                       showMap();
                       // Roads can only be changed on the plan, so nothing stays picked up in 3D.
                       s.selectRoad(null);
@@ -435,11 +450,11 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
       </div>
     );
   }
-  const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? gbpShort(s.metrics.residualLandValue) : "None";
+  const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? <SiteFigure s={s} value={s.metrics.residualLandValue} format={gbpShort} /> : "None";
   return (
     <dl className="select-none">
       <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
-        <Figure label="Homes" value={s.metrics ? String(s.homes) : null} working={s.isWorking} />
+        <Figure label="Homes" value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
         <Figure label="Left for the land" value={land} words={s.needs !== null} working={s.isWorking} />
       </div>
       <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
@@ -453,7 +468,7 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   );
 }
 
-function Figure({ label, value, words = false, working }: { label: string; value: string | null; words?: boolean; working: boolean }) {
+function Figure({ label, value, words = false, working }: { label: string; value: React.ReactNode; words?: boolean; working: boolean }) {
   return (
     <div className="px-5 py-2 md:py-3">
       <dt className="text-xs text-ink-2 md:text-sm">{label}</dt>

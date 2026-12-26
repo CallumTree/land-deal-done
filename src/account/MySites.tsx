@@ -230,10 +230,10 @@ function Row({ href, name, site, detail, changed, action }: { href: string; name
         <Link href={href} className="wide block text-lg leading-snug font-bold break-words after:absolute after:inset-0 hover:text-blue">
           {name}
         </Link>
-        <span className="num block text-ink-2">{detail}</span>
+        <span className="block text-ink-2">{detail}</span>
         {changed && <span className="block text-ink-2 md:hidden">{changed}</span>}
       </span>
-      {changed && <span className="num shrink-0 text-ink-2 max-md:hidden">{changed}</span>}
+      {changed && <span className="shrink-0 text-ink-2 max-md:hidden">{changed}</span>}
       {action && <span className="relative z-10">{action}</span>}
     </li>
   );

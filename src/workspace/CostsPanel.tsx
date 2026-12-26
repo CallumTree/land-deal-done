@@ -11,6 +11,7 @@ import { COUNCIL_PACK } from "@/lib/siteEngineInputs";
 import { Block, Note, NumberField, VerdictMark } from "@/ui/controls";
 import { gbp, gbpShort, plural } from "@/ui/format";
 import { Icon } from "@/ui/icons";
+import { SiteFigure } from "./SiteFigure";
 import type { Site } from "./useSite";
 
 export function CostsPanel({ s }: { s: Site }) {
@@ -71,7 +72,7 @@ function LandValue({ s }: { s: Site }) {
   return (
     <>
       <p className="text-ink-2">What the land could be worth</p>
-      <p className="wide mt-1 text-4xl leading-none font-bold">{gbpShort(m.residualLandValue)}</p>
+      <p className="wide mt-1 text-4xl leading-none font-bold"><SiteFigure s={s} value={m.residualLandValue} format={gbpShort} /></p>
       <p className="mt-2 text-ink-2">
         {gbpShort(m.residualLandValue / s.homes)} a home, {gbpShort(m.residualLandValue / (s.areaM2 / 4046.856))} an acre
       </p>
@@ -107,7 +108,7 @@ function Sold({ s, sold }: { s: Site; sold: SoldPrices }) {
   const thin = KINDS.filter((k) => sold.regional.includes(k.form)).map((k) => k.label.toLowerCase());
   return (
     <>
-      <dl className="num divide-y divide-rule">
+      <dl className="divide-y divide-rule">
         {KINDS.map(({ form, label }) => (
           <div key={form} className="flex justify-between gap-4 py-2">
             <dt>{label}</dt>
@@ -162,7 +163,7 @@ export function Statement({ s }: { s: Site }) {
   const width = (n: number) => `${Math.max(0, Math.min(100, (n / m.gdv) * 100))}%`;
   const market = m.totalUnits - m.affordableUnits;
   return (
-    <table className="num w-full">
+    <table className="w-full">
       <tbody>
         <Row label="Sales" note={plural(market, "home for sale", "homes for sale")} amount={m.gdv - m.affordableValue} />
         {m.affordableUnits > 0 && <Row label="Affordable homes" note={plural(m.affordableUnits, "home", "homes")} amount={m.affordableValue} />}
@@ -228,7 +229,7 @@ function Sources({ s }: { s: Site }) {
           <div key={e.id} className="py-2">
             <div className="flex justify-between gap-4">
               <dt className="font-medium">{e.label}</dt>
-              <dd className="num shrink-0 text-right">{e.valueDisplay}</dd>
+              <dd className="shrink-0 text-right">{e.valueDisplay}</dd>
             </div>
             <dd className="text-xs text-ink-2">
               {e.classification !== "sourced" && <strong className="font-semibold text-warn">{e.classification === "approximated" ? "Approximate. " : "Our assumption. "}</strong>}

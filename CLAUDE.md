@@ -34,12 +34,20 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - **Blue is only for things you can press or drag.** Green, amber and red only mean met, check and not met, always with a shape as well as a colour.
 - In the dark look, 3D is the same evening as the front page: lit windows and street lamps (`buildScene.ts`). For show: the layout places neither.
 - Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
-- One typeface: Mona Sans, with its wide cut for headlines and headline figures. No capitals for labels, no arrows on buttons, no floating rounded cards.
+- One typeface: Mona Sans, with its wide cut for headlines and headline figures. Never its fixed-width digits (`tabular-nums`): they have a slashed nought and look typed. No capitals for labels, no arrows on buttons, no floating rounded cards.
 - Mid-drag the figures may be rough but never misleading: a first guess that will move a lot isn't shown as a number.
 - Four tabs: Site, Design, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
 - `npm run build && npm run test:screens` drives the real app in Chrome. Run it after any change to a screen.
+
+## Movement
+Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
+- **The first design for a piece of land draws itself:** roads out from the entrance, homes landing as they pass, 1.1 seconds (`drawing/arrival.ts`). Once, never on a drag or a better design turning up. Until it's ready the first idea is a faint pencil sketch. The last frame has to be exactly what the map shows from then on: `npm run test:drawing` checks it.
+- **3D starts as the plan you were looking at,** same place and same size, then tilts back while the homes grow and the lights come on, outwards from the entrance (`scene3d/rise.ts`: one clock on the graphics card, nothing rebuilt). It's quicker the second time. The plan stays underneath, so going back is instant.
+- Homes and land value roll to a new figure when something is let go. Mid-drag they jump: the figure has to be the one for where it is now.
+- Anything the user does ends it there and then. Nothing makes them wait. A device set to less movement gets the result straight away.
+- To look at it, stop the page's clock (`performance.now`) and step it. Don't judge it at full speed on a machine with no graphics card.
 
 ## The drawing
 `src/map/drawing/` draws a site once, for everything: the map, the outline, the report, the front page and 3D.
@@ -57,6 +65,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - **Every picture is a site Arnor really designed, never a photo or a stock image.** No licences to pay, nothing pretended, and nobody else can use the same pictures. The page says they aren't photos.
 - They're all the one made-up field in `src/front/plan.json`, from the same spots: the field, its design in lines of light, then the homes. `Stage.tsx` turns one into the next.
 - To make them again after the engine or the example changes: `npx tsx scripts/front-page-plan.ts`, then `scripts/pictures/export.ts`, `render.py` (Blender, `pip install bpy`, about 4 minutes a picture) and `finish.py`. The countryside, the hour and the lamps are made up. The roads, plots, homes, parked cars and trees are the layout's.
+- The picture that shows when a link is shared, and the tab and home screen icons, come from `scripts/pictures/share.mts`.
 - Each picture comes in two shapes, wide and tall. The site sits above the middle, because the words go below it.
 - Figures on the page come from `plan.json` or a run of `scripts/own-mix.ts`. Keep what it can't do on the page.
 - The button opens the design tool. With accounts on, the top right says "Sign up or sign in".

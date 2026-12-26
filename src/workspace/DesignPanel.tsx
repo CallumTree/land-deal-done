@@ -13,6 +13,7 @@ import { Block, Button, Note, Segments, Stepper, Switch, VerdictMark } from "@/u
 import { Icon } from "@/ui/icons";
 import { gbpShort, plural } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
+import { SiteFigure } from "./SiteFigure";
 import type { Site } from "./useSite";
 
 const MIX_NOTE: Record<MixMode, string> = {
@@ -174,7 +175,7 @@ function HowMany({ s }: { s: Site }) {
     <>
       <div className="flex items-baseline justify-between gap-3">
         <p>
-          <span className="wide text-4xl leading-none font-bold">{s.homes}</span> <span className="text-base font-medium">homes fit</span>
+          <span className="wide text-4xl leading-none font-bold"><SiteFigure s={s} value={s.homes} /></span> <span className="text-base font-medium">homes fit</span>
         </p>
         <p className="text-ink-2">{Math.round(dph)} per hectare</p>
       </div>
@@ -208,7 +209,7 @@ function MixRow({ colour, label, share, children }: { colour: string; label: str
     <li className="flex items-center gap-3 py-1.5">
       <Swatch colour={colour} />
       <span className="flex-1 font-medium">{label}</span>
-      <span className="num text-ink-2">{share}</span>
+      <span className="text-ink-2">{share}</span>
       {children}
     </li>
   );
@@ -231,7 +232,7 @@ function Schedule({ s }: { s: Site }) {
   const rows = scheduleOf(s);
   return (
     <>
-      <table className="num w-full">
+      <table className="w-full">
         <thead className="text-left text-ink-2">
           <tr className="border-b border-rule [&>th]:pb-1.5 [&>th]:font-normal">
             <th scope="col">Type</th>

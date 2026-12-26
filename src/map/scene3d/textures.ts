@@ -119,23 +119,28 @@ export function poolPicture(): THREE.CanvasTexture | null {
   return t;
 }
 
-/** The sky after sunset, wrapped round everything: warm where the sun went down (`sunAt`, 0 to 1 round the picture). */
-export function eveningPicture(sunAt: number): THREE.CanvasTexture | null {
+export const EVENING_HAZE = "#4b4458";
+export const DAY_HAZE = "#e3ecef";
+/** From straight up down to the horizon, where it's the same haze the far ground fades into. */
+const EVENING: [number, string][] = [[0, "#070d1f"], [0.45, "#122349"], [0.78, "#33477a"], [0.93, "#5c5f86"], [1, EVENING_HAZE]];
+const DAY: [number, string][] = [[0, "#5f97c4"], [0.5, "#86b3d4"], [0.85, "#bcd4e2"], [1, DAY_HAZE]];
+
+/** The sky, wrapped round everything. After sunset it's warm where the sun went down (`sunAt`, 0 to 1 round the picture). */
+export function skyPicture(dark: boolean, sunAt: number): THREE.CanvasTexture | null {
   const [w, h] = [512, 256];
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
+  const haze = dark ? EVENING_HAZE : DAY_HAZE;
   // The top half is sky; everything below the horizon is haze.
   const sky = ctx.createLinearGradient(0, 0, 0, h / 2);
-  for (const [at, c] of [[0, "#070d1f"], [0.45, "#122349"], [0.78, "#33477a"], [0.93, "#5c5f86"], [1, EVENING_HAZE]] as const) sky.addColorStop(at, c);
+  for (const [at, c] of dark ? EVENING : DAY) sky.addColorStop(at, c);
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = EVENING_HAZE;
-  ctx.fillRect(0, h / 2, w, h / 2);
+  ctx.fillRect(0, 0, w, h / 2);
   // Drawn three times, so it joins up where the picture meets itself.
-  for (const x of [-1, 0, 1]) {
+  for (const x of dark ? [-1, 0, 1] : []) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h / 2);
@@ -150,8 +155,15 @@ export function eveningPicture(sunAt: number): THREE.CanvasTexture | null {
     ctx.fillRect(-w, -h * 4, w * 2, h * 4);
     ctx.restore();
   }
+  // The sky has to rise out of that haze, or there's a hard line along the horizon.
+  const mist = ctx.createLinearGradient(0, h / 2 - 11, 0, h / 2 - 1);
+  mist.addColorStop(0, `${haze}00`);
+  mist.addColorStop(1, haze);
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, h / 2 - 11, w, 11);
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, h / 2, w, h / 2);
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-export const EVENING_HAZE = "#4b4458";
