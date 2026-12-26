@@ -31,7 +31,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, checks = null as object | null, ground = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = null as object | null, ground = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -45,7 +45,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
-  await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads, buildings: [] } : { status: "unavailable", reason: "refused" } }));
+  await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads, buildings } : { status: "unavailable", reason: "refused" } }));
   await context.route("**/api/site-layers**", (r) =>
     r.fulfill({ json: { status: "ok", flood: { anyPct: 0, zones: [] }, sources: { flood: { name: "Flood map", date: "2026" } } } })
   );
@@ -311,12 +311,35 @@ await test("what the open maps find is said in plain words, and so is what they 
   await page.getByText("Nitrogen limits could hold this up").waitFor();
   await page.getByText("Nitrogen limits", { exact: true }).click();
   await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
-  await page.getByText("1 map didn’t answer").waitFor();
+  // Common land, and the buildings that come with the roads.
+  await page.getByText("2 maps didn’t answer").waitFor();
   await page.getByText("What we can’t check for you").click();
   await page.getByText("Only an ecologist on the land can say.").waitFor();
 }, {
   checks: { status: "ok", nation: "W", hits: [{ id: "nitrogen", onSite: true, withinM: 0, names: ["Milford Haven Inner"] }, { id: "radon", onSite: true, withinM: 0, names: [], grade: "10 to 30%" }], clear: ["monument", "listed"], failed: ["common-land"] },
 });
+
+const JUST_RADON = { status: "ok", nation: "W", hits: [{ id: "radon", onSite: true, withinM: 0, names: [], grade: "10 to 30%" }], clear: ["monument"], failed: [] };
+const house = (w: number, south: number) => ({ outline: [[w, south], [w + 8, south], [w + 8, south + 8], [w, south + 8]], home: true });
+
+await test("homes already on the land are pointed out before anything else", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  await page.getByText("Buildings already here could hold this up").waitFor();
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByText("Buildings already here", { exact: true }).click();
+  await page.getByText("A building already stands on this land, and it’s a home.").waitFor();
+}, { roads: [across(210904)], buildings: [house(193536, 210950)], checks: JUST_RADON });
+
+await test("on one of our own examples, homes built since are no surprise", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByText("Buildings already here", { exact: true }).click();
+  await page.getByText("today’s map shows a home on it").waitFor();
+  assert.equal(await page.getByText("could hold this up").count(), 0);
+}, { roads: [], buildings: [house(196265, 205770)], checks: JUST_RADON });
 
 await test("maps that don't answer are never taken for good news", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
