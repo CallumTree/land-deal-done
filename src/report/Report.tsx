@@ -15,6 +15,7 @@ import { acres, gbpShort, hectares } from "@/ui/format";
 import { SOURCE_KEY, Statement, useSources } from "@/workspace/CostsPanel";
 import { oneIn } from "@/lib/ground/slope";
 import { TITLES } from "@/lib/siteChecks/what";
+import { viabilityOf } from "@/lib/viability";
 import { scheduleOf, Swatch } from "@/workspace/DesignPanel";
 import type { Site } from "@/workspace/useSite";
 import { Cell, H, NorthAndScale, PaperView, Sheet } from "./paper";
@@ -39,6 +40,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   const m = s.metrics!;
   const pages = s.needs ? 4 : 6;
   const foot = (n: number) => ({ title, date, pages, n });
+  const viability = s.elsewhere ? null : viabilityOf(m);
   // As many as the page holds. Anything that could stop it comes first.
   const worst = s.found.slice(0, 7);
 
@@ -124,12 +126,11 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
       {!s.needs && (
         <Sheet foot={foot(4)}>
           <H>The money</H>
-          {m.viable !== null && m.landValueNeeded !== null && !s.elsewhere && (
+          {viability && (
             <p className="mb-4 flex gap-2">
-              <VerdictMark verdict={m.viable ? "pass" : "fail"} />
+              <VerdictMark verdict={viability.verdict} />
               <span>
-                <strong className="font-semibold">{m.viable ? "Passes" : "Doesn’t pass"} the council’s viability test.</strong> It leaves {gbpShort(m.residualLandValue)} for the land after a {m.assumptions.profitPercent}% profit. The council’s evidence
-                is that an owner here needs about {gbpShort(m.landValueNeeded)} to sell.
+                <strong className="font-semibold">{viability.says}</strong> {viability.why}
               </span>
             </p>
           )}

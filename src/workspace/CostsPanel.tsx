@@ -9,6 +9,7 @@ import { SALES_TO } from "@/rules/salePrices";
 import type { SoldPrices } from "@/rules/soldPrices";
 import type { LandRange } from "@/lib/landRange";
 import { COUNCIL_PACK } from "@/lib/siteEngineInputs";
+import { viabilityOf } from "@/lib/viability";
 import { Block, Note, NumberField, VerdictMark } from "@/ui/controls";
 import { gbp, gbpShort, plural } from "@/ui/format";
 import { Icon } from "@/ui/icons";
@@ -71,6 +72,7 @@ export function CostsPanel({ s }: { s: Site }) {
 
 function LandValue({ s }: { s: Site }) {
   const m = s.metrics!;
+  const viability = s.elsewhere ? null : viabilityOf(m);
   return (
     <>
       <p className="text-ink-2">What the land could be worth</p>
@@ -79,17 +81,13 @@ function LandValue({ s }: { s: Site }) {
         {gbpShort(m.residualLandValue / s.homes)} a home, {gbpShort(m.residualLandValue / (s.areaM2 / 4046.856))} an acre
       </p>
       {s.range && <Range range={s.range} mid={m.residualLandValue} />}
-      {m.viable !== null && m.landValueNeeded !== null && !s.elsewhere && (
+      {viability && (
         <div className="mt-4 flex gap-2.5 border-t border-rule pt-3">
           <span className="mt-0.5">
-            <VerdictMark verdict={m.viable ? "pass" : "fail"} />
+            <VerdictMark verdict={viability.verdict} />
           </span>
           <p>
-            <strong className="font-semibold">{m.viable ? "Passes the council’s viability test." : "Doesn’t pass the council’s viability test."}</strong>{" "}
-            <span className="text-ink-2">
-              You’d make {m.assumptions.profitPercent}%, and the council reckons the owner needs about {gbpShort(m.landValueNeeded)} to sell.
-              {m.viable ? "" : ` This leaves ${gbpShort(m.residualLandValue)}.`}
-            </span>
+            <strong className="font-semibold">{viability.says}</strong> <span className="text-ink-2">{viability.why}</span>
           </p>
         </div>
       )}

@@ -10,6 +10,7 @@ import { CREDITS } from "../src/lib/siteChecks/what";
 import { MISS_PEMBROKESHIRE } from "../src/rules/wherePrices";
 import { moneyInputs, pricesAt } from "../src/lib/siteEngineInputs";
 import { DEFAULT_MONEY } from "../src/lib/siteState";
+import { viabilityOf } from "../src/lib/viability";
 
 let failed = 0;
 const check = (label: string, ok: boolean, detail = "") => {
@@ -118,6 +119,10 @@ const all = Math.sqrt(wide.movers.reduce((s, m) => s + (plain.residualLandValue 
 check("the ends add up by squares", near(plain.residualLandValue - all, wide.low));
 const narrow = rangeOf({ sales: true, build: true, roads: true, ground: true });
 check("your own figures make it narrower", narrow.high - narrow.low < (wide.high - wide.low) * 0.7);
+
+const test = (left: number) => viabilityOf({ ...plain, residualLandValue: left, landValueNeeded: 1_410_000, viable: left >= 1_410_000 })!;
+check("the viability test passes and fails on a real difference", test(1_600_000).verdict === "pass" && test(1_200_000).verdict === "fail");
+check("...and is on the line when both figures read the same", test(1_408_885).verdict === "warn" && test(1_412_000).verdict === "warn", test(1_408_885).says);
 
 const small = money({ "3-bed-semi": 8 }, 0.4);
 const smallOwnPrice = money({ "3-bed-semi": 8 }, 0.4, { gdvPerSqm: 2600 });
