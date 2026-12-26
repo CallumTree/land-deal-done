@@ -17,7 +17,7 @@ const WALES = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_
 const england = (tile: string) => `https://data.source.coop/rebalance-earth/ea-dem/DTM/DEFLATE/${tile}_DTM_1m.tif`;
 
 const MOST_M = 1600;
-/** Each height is the middle of 5m of ground, so a hedge bank or a ditch doesn't read as a hill. */
+/** Each height is the average of the ground 2m either side, so a hedge bank or a ditch doesn't read as a hill. */
 const SPREAD_M = 2;
 /** Less of the box than this measured, and it isn't covered. Off the coast or over the border there's nothing. */
 const LEAST_MEASURED = 0.7;
@@ -26,7 +26,7 @@ const LEAST_MEASURED = 0.7;
 let wales: Promise<GeoTIFFImage> | null = null;
 const openWales = () => (wales ??= fromUrl(WALES, { allowFullFile: false }).then((t) => t.getImage(0)).catch((e) => ((wales = null), Promise.reject(e))));
 
-interface Metres {
+export interface Metres {
   z: ArrayLike<number>;
   /** Left and top edges of the first square. */
   west: number;
@@ -69,24 +69,26 @@ async function measured(nation: Nation, w: number, s: number, e: number, n: numb
   return read.some(Boolean) ? { z, west: w, north: n, wide, tall, empty: null } : null;
 }
 
-export async function groundIn(nation: Nation, [w, s, e, n]: number[]): Promise<GroundResponse> {
-  if (e - w > MOST_M || n - s > MOST_M) return { status: "unavailable", reason: "too-large" };
-  // Two metres is finer than a house needs. Bigger sites get fewer heights rather than a longer wait.
-  const stepM = Math.max(e - w, n - s) <= 500 ? 2 : 4;
-  const m = await measured(nation, w - SPREAD_M - 1, s - SPREAD_M - 1, e + SPREAD_M + 1, n + SPREAD_M + 1);
-  if (!m) return { status: "unavailable", reason: "outside-coverage" };
+/**
+ * Heights every `stepM`, each the average round it. The squares are a metre
+ * across and sit between whole metres, so an even number of them each way
+ * keeps the average centred on its point. One over on either side reads half
+ * a metre down the slope: 5cm out on a 1 in 10, as a surveyor's levels at
+ * Nant y Dderwen showed.
+ */
+export function spread(m: Metres, [w, s, e, n]: number[], stepM: number): { z: Float64Array; cols: number; rows: number; missing: number } {
   const cols = Math.floor((e - w) / stepM) + 1;
   const rows = Math.floor((n - s) / stepM) + 1;
   const z = new Float64Array(cols * rows).fill(NaN);
   let missing = 0;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
-      const cx = Math.floor(w + i * stepM - m.west);
-      const cy = Math.floor(m.north - (s + j * stepM));
+      const cx = Math.round(w + i * stepM - m.west);
+      const cy = Math.round(m.north - (s + j * stepM));
       let sum = 0;
       let found = 0;
-      for (let y = Math.max(0, cy - SPREAD_M); y <= Math.min(m.tall - 1, cy + SPREAD_M); y++) {
-        for (let x = Math.max(0, cx - SPREAD_M); x <= Math.min(m.wide - 1, cx + SPREAD_M); x++) {
+      for (let y = Math.max(0, cy - SPREAD_M); y < Math.min(m.tall, cy + SPREAD_M); y++) {
+        for (let x = Math.max(0, cx - SPREAD_M); x < Math.min(m.wide, cx + SPREAD_M); x++) {
           const v = m.z[y * m.wide + x];
           if (Number.isFinite(v) && v !== m.empty && v > -100 && v < 1500) {
             sum += v;
@@ -98,6 +100,17 @@ export async function groundIn(nation: Nation, [w, s, e, n]: number[]): Promise<
       else missing++;
     }
   }
+  return { z, cols, rows, missing };
+}
+
+export async function groundIn(nation: Nation, [w, s, e, n]: number[]): Promise<GroundResponse> {
+  if (e - w > MOST_M || n - s > MOST_M) return { status: "unavailable", reason: "too-large" };
+  // Two metres is finer than a house needs. Bigger sites get fewer heights rather than a longer wait.
+  const stepM = Math.max(e - w, n - s) <= 500 ? 2 : 4;
+  const m = await measured(nation, w - SPREAD_M - 1, s - SPREAD_M - 1, e + SPREAD_M + 1, n + SPREAD_M + 1);
+  if (!m) return { status: "unavailable", reason: "outside-coverage" };
+  const { z, cols, rows, missing: gaps } = spread(m, [w, s, e, n], stepM);
+  let missing = gaps;
   if (missing > z.length * (1 - LEAST_MEASURED)) return { status: "unavailable", reason: "outside-coverage" };
   // A pond or a gap between flights: carry the ground across from what's next to it.
   for (let round = 0; missing > 0 && round < cols + rows; round++) {

@@ -130,7 +130,7 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 
 ### Real ground
 `src/engine/levels.ts`, heights through `/api/ground` (`src/lib/ground/`).
-- Government heights measured from a plane, good to about 15cm on open ground. A level for every road, floor and garden, then the retaining walls and earth that takes. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
+- Government heights measured from a plane. **Checked against a surveyor's 163 levels at Nant y Dderwen: 1cm out typically, 9 in 10 within 4cm** (`test-sites/GROUND-HEIGHT-TEST.md`). Worse under trees and hedges. A level for every road, floor and garden, then the retaining walls and earth that takes. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
 - New roads never steeper than 8% (1 in 12). Councils differ, and none is in a council pack yet.
 - Rates are published averages (`groundRates.ts`). Callum's own job costs would beat them.
 - **England's heights come from a copy** (`england()` in `ground/server.ts`). The Environment Agency's own service refuses even one slow request (429). Rebalance Earth republishes the same survey on Source Cooperative under the same open licence, in files we can read a patch from. Checked against Wales's separate survey at nine places on the border: 5cm out typically, 9 in 10 within 19cm. No key and no cost, but no promises either: **before launch keep our own copy**, about 120 GB in the smaller version. RAF Fylingdales isn't covered. Never go back to hammering the government service.

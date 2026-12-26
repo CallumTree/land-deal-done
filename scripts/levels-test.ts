@@ -12,6 +12,7 @@ import { heightAt, type Ground } from "../src/engine/ground";
 import { guessGroundworks, levelsOf, roughGroundworks, groundworksCost, type Heights, type Levels } from "../src/engine/levels";
 import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "../src/engine/types";
+import { spread } from "../src/lib/ground/server";
 import { tileAt, tilesOver } from "../src/lib/ground/englandTiles";
 import { packHeights, unpackGround, type PackedGround } from "../src/lib/ground/types";
 
@@ -133,6 +134,17 @@ test("flat land needs nothing doing to it", () => {
   assert.ok(l.wallM2 === 0 && l.walls.length === 0 && l.steepest < 1e-9);
   assert.ok(l.cutM3 + l.fillM3 < 1e-6);
   assert.equal(roughGroundworks(built.roads.map((r) => r.centerlineBng), built.plots.map((p) => ({ plot: p.plotBng, footprint: p.footprintBng })), [], flat, RATES) < 1e-6, true);
+});
+
+test("a height is read where it's asked for, not half a metre down the slope", () => {
+  // A plane falling both ways, as metre squares: each holds the height at its own middle.
+  const plane = (e: number, n: number) => 50 + 0.1 * e - 0.08 * n;
+  const [west, north, wide, tall] = [1000, 2060, 60, 60];
+  const z = Float32Array.from({ length: wide * tall }, (_, k) => plane(west + (k % wide) + 0.5, north - Math.floor(k / wide) - 0.5));
+  for (const stepM of [2, 4]) {
+    const got = spread({ z, west, north, wide, tall, empty: null }, [1010, 2010, 1050, 2050], stepM);
+    got.z.forEach((v, k) => assert.ok(Math.abs(v - plane(1010 + (k % got.cols) * stepM, 2010 + Math.floor(k / got.cols) * stepM)) < 0.001));
+  }
 });
 
 test("England's survey tiles are named and split the way Ordnance Survey does it", () => {
