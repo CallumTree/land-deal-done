@@ -214,7 +214,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       const basic = h.grade === "3 to 5%" || h.grade === "5 to 10%";
       return {
         couldStop: false,
-        means: `Up to ${h.grade!.replace(/^over 30%$/, "100%").replace(/^.* to /, "")} of homes round here have too much of this natural gas. ${
+        means: `${h.grade === "over 30%" ? "More than 30%" : `Up to ${h.grade!.replace(/^.* to /, "")}`} of homes round here have too much of this natural gas. ${
           full ? "New homes need full protection: a sealed floor, and a sump that can be switched on." : basic ? "New homes need basic protection: a sealed floor." : "New homes don’t normally need protection at that level."
         }`,
         needs: full || basic ? "A radon report for the exact site, which building control will ask for." : undefined,

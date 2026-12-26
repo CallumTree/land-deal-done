@@ -20,6 +20,7 @@
     "test:drawing": "tsx scripts/drawing-test.ts",
     "test:follow": "tsx scripts/follow-test.ts",
     "test:levels": "tsx scripts/levels-test.ts",
+    "test:pack": "tsx scripts/pack-test.ts",
     "test:site-checks": "tsx scripts/site-checks-test.ts",
     "test:share-link": "tsx scripts/share-link-test.ts",
     "test:database": "bash scripts/database-test.sh",

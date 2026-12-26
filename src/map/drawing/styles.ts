@@ -14,7 +14,8 @@ export interface Paint {
   minPx?: number;
 }
 
-export type Look = "colour" | "lines";
+/** `bare` is the site, its roads and its green. For drawings that put their own things on top. */
+export type Look = "colour" | "lines" | "bare";
 
 export interface Style {
   paint: (role: Role) => Paint | null;
@@ -136,6 +137,8 @@ const LINES: Partial<Record<Role, Paint>> = {
   tree: line("rgba(21,25,28,0.3)", 0.06, 0.4),
   tree2: line("rgba(21,25,28,0.3)", 0.06, 0.4),
 };
+/** What stays in a bare drawing. */
+const BARE = new Set<Role>(["ground", "green", "pavement", "kerb", "road"]);
 const LINE_STYLE: Style = {
   paint: (role) => {
     if (role.startsWith("roof-")) return { fill: PAPER };
@@ -145,10 +148,13 @@ const LINE_STYLE: Style = {
   label: { plot: { ink: INK, halo: PAPER, weight: 650 }, detail: { ink: INK, halo: PAPER, weight: 500 }, land: { ink: INK, halo: PAPER, weight: 650 } },
 };
 
+const BARE_STYLE: Style = { ...LINE_STYLE, paint: (role) => (BARE.has(role) ? LINE_STYLE.paint(role) : null) };
+
 const made = new Map<string, Style>();
 /** Black and white stays black on white in the dark theme: it is a sheet of paper. */
 export function styleFor(look: Look, theme: "light" | "dark"): Style {
   if (look === "lines") return LINE_STYLE;
+  if (look === "bare") return BARE_STYLE;
   if (!made.has(theme)) made.set(theme, colour(theme));
   return made.get(theme)!;
 }

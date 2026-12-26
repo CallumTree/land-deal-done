@@ -185,7 +185,7 @@ function Numbers({ s }: { s: Site }) {
           </select>
         </div>
       )}
-      <NumberField label="Homes sell for" note={s.local.sold ? "Average per m² of floor" : "Per m² of floor"} prefix="£" suffix="/m²" value={money.salesPerSqm} fallback={s.needs === "price" ? null : d.salesPerSqm} min={500} max={20000} onCommit={(salesPerSqm) => s.setMoney({ salesPerSqm })} />
+      <NumberField label="Homes sell for" note="Average per m² of floor" prefix="£" suffix="/m²" value={money.salesPerSqm} fallback={s.needs === "price" ? null : d.salesPerSqm} min={500} max={20000} onCommit={(salesPerSqm) => s.setMoney({ salesPerSqm })} />
       <NumberField label="Building costs" note="The homes alone" prefix="£" suffix="/m²" value={money.buildPerSqm} fallback={d.buildPerSqm} min={300} max={10000} onCommit={(buildPerSqm) => s.setMoney({ buildPerSqm })} />
       <NumberField label="New roads" note="Per metre, pavements included" prefix="£" suffix="/m" value={money.roadPerM} fallback={d.roadPerM} min={0} max={20000} onCommit={(roadPerM) => s.setMoney({ roadPerM })} />
       {s.needs !== "affordable" && <Affordable s={s} />}

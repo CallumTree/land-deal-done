@@ -37,6 +37,7 @@ jobs:
       - run: npm run test:scorecard
       - run: npm run test:site-checks
       - run: npm run test:levels
+      - run: npm run test:pack
       - run: npm run test:share-link
       # A chosen mix is never silently swapped: fixed cases plus random
       # mixes on random shapes, all through the independent checker.

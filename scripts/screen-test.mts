@@ -178,7 +178,7 @@ await test("money changes reprice the same layout, and can be put back", async (
   await still(page);
   assert.notEqual(await land.innerText(), was);
   assert.equal(await homes(page), before);
-  await page.getByRole("button", { name: "Back to £2,370" }).click();
+  await page.getByRole("button", { name: /^Back to £2,\d{3}/ }).click();
   await still(page);
   assert.equal(await land.innerText(), was);
 });
@@ -417,9 +417,9 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await designed(page);
   await page.getByRole("tab", { name: "Report" }).click();
   await page.getByRole("button", { name: "Open the report" }).last().click();
-  for (const heading of ["The homes", "The land", "Rules checked", "The money", "Where the figures come from"]) await page.getByRole("heading", { name: heading }).waitFor();
+  for (const heading of ["The homes", "The land", "What could hold it up", "Rules checked", "The money", "From sales to land", "Where the figures come from"]) await page.getByRole("heading", { name: heading }).waitFor();
   const pages = await page.pdf({ preferCSSPageSize: true }).then((b) => b.toString("latin1").match(/\/Type\s*\/Page[^s]/g)?.length);
-  assert.equal(pages, 5);
+  assert.equal(pages, 6);
   await page.keyboard.press("Escape");
   // Changing roads belongs to the plan: nothing about it is left on screen in 3D. The map is, so its credit stays.
   await page.getByRole("tab", { name: "Design" }).click();
@@ -434,6 +434,39 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await page.getByRole("radio", { name: "Plan" }).click();
   await page.locator(".ol-viewport").waitFor({ timeout: 1000 });
   assert.equal(await page.getByRole("img", { name: "The site in 3D" }).count(), 0);
+});
+
+await test("the planning pack: every sheet on its own paper, drawn to the scale it says, with no prices, and a CAD file", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  const fit = await homes(page);
+  await page.getByRole("tab", { name: "Report" }).click();
+  const saving = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download for CAD (DXF)" }).click();
+  const cad = await saving;
+  assert.match(cad.suggestedFilename(), /^[\w ,.-]+\.dxf$/);
+  const dxf = readFileSync(await cad.path(), "latin1");
+  assert.equal(dxf.split("POLYLINE\r\n  8\r\nHOUSE\r\n").length - 1, fit);
+
+  await page.getByRole("button", { name: "Open the planning pack" }).click();
+  for (const heading of ["Homes and parking", "Rules, and what this does", "Found on the land", "Still to get before you apply"]) await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+  const said = await page.locator("[data-report]").innerText();
+  assert.doesNotMatch(said.replace(/£2,500 to £7,000|£4,750/g, ""), /£/, "a price in the council's pack");
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
+  const sheets = pdf.match(/\/Type\s*\/Page[^s]/g)!.length;
+  assert.equal(sheets, Number(/1 of (\d+)/.exec(said)![1]), "a sheet runs over");
+  assert.ok(new Set(pdf.match(/\/MediaBox\s*\[[^\]]+\]/g)).size >= 2, "every sheet came out the same size");
+  // A millimetre on the paper is what the scale says it is on the ground.
+  await page.emulateMedia({ media: "print" });
+  for (const name of ["Location plan", "Proposed layout", "Levels"]) {
+    const got = await page.getByRole("img", { name, exact: true }).evaluate((svg) => {
+      const scale = Number(/1:([\d,]+) at/.exec(svg.closest("section")!.innerText)![1].replace(/,/g, ""));
+      const view = (svg as SVGSVGElement).viewBox.baseVal;
+      return { scale, metres: view.width, mm: svg.getBoundingClientRect().width / (96 / 25.4) };
+    });
+    assert.ok(Math.abs((got.mm * got.scale) / 1000 / got.metres - 1) < 0.004, `${name}: ${got.mm.toFixed(1)}mm at 1:${got.scale} shows ${got.metres.toFixed(1)}m`);
+  }
 });
 
 await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {

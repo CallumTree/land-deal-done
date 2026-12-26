@@ -1,7 +1,7 @@
 // The site as a picture: the report's plan, the front page and the small
 // pictures of each design. The same drawing as the map.
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
 import { labelsAt, svgParts } from "./drawing/paint";
 import { drawSite } from "./drawing/siteDrawing";
@@ -14,7 +14,8 @@ const NO_ZONES: MapZone[] = [];
 
 interface PlanProps {
   boundary: BNGPolygon;
-  layout: LayoutResult;
+  /** null shows the red line and the map under it, nothing else. */
+  layout: LayoutResult | null;
   zones?: MapZone[];
   look?: Look;
   /** How big it will be shown, metres for each pixel. Smaller means more detail. */
@@ -27,6 +28,10 @@ interface PlanProps {
   frameM?: { width: number; height: number };
   /** Base map underneath: an image and the square of land it covers. */
   ground?: { src: string; sizeM: number } | null;
+  /** Leave out the plot numbers and the green's name. */
+  unlabelled?: boolean;
+  /** Anything to draw on top. `xy` puts a place on the site onto the drawing, which is in metres. */
+  children?: (xy: (p: BNGPoint) => [number, number]) => ReactNode;
   className?: string;
   label: string;
 }
@@ -38,7 +43,7 @@ export function extentOf(points: BNGPolygon) {
   return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY, centre: [(minX + maxX) / 2, (minY + maxY) / 2] as BNGPoint };
 }
 
-export function PlanSvg({ boundary, layout, zones = NO_ZONES, look = "colour", mPerPx, lineM = 2.2 * mPerPx, marginM = 6, frameM, ground, className, label }: PlanProps) {
+export function PlanSvg({ boundary, layout, zones = NO_ZONES, look = "colour", mPerPx, lineM = 2.2 * mPerPx, marginM = 6, frameM, ground, unlabelled, children, className, label }: PlanProps) {
   const e = extentOf(boundary);
   const c = mapPalette("light");
   const style = styleFor(look, "light");
@@ -53,14 +58,14 @@ export function PlanSvg({ boundary, layout, zones = NO_ZONES, look = "colour", m
   return (
     <svg viewBox={`${(e.width - width) / 2} ${(e.height - height) / 2} ${width} ${height}`} className={className} role="img" aria-label={label} strokeLinejoin="round" strokeLinecap="round">
       {ground && <image href={ground.src} x={e.width / 2 - ground.sizeM / 2} y={e.height / 2 - ground.sizeM / 2} width={ground.sizeM} height={ground.sizeM} />}
-      {parts.map((p) => (
+      {layout && parts.map((p) => (
         <path key={p.role} d={p.d} fill={p.fill} fillRule={p.evenOdd ? "evenodd" : undefined} stroke={p.stroke} strokeWidth={p.strokeWidth} />
       ))}
       {zones.map((z, i) => (
         <path key={i} d={d(z.polygon)} fill={c.keepClear} fillOpacity={z.bars === "everything" ? 0.35 : 0.18} stroke={c.keepClear} strokeWidth={0.4} strokeDasharray="2 1.5" />
       ))}
       <path d={d(boundary)} fill="none" stroke={c.siteLine} strokeWidth={lineM} />
-      {labelsAt(drawing, mPerPx).map((l, i) => {
+      {!unlabelled && labelsAt(drawing, mPerPx).map((l, i) => {
         const s = style.label[l.kind];
         return (
           <text key={i} x={(l.at[0] - e.minX).toFixed(2)} y={(e.maxY - l.at[1]).toFixed(2)} fontSize={(l.sizeM / CAPS).toFixed(2)} fontWeight={s.weight} textAnchor="middle" dominantBaseline="central" fill={s.ink} stroke={s.halo} strokeWidth={(l.sizeM * 0.3).toFixed(2)} paintOrder="stroke">
@@ -68,6 +73,7 @@ export function PlanSvg({ boundary, layout, zones = NO_ZONES, look = "colour", m
           </text>
         );
       })}
+      {children?.(([x, y]) => [x - e.minX, e.maxY - y])}
     </svg>
   );
 }

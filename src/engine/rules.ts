@@ -105,7 +105,7 @@ export function footprintM(houseType: HouseTypeId, giaM2: number): { widthM: num
  * The garages at Beaconing Fields (18/0503/PA) measure about 3.4m wide. Some
  * councils ask for more: see garageInsideWidthM in their pack.
  */
-const GARAGE_INSIDE_WIDTH_M = 3;
+export const GARAGE_INSIDE_WIDTH_M = 3;
 const GARAGE_WALL_M = 0.2;
 export const garageWidthM = (localInsideM: number | undefined) => (localInsideM ?? GARAGE_INSIDE_WIDTH_M) + 2 * GARAGE_WALL_M;
 export const GARAGE_DEPTH_M = 6.4;

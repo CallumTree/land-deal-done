@@ -139,11 +139,46 @@ html:has(.night) body {
   animation: working 1.2s ease-in-out infinite;
 }
 
-/* The report is the only thing that prints. */
+/* The report and the planning pack are the only things that print. Each
+   sheet says which size of paper it's on: see report/paper.tsx. */
+@page {
+  size: 210mm 297mm;
+  margin: 0;
+}
+@page a3 {
+  size: 420mm 297mm;
+}
+@page a2 {
+  size: 594mm 420mm;
+}
+@page a1 {
+  size: 841mm 594mm;
+}
+@page a0 {
+  size: 1189mm 841mm;
+}
 @media print {
-  @page {
-    size: A4;
-    margin: 0;
+  .sheet-a4 {
+    break-after: page;
+  }
+  .sheet-a3 {
+    page: a3;
+    break-after: page;
+  }
+  .sheet-a2 {
+    page: a2;
+    break-after: page;
+  }
+  .sheet-a1 {
+    page: a1;
+    break-after: page;
+  }
+  .sheet-a0 {
+    page: a0;
+    break-after: page;
+  }
+  [class*="sheet-a"]:last-child {
+    break-after: auto;
   }
   body {
     background: #fff;
