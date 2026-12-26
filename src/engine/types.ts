@@ -162,6 +162,8 @@ export interface EngineInputs {
   gdvPerSqm?: number;
   /** What each kind of new home sells for per m² in this council (rules/soldPrices.ts), used in place of the price area unless gdvPerSqm is given. */
   soldPerSqm?: Record<"detached" | "semi" | "terrace", number>;
+  /** How prices right where the site is compare with the council's, as a multiplier (rules/wherePrices.ts). Never applied to gdvPerSqm. */
+  priceHere?: number;
   /** Share of homes sold as affordable, 0 to 100, overriding the council's own figure. */
   affordablePercent?: number;
   /** Target profit as a % of sales value, overriding the council's own figure. */

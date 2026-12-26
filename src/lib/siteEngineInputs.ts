@@ -12,6 +12,7 @@ import type { SiteState } from "@/lib/siteState";
 import { priceAreaOf } from "@/rules/jurisdictions/priceAreas";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import { soldPricesIn, type SoldPrices } from "@/rules/soldPrices";
+import { MISS_ELSEWHERE, MISS_PARK, MISS_PEMBROKESHIRE, priceHere, type Miss } from "@/rules/wherePrices";
 import type { FloodZoneLayer } from "@/lib/siteLayers/types";
 import { floodRestrictions } from "@/lib/siteLayers/floodPolicy";
 
@@ -70,27 +71,42 @@ export interface LocalPrices {
   band: MarketBand;
   /** What new homes sold for, in councils whose own evidence we don't hold. */
   sold: SoldPrices | null;
+  /** How prices right here compare with those, as a multiplier. */
+  here: number;
+  /** How far out these prices have been on real estates. */
+  miss: Miss;
 }
 
 /** What homes sell for around a site, from where it is. */
 export function pricesAt(place: SiteCouncil | null): LocalPrices {
-  if (!place) return { band: USUAL_AREA, sold: null };
-  if (place.council.toLowerCase() === COUNCIL_PACK) return { band: priceAreaOf(place) ?? USUAL_AREA, sold: null };
-  return { band: USUAL_AREA, sold: place.code ? soldPricesIn(place.code) : null };
+  if (!place) return { band: USUAL_AREA, sold: null, here: 1, miss: MISS_PEMBROKESHIRE };
+  if (place.council.toLowerCase() === COUNCIL_PACK) {
+    const band = priceAreaOf(place);
+    // The council's areas already say which part of the county this is, but they leave out the national park.
+    if (band === null && place.nationalPark) return { band: USUAL_AREA, sold: null, here: priceHere(place.sector), miss: MISS_PARK };
+    return { band: band ?? USUAL_AREA, sold: null, here: 1, miss: MISS_PEMBROKESHIRE };
+  }
+  return { band: USUAL_AREA, sold: place.code ? soldPricesIn(place.code) : null, here: priceHere(place.sector), miss: MISS_ELSEWHERE };
 }
 
 /** The money side alone, for engine/appraisal.ts reprice(). */
-export function moneyInputs({ money }: Pick<SiteState, "money">, here: LocalPrices): EngineInputs {
+export function moneyInputs(
+  { money }: Pick<SiteState, "money">,
+  here: LocalPrices,
+  /** £ a home the land itself calls for, unless the user has put in a figure of their own. */
+  allowance = 0
+): EngineInputs {
   return {
     localAuthority: COUNCIL_PACK,
     marketBand: money.band ?? here.band,
     soldPerSqm: here.sold?.perM2,
+    priceHere: here.here,
     gdvPerSqm: money.salesPerSqm ?? undefined,
     buildCostPerSqm: money.buildPerSqm ?? undefined,
     affordablePercent: money.affordablePercent ?? undefined,
     profitPercent: money.profitPercent ?? undefined,
     roadCostPerM: money.roadPerM ?? undefined,
-    extraPerHome: money.extraPerHome ?? undefined,
+    extraPerHome: money.extraPerHome ?? allowance,
     groundRates: Object.fromEntries((["wallPerSqm", "earthPerM3", "awayPerM3"] as const).flatMap((k) => (money[k] === null ? [] : [[k, money[k]]]))),
   };
 }

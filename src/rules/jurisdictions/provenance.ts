@@ -9,6 +9,7 @@ import { BUILT_NEARBY } from "./builtNearby";
 import { plotWorksPerHome, ROAD_PER_M, ROAD_RATE_SOURCE, USUAL_ROAD_M_PER_HOME } from "../roadRates";
 import { SOLD_PRICE_SOURCE, type SoldPrices } from "../soldPrices";
 import { BUILD_COST_RISE, BUILD_COST_RISE_SOURCE, ROAD_COST_RISE_SOURCE } from "../today";
+import { WHERE_TO } from "../wherePrices";
 import { AREA_PRICE_RISE_SOURCE, areaSalesPerSqm } from "./priceAreas";
 import { classifySource, type SchemeSizeBand, type MarketBand } from "./types";
 import type { ResolvedJurisdiction } from "./index";
@@ -28,7 +29,9 @@ export function appraisalProvenance(
   schemeSizeBand: SchemeSizeBand,
   marketBand: MarketBand,
   /** Set outside the councils whose own prices we hold. */
-  sold: SoldPrices | null = null
+  sold: SoldPrices | null = null,
+  /** How prices right here compare with those, as a multiplier. */
+  here = 1
 ): ProvenanceEntry[] {
   const local = jurisdiction.localAppraisal;
   const national = jurisdiction.nationalAppraisal;
@@ -43,6 +46,8 @@ export function appraisalProvenance(
     const bandRow = local.byMarketBand[marketBand];
     if (sold) push("sales-price", "Homes sell for", `£${Math.round(sold.perM2.detached).toLocaleString()}/m² detached, £${Math.round(sold.perM2.semi).toLocaleString()} semi, £${Math.round(sold.perM2.terrace).toLocaleString()} terraced`, SOLD_PRICE_SOURCE);
     else push("sales-price", "Homes sell for", `£${areaSalesPerSqm(bandRow).toLocaleString()}/m²`, `£${bandRow.salesPricePerSqm.value.toLocaleString()} in ${bandRow.salesPricePerSqm.source}`, AREA_PRICE_RISE_SOURCE);
+    if (here !== 1) push("price-here", "Where in the council", `${here > 1 ? "+" : "−"}${Math.abs(Math.round((here - 1) * 100))}%`, `HM Land Registry sales to ${WHERE_TO}, by postcode sector`);
+    push("price-size", "Bigger homes sell for less per m²", "14% less at twice the size", "New homes sold on Pembrokeshire estates, 2017 to 2026 (HM Land Registry sales, energy certificate floor areas)");
     push("land-value", "What a landowner needs", `£${bandRow.landValuePerNetAcre.value.toLocaleString()} a net acre`, bandRow.landValuePerNetAcre.source);
     push("build-cost", "Building costs", `£${(Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10).toLocaleString()}/m²`, `£${sizeRow.buildCostPerSqm.value.toLocaleString()} in ${sizeRow.buildCostPerSqm.source}`, BUILD_COST_RISE_SOURCE);
     push("design-fees", "Design and professional fees", `${sizeRow.designFeesPercent.value}% of building costs`, sizeRow.designFeesPercent.source);

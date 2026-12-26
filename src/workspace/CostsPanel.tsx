@@ -7,6 +7,7 @@ import { areaSalesPerSqm } from "@/rules/jurisdictions/priceAreas";
 import { schemeSizeBandForUnits, type MarketBand } from "@/rules/jurisdictions/types";
 import { SALES_TO } from "@/rules/salePrices";
 import type { SoldPrices } from "@/rules/soldPrices";
+import type { LandRange } from "@/lib/landRange";
 import { COUNCIL_PACK } from "@/lib/siteEngineInputs";
 import { Block, Note, NumberField, VerdictMark } from "@/ui/controls";
 import { gbp, gbpShort, plural } from "@/ui/format";
@@ -53,7 +54,8 @@ export function CostsPanel({ s }: { s: Site }) {
           <li>This is an estimate, not a valuation. Nobody should lend or buy on it alone.</li>
           {s.elsewhere && <li>Building costs here are Pembrokeshire’s, so put in your own. London and the south east cost a good deal more.</li>}
           {s.elsewhere && <li>Charges some councils put on new homes, such as the Community Infrastructure Levy, aren’t in here.</li>}
-          {s.local.sold ? <li>Sale prices are the middle of what sold across the whole council. A sought-after street will beat them, a poor one won’t reach them.</li> : <li>All houses sell at one price per m². Bungalows sell for 20% more.</li>}
+          <li>Smaller homes sell for more per m² than bigger ones, and that’s allowed for.{s.local.sold ? "" : " Bungalows sell for 20% more."}</li>
+          {s.local.here !== 1 && <li>New homes around this postcode sell for {Math.abs(Math.round((s.local.here - 1) * 100))}% {s.local.here > 1 ? "more" : "less"} than {s.local.sold ? "the council’s middle price" : "the council’s nearest price area, which leaves out the national park"}. That’s in here too.</li>}
           <li>Finance is one year’s interest on the costs, not a month-by-month cash flow.</li>
           {s.homes < 10 && <li>Small sites usually pay towards affordable homes elsewhere. That payment isn’t in here.</li>}
           {s.metrics.affordableValueOverstated && <li>Affordable homes are valued off market prices, which is probably too high.</li>}
@@ -76,6 +78,7 @@ function LandValue({ s }: { s: Site }) {
       <p className="mt-2 text-ink-2">
         {gbpShort(m.residualLandValue / s.homes)} a home, {gbpShort(m.residualLandValue / (s.areaM2 / 4046.856))} an acre
       </p>
+      {s.range && <Range range={s.range} mid={m.residualLandValue} />}
       {m.viable !== null && m.landValueNeeded !== null && !s.elsewhere && (
         <div className="mt-4 flex gap-2.5 border-t border-rule pt-3">
           <span className="mt-0.5">
@@ -91,6 +94,39 @@ function LandValue({ s }: { s: Site }) {
         </div>
       )}
     </>
+  );
+}
+
+/** How sure anyone can be of it, and what would make it surer. */
+function Range({ range, mid }: { range: LandRange; mid: number }) {
+  const { low, high, movers } = range;
+  const width = high - low || 1;
+  const widest = Math.max(...movers.map((m) => m.high - m.low), 1);
+  const said = low <= 0 ? `Could be anything from nothing to ${gbpShort(high)}` : `Likely to be between ${gbpShort(low)} and ${gbpShort(high)}`;
+  return (
+    <div className="mt-4 border-t border-rule pt-3">
+      <p className="font-semibold">{said}</p>
+      <div className="relative mt-3 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
+        <span className="absolute inset-y-0 left-0 rounded-full bg-edge/60" style={{ width: "100%" }} />
+        <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: `${((mid - low) / width) * 100}%` }} />
+      </div>
+      <p className="mt-2 text-ink-2">Land is what’s left after everything else, so a small miss elsewhere is a big one here. This is what moves it most:</p>
+      <ul className="mt-2 space-y-2">
+        {movers.slice(0, 4).map((m) => (
+          <li key={m.what}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-medium">{m.what}</span>
+              <span className="shrink-0 font-medium">
+                {gbpShort(m.low - mid)} to +{gbpShort(m.high - mid)}
+              </span>
+            </div>
+            <span className="mt-1 block h-1 rounded-full bg-edge" style={{ width: `${((m.high - m.low) / widest) * 100}%` }} aria-hidden />
+            <span className="mt-1 block text-ink-2">{m.why}.</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-ink-2">Every figure of your own you put in below makes this narrower.</p>
+    </div>
   );
 }
 
@@ -160,7 +196,7 @@ function Numbers({ s }: { s: Site }) {
           <NumberField label="Earth in or out" note="Taken away, or brought in" prefix="£" suffix="/m³" value={money.awayPerM3} fallback={d.awayPerM3} min={0} max={500} onCommit={(awayPerM3) => s.setMoney({ awayPerM3 })} />
         </>
       )}
-      <NumberField label="Anything else" note="Per home: credits, a pump, a survey" prefix="£" value={money.extraPerHome} fallback={0} min={0} max={200000} onCommit={(extraPerHome) => s.setMoney({ extraPerHome })} />
+      <NumberField label="Anything else" note={s.allowance > 0 ? "Per home: nitrogen credits, so far" : "Per home: credits, a pump, a survey"} prefix="£" value={money.extraPerHome} fallback={s.allowance} min={0} max={200000} onCommit={(extraPerHome) => s.setMoney({ extraPerHome })} />
       <NumberField label="Your profit" note="Share of sales" suffix="%" value={money.profitPercent} fallback={d.profitPercent} min={0} max={60} onCommit={(profitPercent) => s.setMoney({ profitPercent })} />
     </div>
   );
@@ -211,16 +247,16 @@ function Row({ label, note, amount, bar }: { label: string; note: string; amount
 /** Figures we hold but don’t use, and notes too long for a table. */
 const SKIP = /^(density-emerging|ndss-status|plan-status|lifetime-homes)/;
 
-export const SOURCE_KEY = "FVR is the Financial Viability Report for Pembrokeshire’s draft local plan (Burrows-Hutchinson, July 2024). LDP2 is that draft plan. ONS is the Office for National Statistics.";
+export const SOURCE_KEY = "FVR is the Financial Viability Report for Pembrokeshire’s draft local plan (Burrows-Hutchinson, July 2024). LDP2 is that draft plan. ONS is the Office for National Statistics. Contains HM Land Registry data © Crown copyright and database right 2026.";
 
 export function useSources(s: Site): ProvenanceEntry[] {
   const homes = s.homes;
-  const { sold } = s.local;
+  const { sold, here } = s.local;
   const band = s.site.money.band ?? s.local.band;
   return useMemo(() => {
     const j = resolveJurisdiction(COUNCIL_PACK);
-    return [...appraisalProvenance(j, schemeSizeBandForUnits(homes), band, sold), ...planningProvenance(j).filter((e) => !SKIP.test(e.id))];
-  }, [homes, band, sold]);
+    return [...appraisalProvenance(j, schemeSizeBandForUnits(homes), band, sold, here), ...planningProvenance(j).filter((e) => !SKIP.test(e.id))];
+  }, [homes, band, sold, here]);
 }
 
 function Sources({ s }: { s: Site }) {

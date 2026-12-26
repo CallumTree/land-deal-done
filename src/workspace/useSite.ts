@@ -30,7 +30,8 @@ import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
 import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
 import { entranceView } from "@/lib/roads/entranceView";
-import { findings, keepOffLand } from "@/lib/siteChecks/what";
+import { landRange } from "@/lib/landRange";
+import { CREDITS, findings, keepOffLand, needsCredits } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
@@ -345,16 +346,30 @@ export function useSite() {
 
   const { money } = site;
   // Prices never change a layout, so they reprice the one on screen.
-  const metrics = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }, local), groundworks: levels ?? undefined }) : null),
-    [output, areaM2, inputs, money, local, levels]
-  );
+  const allowance = needsCredits(hits) ? CREDITS.usual : 0;
+  const priced = useMemo(() => ({ ...inputs, ...moneyInputs({ money }, local, allowance), groundworks: levels ?? undefined }), [inputs, money, local, allowance, levels]);
+  const metrics = useMemo(() => (output ? reprice(output, areaM2, priced) : null), [output, areaM2, priced]);
   /** What each money figure would be if the user hadn't changed it. */
   const defaults = useMemo(
     () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }, local) }).assumptions : null),
     [output, areaM2, inputs, money.band, local]
   );
   const homes = metrics?.totalUnits ?? 0;
+  /** What the land could be worth at the worst and best our figures are likely to be. Not mid-drag: it's a dozen sums. */
+  const range = useMemo(
+    () =>
+      output && metrics && homes > 0 && needs === null && !isDragging
+        ? landRange({
+            now: metrics,
+            reprice: (change) => reprice(output, areaM2, { ...priced, ...change }),
+            inputs: priced,
+            own: { sales: money.salesPerSqm !== null, build: money.buildPerSqm !== null, roads: money.roadPerM !== null, ground: money.wallPerSqm !== null || money.awayPerM3 !== null },
+            miss: local.miss,
+            credits: allowance > 0 && money.extraPerHome === null ? CREDITS : null,
+          })
+        : null,
+    [output, metrics, homes, needs, isDragging, areaM2, priced, money, local, allowance]
+  );
 
   // --- Roads ---
   const roads = useMemo((): HandRoads | null => {
@@ -516,6 +531,10 @@ export function useSite() {
     isArriving,
     metrics,
     moneyDefaults: defaults,
+    /** Land value at the ends of what’s likely, and what moves it. */
+    range,
+    /** £ a home allowed for something found on the land. */
+    allowance,
     homes,
     /** Homes this site would have at the density of approved schemes nearby. */
     approvedRange: hasSite ? { ...density, homesLow: Math.round(areaHa * density.low), homesHigh: Math.round(areaHa * density.high) } : null,

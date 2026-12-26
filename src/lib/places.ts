@@ -76,6 +76,8 @@ export interface SiteCouncil {
   /** Community or parish, for a sensible default name. */
   parish: string | null;
   nationalPark: string | null;
+  /** The postcode without its last two letters ("SA62 6"): about 3,000 homes. */
+  sector: string | null;
 }
 
 /** The council at a point, from the nearest postcode. */
@@ -87,5 +89,5 @@ export async function councilAt(p: BNGPoint, signal?: AbortSignal): Promise<Site
   if (!r?.admin_district) return null;
   const parish = r.parish && !/unparished/i.test(r.parish) ? r.parish : null;
   const park = r.national_park && !/non-national|pseudo/i.test(r.national_park) ? r.national_park : null;
-  return { council: r.admin_district, code: r.codes?.admin_district ?? null, ward: r.admin_ward ?? null, country: r.country ?? "", parish, nationalPark: park };
+  return { council: r.admin_district, code: r.codes?.admin_district ?? null, ward: r.admin_ward ?? null, country: r.country ?? "", parish, nationalPark: park, sector: r.postcode ? r.postcode.slice(0, -2) : null };
 }

@@ -16,6 +16,15 @@ export interface Finding {
   source: { name: string; url: string };
 }
 
+/**
+ * £ a home to cancel out nitrogen or phosphorus. The councils of west Wales
+ * put England's credits at £2,500 to £7,000 and give no Welsh price (Marine
+ * and Estuarine DIN Mitigation Handbook, March 2026). The middle is allowed
+ * for until there's a real one.
+ */
+export const CREDITS = { least: 2500, usual: 4750, most: 7000 };
+export const needsCredits = (hits: Hit[]) => hits.some((h) => h.id === "nitrogen" || h.id === "phosphorus");
+
 /** Homes, gardens and roads all keep off these. */
 const KEEP_OFF: CheckId[] = ["wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "common-land"];
 
@@ -80,7 +89,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         couldStop: true,
         means: `Water from here drains to ${named ?? "a protected river or estuary"}, which already has too much ${what} in it. The council can’t approve new homes unless they add none overall.`,
         needs: `A nutrient budget for the homes, and an agreed way to cancel out what they add. Ask the council what it accepts before you buy.`,
-        cost: n === "W" ? "Credits have cost about £2,500 to £7,000 a home in England. Wales has no published price yet." : "Credits have cost about £2,500 to £7,000 a home.",
+        cost: n === "W" ? "Credits have cost about £2,500 to £7,000 a home in England, and Wales has no published price yet. We’ve allowed £4,750 a home." : "Credits have cost about £2,500 to £7,000 a home. We’ve allowed £4,750.",
         source: n === "W" ? { name: h.id === "nitrogen" ? "Natural Resources Wales, marine catchments needing nitrogen neutrality" : "Natural Resources Wales, phosphorus sensitive catchments", url: WALES_MAPS } : PLANNING_DATA,
       };
     }

@@ -68,7 +68,7 @@ function Said({ f }: { f: Finding }) {
       )}
       {f.cost && (
         <p>
-          <span className="font-medium text-ink">Cost:</span> {f.cost} Add your own figure under Costs.
+          <span className="font-medium text-ink">Cost:</span> {f.cost} Put in your own figure under Costs.
         </p>
       )}
       <p className="text-xs">

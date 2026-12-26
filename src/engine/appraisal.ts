@@ -8,7 +8,8 @@ import { GROUND_RATES } from "../rules/groundRates";
 import { groundworksCost } from "./levels";
 import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
 import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
-import { formOf } from "../rules/soldPrices";
+import { forItsSize, USUAL_NEW_HOME_M2 } from "../rules/homeSize";
+import { formOf, TYPICAL_SIZE_M2 } from "../rules/soldPrices";
 import { BUILD_COST_RISE } from "../rules/today";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
 import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
@@ -118,7 +119,10 @@ function appraise(
   let valueBeforePremiums = 0;
   let openMarketValue = 0;
   for (const p of layout.plots) {
-    const value = p.giaM2 * (sold ? sold[formOf(p.houseType)] : areaPerSqm);
+    const form = formOf(p.houseType);
+    // One price per m² is for a home of the usual size, in the usual part of the council. The user's own price is taken as it is.
+    const fits = inputs.gdvPerSqm !== undefined ? 1 : (inputs.priceHere ?? 1) * forItsSize(p.giaM2, sold ? (TYPICAL_SIZE_M2[form] ?? USUAL_NEW_HOME_M2) : USUAL_NEW_HOME_M2);
+    const value = p.giaM2 * (sold ? sold[form] : areaPerSqm) * fits;
     const price = value * (1 + (p.houseType === "3-bed-bungalow" ? bungalowPremium : 0)) * (1 + smallSitePremium);
     priceEach[p.houseType] = price;
     valueBeforePremiums += value;
@@ -208,7 +212,7 @@ function appraise(
     },
     { id: "externals", label: "Drives, gardens and connections", amount: totalUnits * plotWorksEach, basis: each(plotWorksEach) },
     ...(groundworks && ground >= 500 ? [{ id: "ground" as const, label: "Walls and earth for the slope", amount: ground, basis: groundBasis(groundworks) }] : []),
-    ...(extra > 0 ? [{ id: "extra" as const, label: "Anything else you’ve added", amount: extra, basis: each(inputs.extraPerHome ?? 0) }] : []),
+    ...(extra > 0 ? [{ id: "extra" as const, label: "Anything else", amount: extra, basis: each(inputs.extraPerHome ?? 0) }] : []),
     { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
     { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
     { id: "fees", label: "Design and professional fees", amount: designFees, basis: `${sizeRow?.designFeesPercent.value ?? 0}% of build` },
