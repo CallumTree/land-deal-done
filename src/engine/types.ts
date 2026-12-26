@@ -462,5 +462,5 @@ export interface EngineOutput {
   /** What the search ranks designs by. Only comparable between designs for the same land and mix. */
   score?: number;
   /** How the roads were filled, so a preview can fill them the same way. */
-  arrangement?: { sideRoadsFirst: boolean; heads: number[] };
+  arrangement?: { sideRoadsFirst: boolean; heads: number[]; bungalowsAt?: number };
 }

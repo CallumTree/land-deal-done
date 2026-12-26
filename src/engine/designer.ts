@@ -125,7 +125,7 @@ export function designRoads(input: DesignerInput): Designed[] {
   };
 
   const second = input.secondEntrance;
-  const rough: PlacementRules = { ...rule, probeStepM: 2, draft: true, unchosenTypes: [] };
+  const rough: PlacementRules = { ...rule, probeStepM: 2, draft: true, countOnly: true, unchosenTypes: [] };
   const seen = new Map<string, number>();
   let tried = 0;
 

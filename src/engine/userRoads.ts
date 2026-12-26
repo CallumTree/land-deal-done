@@ -325,6 +325,8 @@ export interface PlacementRules {
   unchosenTypes: HouseTypeId[];
   /** Quick preview: one arrangement instead of trying several. */
   draft: boolean;
+  /** Only the number of homes matters, so bungalows needn't be brought together. It comes to the same number: over ten runs on five sites, one more on average. */
+  countOnly?: boolean;
   openSpace: OpenSpaceRule;
   /** Roads already there, outside the site, that homes may face: homes on the near side only, and nothing to build. */
   frontRoads: BNGPoint[][];
@@ -343,13 +345,18 @@ export interface Placement {
   roomForOtherTypes: boolean;
   /** A type in the mix would have fitted somewhere, but had already had its share. */
   heldBack: boolean;
+  /** How many bungalows the mix came to here, before any gave way to a green. */
+  bungalows?: number;
+  /** Bungalows given up because the green left them on their own. */
+  cutOff?: number;
   arrangement?: Arrangement;
 }
 
-/** Which of the ways of filling these roads was kept: filling order, and where each turning circle bulges. */
+/** Which of the ways of filling these roads was kept: filling order, where each turning circle bulges, and which dead end the bungalows gather round. */
 export interface Arrangement {
   sideRoadsFirst: boolean;
   heads: number[];
+  bungalowsAt?: number;
 }
 
 /** A rectangle at any angle: centre, the direction of its width, and half its width and depth. */
@@ -505,6 +512,57 @@ const corners = (b: Box): BNGPolygon => {
   );
 };
 
+// ---------------------------------------------------- bungalows together
+
+/** Two plots this close are neighbours: side by side, facing each other across a street, or back to back. */
+export const NEIGHBOURS_M = 12;
+/** Places tried for the bungalows once the rest of the layout is settled. */
+const MOST_CORNERS = 4;
+/** What it counts for, in homes, when a two-storey home stands next door to a bungalow, or looks down on its garden from behind. */
+const NEXT_DOOR = 0.1;
+const OVERLOOKED = 0.15;
+/** And when a bungalow ends up with no other near it. */
+const ALONE = 3;
+
+const isLow = (t: HouseTypeId) => rules.STOREYS[t] === 1;
+const middleOf = (p: BNGPolygon): BNGPoint => [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2];
+
+/** Plots' own rectangles, for asking how far apart they are. */
+function plotBox(h: PlacedHome): Box {
+  const [a, b, , d] = h.plot;
+  const u = geo.sub(b, a);
+  const w = geo.length(u);
+  return box(middleOf(h.plot), geo.scale(u, 1 / w), w / 2, geo.length(geo.sub(d, a)) / 2);
+}
+
+/** How badly the bungalows are lost among taller homes, in homes. 0 when they have a corner to themselves. */
+function overshadowed(homes: PlacedHome[], backToBackM: number): number {
+  const low = homes.filter((h) => isLow(h.houseType)).map((h) => ({ h, b: plotBox(h) }));
+  if (low.length === 0 || low.length === homes.length) return 0;
+  const tall = homes.filter((h) => !isLow(h.houseType)).map((h) => ({ h, b: plotBox(h) }));
+  const backOf = (h: PlacedHome) => geo.normalize(geo.sub(h.plot[3], h.plot[0]));
+  let cost = 0;
+  for (const { h, b } of low) {
+    const back = backOf(h);
+    const from = middleOf(h.footprint);
+    for (const t of tall) {
+      if (!closer(b, t.b, 2.5)) continue;
+      const facing = geo.dot(back, backOf(t.h));
+      const to = geo.sub(middleOf(t.h.footprint), from);
+      if (facing > 0.5) cost += NEXT_DOOR;
+      else if (geo.dot(to, back) > 0 && geo.length(to) < backToBackM + 20) cost += OVERLOOKED;
+    }
+  }
+  return cost;
+}
+
+/** Bungalows with no other near them. A scheme's only one doesn't count. */
+function alone(homes: PlacedHome[]): PlacedHome[] {
+  const low = homes.filter((h) => isLow(h.houseType));
+  if (low.length < 2 || low.length === homes.length) return [];
+  return low.filter((h) => !low.some((o) => o !== h && geo.minDistanceBetweenPolygons(h.plot, o.plot) < NEIGHBOURS_M - 0.01));
+}
+
 /** Fill both sides of every road, trying a few arrangements and keeping the one with most homes in the mix. `only` fills them one given way. */
 export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | null)[], rule: PlacementRules, only?: Arrangement): Placement {
   const mainFirst = paths.map((_, i) => i);
@@ -520,6 +578,14 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   );
 
   const worth = (p: Placement) => p.homes.length - rule.offMix(p.homes);
+  // Where bungalows could gather: the dead ends, furthest from the way in
+  // first, because they're the quietest. Then by the entrance, more dead
+  // ends, and the ends of a row on the road outside.
+  const ends = paths.map((p) => p[p.length - 1]).sort((a, b) => geo.length(b) - geo.length(a));
+  const quiet = [...ends.slice(0, 2), ...paths.slice(0, 1).map((p) => p[0]), ...ends.slice(2), ...frontRow.flatMap(([r]) => [r.line[0], r.line[r.line.length - 1]])];
+  const bothKinds = !rule.countOnly && rule.mixCycle.some(isLow) && rule.mixCycle.some((t) => !isLow(t));
+  let corner = Math.min(only?.bungalowsAt ?? 0, Math.max(0, quiet.length - 1));
+  let kept: { order: number[]; heads: (BNGPolygon | null)[] } | null = null;
   let best: Placement | null = null;
   for (const order of orders) {
     let picked = headChoices.map((c, i) => Math.min(only?.heads[i] ?? 0, (c?.length ?? 1) - 1));
@@ -536,16 +602,28 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
         }
       });
     }
-    if (!best || worth(result) > worth(best)) best = { ...result, arrangement: { sideRoadsFirst: order !== mainFirst, heads: picked } };
+    if (!best || worth(result) > worth(best)) {
+      best = { ...result, arrangement: { sideRoadsFirst: order !== mainFirst, heads: picked, bungalowsAt: corner } };
+      kept = { order, heads };
+    }
+  }
+  // Then the bungalows at each of the other corners in turn: the one that keeps most homes, with fewest taller ones over them.
+  if (bothKinds && !rule.draft && !only && kept && best!.bungalows) {
+    const liked = (p: Placement) => worth(p) - overshadowed(p.homes, rule.backToBackM) - (p.cutOff ?? 0) * ALONE;
+    for (let c = 1; c < Math.min(MOST_CORNERS, quiet.length); c++) {
+      corner = c;
+      const other = solve(kept.order, kept.heads, -1, best!.bungalows);
+      if (liked(other) > liked(best!) + 1e-9) best = { ...other, arrangement: { ...best!.arrangement!, bungalowsAt: c } };
+    }
   }
   return best!;
 
-  /** Gives up early, with no homes, once it can't place more than `beat` homes. */
-  function solve(order: number[], headList: (BNGPolygon | null)[], beat: number): Placement {
+  /** Gives up early, with no homes, once it can't place more than `beat` homes. `bungalows`: how many there are to be, when that's already known. */
+  function solve(order: number[], headList: (BNGPolygon | null)[], beat: number, bungalows?: number): Placement {
     const heads = headList.filter((h): h is BNGPolygon => h !== null);
     const headBoxes = heads.map((h) => box(geo.scale(geo.add(h[0], h[2]), 0.5), geo.normalize(geo.sub(h[1], h[0])), HEAD / 2, HEAD / 2));
-    const homes: PlacedHome[] = [];
-    const blocks: Block[] = [];
+    let homes: PlacedHome[] = [];
+    let blocks: Block[] = [];
     let roomForOtherTypes = false;
     let heldBack = false;
     const inMix = [...new Set(rule.mixCycle)]; // the cycle repeats each type by its weight, up to thousands of times
@@ -557,7 +635,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     const leastD = Math.min(...everyShape.map((s) => s.totalDepthM));
     const leastR = Math.hypot(leastW / 2, leastD / 2);
     /** Stretches of each straight row that already have homes: start, end, start, end... */
-    const taken = new Map<Row, number[]>();
+    let taken = new Map<Row, number[]>();
     const nothingFits = (r: Row, startM: number): boolean => {
       if (r.line.length !== 2) return false;
       if (startM + leastW > r.lengthM + 1e-6) return true;
@@ -576,7 +654,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     // Homes are only ever added while a site is being filled, so a spot that
     // fails once has failed for good. Later rounds ask about the same spots,
     // and this answers most of them without measuring anything.
-    const failed = new Map<Row, Map<number, Set<number>>>();
+    let failed = new Map<Row, Map<number, Set<number>>>();
     const fits = (r: Row, shape: HomeShape, count: number, startM: number): Block | null => {
       const widthM = shape.frontageWidthM * count;
       if (startM + widthM > r.lengthM + 1e-6) return null;
@@ -629,7 +707,12 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       return { whole, house, back: s.back, view };
     };
 
-    const place = (b: Block, shape: HomeShape, count: number) => {
+    const place = (b: Block, shape: HomeShape, count: number, r: Row, startM: number) => {
+      if (r.line.length === 2) {
+        const used = taken.get(r) ?? [];
+        used.push(startM, startM + shape.frontageWidthM * count);
+        taken.set(r, used);
+      }
       const front = geo.add(b.whole.c, geo.scale(b.back, -b.whole.hd));
       const rect = (x0: number, x1: number, y0: number, y1: number): BNGPolygon =>
         ([[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const).map(([x, y]) =>
@@ -654,13 +737,53 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       blocks.push(b);
     };
 
+    /** Bungalows side by side and facing each other, spreading out from a corner. None is left by itself. */
+    const gather = (all: Row[], shape: HomeShape, wanted: number, already: Block[] = []): { block: Block; r: Row; startM: number }[] => {
+      const at = quiet[corner];
+      const widthM = shape.frontageWidthM;
+      const away = (b: Block) => Math.hypot(b.house.c[0] - at[0], b.house.c[1] - at[1]);
+      // Each row is worked from the spot nearest the corner, both ways along.
+      const ways = all.flatMap((r) => {
+        const near = Math.min(Math.max(0, r.lengthM - widthM), Math.max(0, nearestOnPath(r.line, at).at * r.lengthM - widthM / 2));
+        return [{ r, dir: -1, next: near }, { r, dir: 1, next: near + rule.probeStepM }].map((w) => ({ ...w, found: null as { block: Block; startM: number; m: number } | null }));
+      });
+      const out: { block: Block; r: Row; startM: number }[] = [];
+      while (out.length < wanted) {
+        let best: (typeof ways)[number] | null = null;
+        let bestM = Infinity;
+        for (const w of ways) {
+          if (w.found && !fits(w.r, shape, 1, w.found.startM)) w.found = null;
+          while (!w.found && w.next >= 0 && w.next + widthM <= w.r.lengthM + 1e-6) {
+            const startM = w.next;
+            w.next += w.dir * rule.probeStepM;
+            const block = nothingFits(w.r, startM) ? null : fits(w.r, shape, 1, startM);
+            if (block) w.found = { block, startM, m: away(block) };
+          }
+          if (!w.found) continue;
+          // Next to one that's already there, if anywhere is. Only a pair or more is worth starting somewhere new for.
+          const beside = out.length + already.length === 0 || besideOne(w.found.block, out, already);
+          if (!beside && (already.length > 0 || wanted - out.length < 2)) continue;
+          const m = w.found.m + (beside ? 0 : 1000);
+          if (m < bestM) [best, bestM] = [w, m];
+        }
+        if (!best) break;
+        const { block, startM } = best.found!;
+        place(block, shape, 1, best.r, startM);
+        out.push({ block, r: best.r, startM });
+        best.next = startM + best.dir * (widthM + rule.sideGapM);
+        best.found = null;
+      }
+      return already.length > 0 ? out : out.filter((g) => out.length === 1 || besideOne(g.block, out.filter((o) => o !== g), []));
+    };
+    const besideOne = (b: Block, group: { block: Block }[], already: Block[]) => [...group.map((g) => g.block), ...already].some((o) => closer(o.whole, b.whole, NEIGHBOURS_M - 0.5) && geo.minDistanceBetweenPolygons(corners(o.whole), corners(b.whole)) < NEIGHBOURS_M - 0.01);
+
     const fill = (leftOut: MixShare[]) => {
       for (const pair of pairs) {
         const cursor = pair.map(() => 0);
         const turn = pair.map(() => 0);
         const step = (s: number): boolean => {
           const r = pair[s];
-          const types = rule.dueTypes(rule.mixCycle[turn[s] % rule.mixCycle.length], homes, leftOut);
+          const types = rule.dueTypes(rule.mixCycle[turn[s] % rule.mixCycle.length], gathered ? homes.filter((h) => !isLow(h.houseType)) : homes, leftOut);
           // Types with the same bedrooms share a shape, so one test covers them all.
           for (let startM = cursor[s]; startM < r.lengthM; startM += rule.probeStepM) {
             if (nothingFits(r, startM)) continue;
@@ -677,18 +800,13 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
               for (let count = rule.longestRun(t); count >= 1; count--) {
                 const block = count === 1 ? alone : fits(r, shape, count, startM);
                 if (!block) continue;
-                place(block, shape, count);
-                if (r.line.length === 2) {
-                  const used = taken.get(r) ?? [];
-                  used.push(startM, startM + shape.frontageWidthM * count);
-                  taken.set(r, used);
-                }
+                place(block, shape, count, r, startM);
                 cursor[s] = startM + shape.frontageWidthM * count + rule.sideGapM;
                 turn[s] += 1;
                 return true;
               }
             }
-            heldBack ||= !rule.draft && inMix.some((t) => !types.includes(t) && one(rule.shapeOf(t)) !== null);
+            heldBack ||= !rule.draft && inMix.some((t) => !types.includes(t) && !(gathered && isLow(t)) && one(rule.shapeOf(t)) !== null);
             roomForOtherTypes ||= rule.unchosenTypes.some((t) => one(rule.shapeOf(t)) !== null);
           }
           cursor[s] = r.lengthM;
@@ -709,11 +827,45 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
         fill(leftOut);
       }
     };
-    fillUp([]);
-    // Part of the mix fits nowhere on this site: don't hold the rest of it back.
-    const none = rule.sharesWithNone(homes);
-    if (none.length > 0 && homes.length > 0) fillUp(none);
+    let gathered = false;
+    const fillAll = (leftOut: MixShare[]) => {
+      fillUp(leftOut);
+      // Part of the mix fits nowhere on this site: don't hold the rest of it back.
+      const none = rule.sharesWithNone(homes).filter((g) => !leftOut.includes(g));
+      if (none.length > 0 && homes.length > 0) fillUp([...leftOut, ...none]);
+    };
+    if (bungalows === undefined) fillAll([]);
     if (homes.length <= beat) return { homes: [], heads, greens: [], roomForOtherTypes, heldBack };
+
+    // That says how many bungalows the mix comes to here. Now lay it out as
+    // anybody would: they go in first, all together, and the taller homes
+    // fill the rest. Left where they fell they'd be scattered down the
+    // terraces with two-storey homes over them (Callum, 26 Dec 2026).
+    const lowHomes = bungalows ?? homes.filter((h) => isLow(h.houseType)).length;
+    if (bungalows !== undefined || (bothKinds && lowHomes > 0 && lowHomes < homes.length)) {
+      const startAgain = () => {
+        homes = [];
+        blocks = [];
+        taken = new Map();
+        failed = new Map();
+      };
+      startAgain();
+      gathered = true;
+      const shape = rule.shapeOf(rule.mixCycle.find(isLow)!);
+      const together = gather(pairs.flat(), shape, lowHomes);
+      startAgain();
+      for (const g of together) place(g.block, shape, 1, g.r, g.startM);
+      const theirs = blocks.slice();
+      const theirShare = rule.sharesWithNone([]).filter((g) => g.types.every(isLow));
+      fillAll(theirShare);
+      // The rest may have come to more homes than before, and so to another bungalow. Only ever beside the others.
+      while (!rule.draft && homes.length > 0 && rule.offMix([...homes, { ...homes[0], houseType: shape.houseType }]) <= rule.offMix(homes)) {
+        const [one] = gather(pairs.flat(), shape, 1, theirs);
+        if (!one) break;
+        theirs.push(one.block);
+        fillAll(theirShare);
+      }
+    }
     // Laid over each other at junctions, so this counts a little more road than there is.
     const roadM = paths.reduce((sum, p) => sum + pathLength(p), 0);
     const kept = leaveOpenSpace(
@@ -724,6 +876,8 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       rule.openSpace,
       rule.draft ? 4 : 2
     );
-    return { homes: kept.homes, heads, greens: kept.greens, roomForOtherTypes, heldBack };
+    // Making room for the green can cut one bungalow off from the rest. The plot goes with the green.
+    const cutOff = bothKinds ? new Set(alone(kept.homes)) : new Set();
+    return { homes: cutOff.size > 0 && kept.homes.length > 1 ? kept.homes.filter((h) => !cutOff.has(h)) : kept.homes, heads, greens: kept.greens, roomForOtherTypes, heldBack, bungalows: lowHomes, cutOff: cutOff.size };
   }
 }

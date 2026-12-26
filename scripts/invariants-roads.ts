@@ -27,6 +27,7 @@ export interface CheckContext {
 const HALF = rules.ROAD_WIDTH_M / 2;
 const FRONT = HALF + rules.PAVEMENT_WIDTH_M;
 const HEAD = rules.TURNING_HEAD_DIAMETER_M;
+const isLow = (t: HouseTypeId) => rules.STOREYS[t] === 1;
 const dist = (a: BNGPoint, b: BNGPoint) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mean = (r: BNGPolygon): BNGPoint => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 
@@ -438,6 +439,12 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   }
   report("blocks", "Attached homes share walls, within the block limit", blocks);
 
+  // Bungalows are together: each beside, across the street from or backing onto another.
+  // One alone among two-storey homes is overlooked on every side.
+  const low = plots.filter((p) => isLow(p.houseType));
+  const lone = low.length > 1 && low.length < plots.length ? low.find((p) => !low.some((q) => q !== p && nearer(p.plotBng, q.plotBng, 12))) : undefined;
+  report("bungalows-together", "Bungalows together, not lost among taller homes", lone ? `${lone.id} is a bungalow with no other near it.` : null);
+
   // 5. Nowhere left where a home still due under the mix, with a quarter of a metre to spare each
   // side, would fit anywhere along half a metre of road. (The engine tries
   // every half metre, and on a bend each step also turns the home a little.)
@@ -461,6 +468,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(house, z))) return false;
     if (greens.some((g) => geo.convexPolygonsOverlap(plot, g))) return false;
     if (plots.some((q) => nearer(plot, q.plotBng, sideGap))) return false;
+    // A bungalow only goes beside another one, so a gap among taller homes isn't one it could have had.
+    if (isLow(type) && plots.some((q) => !isLow(q.houseType)) && !plots.some((q) => isLow(q.houseType) && nearer(plot, q.plotBng, 11))) return false;
     // Its front must sit flat enough to its own road, and clear of every road.
     if (lines.some((_, r) => toRoad(plot, r, FRONT) < FRONT - 0.25)) return false;
     const view = beyond(house, out, b2b);

@@ -196,8 +196,13 @@ function HowMany({ s }: { s: Site }) {
   const dph = s.homes / s.areaHa;
   const top = Math.max(45, dph * 1.12);
   const pct = (v: number) => `${(v / top) * 100}%`;
+  // On steep land far more can fit than are worth building, so "fit" would be the wrong word for this many.
+  const most = s.optionsAreOld ? 0 : Math.max(0, ...s.options.filter((o) => !o.showing).map((o) => o.homes));
+  const worthLess = most > s.homes * 1.25;
   const compared =
-    s.homes > homesHigh * 1.05
+    worthLess
+      ? `${most} would fit, but the extra ones cost more than they’d make.`
+      : s.homes > homesHigh * 1.05
       ? "Expect to lose some of these in planning."
       : s.homes > homesHigh
         ? "This is just over that."
@@ -208,7 +213,7 @@ function HowMany({ s }: { s: Site }) {
     <>
       <div className="flex items-baseline justify-between gap-3">
         <p>
-          <span className="wide text-4xl leading-none font-bold"><SiteFigure s={s} value={s.homes} /></span> <span className="text-base font-medium">homes fit</span>
+          <span className="wide text-4xl leading-none font-bold"><SiteFigure s={s} value={s.homes} /></span> <span className="text-base font-medium">{worthLess ? "homes worth building" : "homes fit"}</span>
         </p>
         <p className="text-ink-2">{Math.round(dph)} per hectare</p>
       </div>
@@ -222,7 +227,7 @@ function HowMany({ s }: { s: Site }) {
       </div>
       <p className="mt-2">
         {s.elsewhere ? (
-          <>In Pembrokeshire, similar schemes were approved at {low} to {high} homes per hectare. We don’t have {s.place!.council}’s yet.</>
+          <>In Pembrokeshire, similar schemes were approved at {low} to {high} homes per hectare. We don’t have {s.place!.council}’s yet.{worthLess && ` ${compared}`}</>
         ) : (
           <>
             <strong className="font-semibold">
