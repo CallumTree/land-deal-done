@@ -1,0 +1,187 @@
+// The open maps each check is read from. Wales: DataMapWales. England:
+// Planning Data and the Environment Agency. Radon, everywhere: the British
+// Geological Survey. All under the Open Government Licence.
+
+import proj4 from "proj4";
+import type { BNGPolygon } from "@/engine/types";
+import { EPSG_27700_PROJ4 } from "@/map/osTiles";
+import type { CheckId, Hit, Nation, SiteChecks } from "../types";
+import { coverOf, namesIn, near, type Feature, type Layer } from "./wfs";
+
+/** One question: what's found, or null for nothing there. */
+type Look = { id: CheckId; ask: (site: BNGPolygon) => Promise<Omit<Hit, "id"> | null> };
+
+/** Room to leave round ancient woodland. The advice in England is at least 15m, and more for some effects. */
+export const WOODLAND_BUFFER_M = 15;
+
+const WALES = "https://datamap.gov.wales/geoserver/ows";
+const welsh = (type: string, fields: string[], shape = "geom"): Layer => ({ url: WALES, type, fields, shape });
+
+/** On the site, or failing that within `nearM` of it. */
+function onOrNear(id: CheckId, layer: Layer, name: string | null, nearM = 0, more: { keepOffM?: number; grade?: (f: Feature[]) => string | undefined; where?: string } = {}): Look {
+  return {
+    id,
+    ask: async (site) => {
+      const keepOff = more.keepOffM !== undefined;
+      const around = await near(layer, site, Math.max(nearM, more.keepOffM ?? 0), keepOff, more.where);
+      if (around.length === 0) return null;
+      const on = nearM > 0 ? await near(layer, site, 0, false, more.where) : around;
+      const which = on.length > 0 ? on : around;
+      return {
+        onSite: on.length > 0,
+        withinM: on.length > 0 ? 0 : nearM,
+        names: name ? namesIn(which, name) : [],
+        grade: more.grade?.(which),
+        cover: keepOff ? coverOf(around, site, more.keepOffM!) : undefined,
+      };
+    },
+  };
+}
+
+const zoneNumber = (field: string) => (f: Feature[]) => {
+  const zones = f.map((x) => String(x.properties[field] ?? "").match(/[1-4]/)?.[0]).filter((z): z is string => z !== undefined);
+  return zones.sort()[0];
+};
+
+const IN_WALES: Look[] = [
+  onOrNear("nitrogen", welsh("geonode:nrw_marice_sac_req_nit_neut", ["waterbody", "sac"]), "waterbody"),
+  onOrNear("phosphorus", welsh("inspire-nrw:NRW_PHOSPHORUS_SENSITIVE_SAC_FRESHWATER_CATCHMENTS", ["name"]), "name"),
+  onOrNear("water-source", welsh("inspire-nrw:NRW_Source_Protection_Zones", ["number"]), null, 0, { grade: zoneNumber("number") }),
+  {
+    id: "wildlife-europe",
+    ask: async (site) => {
+      const [sac, spa, ramsar] = await Promise.all([
+        onOrNear("wildlife-europe", welsh("inspire-nrw:NRW_SAC", ["SAC_name"], "fme_geometry"), "SAC_name", 500, { keepOffM: 0 }).ask(site),
+        onOrNear("wildlife-europe", welsh("inspire-nrw:NRW_SPA", ["SPA_Name"], "fme_geometry"), "SPA_Name", 500, { keepOffM: 0 }).ask(site),
+        onOrNear("wildlife-europe", welsh("inspire-nrw:NRW_RAMSAR", ["RAM_name"], "fme_geometry"), "RAM_name", 500, { keepOffM: 0 }).ask(site),
+      ]);
+      return nearest([sac, spa, ramsar]);
+    },
+  },
+  onOrNear("wildlife-uk", welsh("inspire-nrw:NRW_SSSI", ["sssi_name"]), "sssi_name", 500, { keepOffM: 0 }),
+  onOrNear("ancient-woodland", welsh("inspire-nrw:NRW_ANCIENT_WOODLAND_INVENTORY_2021", ["category_name"]), "category_name", 50, { keepOffM: WOODLAND_BUFFER_M }),
+  onOrNear("monument", welsh("inspire-wg:Cadw_SAM", ["Name"]), "Name", 250, { keepOffM: 0 }),
+  onOrNear("listed", welsh("inspire-wg:Cadw_ListedBuildings", ["Name", "Grade"]), "Name", 100),
+  onOrNear("conservation-area", welsh("geonode:conservation_areas_wales", ["sitename"]), "sitename", 50),
+  onOrNear("historic-park", welsh("geonode:wom_registered_historic_parks_and_garden", ["site_name_"]), "site_name_", 100),
+  onOrNear("national-park", welsh("inspire-nrw:NRW_NATIONAL_PARK", ["np_name"]), "np_name"),
+  onOrNear("national-landscape", welsh("inspire-nrw:NRW_AONB", ["AONB_NAME"], "fme_geometry"), "AONB_NAME"),
+  onOrNear("best-farmland", welsh("inspire-wg:wg_predictive_alc2", ["predictive"]), null, 0, {
+    where: "predictive IN ('1','2','3a')",
+    grade: (f) => [...new Set(f.map((x) => String(x.properties.predictive)))].sort().join(", "),
+  }),
+  onOrNear("common-land", welsh("geonode:wom_commons", ["en_status"]), null, 0, { keepOffM: 0 }),
+  onOrNear("old-landfill", welsh("inspire-nrw:NRW_Historic_Landfill_Sites", ["SITE_NAME"], "fme_geometry"), "SITE_NAME", 250),
+];
+
+/** The closest of several kinds of the same thing. */
+function nearest(found: (Omit<Hit, "id"> | null)[]): Omit<Hit, "id"> | null {
+  const real = found.filter((h) => h !== null);
+  const on = real.filter((h) => h.onSite);
+  const which = on.length > 0 ? on : real;
+  if (which.length === 0) return null;
+  return { ...which[0], names: [...new Set(which.flatMap((h) => h.names))], cover: real.flatMap((h) => h.cover ?? []) };
+}
+
+const PLANNING_DATA = "https://www.planning.data.gov.uk/entity.json";
+/** Planning Data's name for each, how far out to look, and whether it's land to keep off. */
+const ENGLISH: Partial<Record<CheckId, { sets: string[]; nearM: number }>> = {
+  "nitrogen": { sets: ["nutrient-neutrality-catchment"], nearM: 0 },
+  "wildlife-europe": { sets: ["special-area-of-conservation", "special-protection-area", "ramsar"], nearM: 500 },
+  "wildlife-uk": { sets: ["site-of-special-scientific-interest"], nearM: 500 },
+  "ancient-woodland": { sets: ["ancient-woodland"], nearM: 50 },
+  "protected-trees": { sets: ["tree-preservation-zone", "tree"], nearM: 0 },
+  "monument": { sets: ["scheduled-monument"], nearM: 250 },
+  "listed": { sets: ["listed-building-outline", "listed-building"], nearM: 100 },
+  "conservation-area": { sets: ["conservation-area"], nearM: 50 },
+  "historic-park": { sets: ["park-and-garden"], nearM: 100 },
+  "national-park": { sets: ["national-park"], nearM: 0 },
+  "national-landscape": { sets: ["area-of-outstanding-natural-beauty"], nearM: 0 },
+  "green-belt": { sets: ["green-belt"], nearM: 0 },
+};
+interface Entity {
+  dataset: string;
+  name: string;
+}
+
+async function planningData(sets: string[], shape: BNGPolygon): Promise<Entity[]> {
+  const url = new URL(PLANNING_DATA);
+  for (const s of sets) url.searchParams.append("dataset", s);
+  for (const f of ["name", "dataset"]) url.searchParams.append("field", f);
+  const degrees = [...shape, shape[0]].map((p) => proj4(EPSG_27700_PROJ4, "WGS84", p).map((d) => d.toFixed(6)).join(" "));
+  url.searchParams.set("geometry", `POLYGON((${degrees.join(",")}))`);
+  url.searchParams.set("geometry_relation", "intersects");
+  url.searchParams.set("limit", "100");
+  const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`planning data ${res.status}`);
+  return ((await res.json()) as { entities: Entity[] }).entities;
+}
+
+/** The box round a site and so many metres more. */
+function boxRound(site: BNGPolygon, m: number): BNGPolygon {
+  const [xs, ys] = [site.map((p) => p[0]), site.map((p) => p[1])];
+  const [w, s, e, n] = [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
+  return [[w, s], [e, s], [e, n], [w, n]];
+}
+
+/** The address of a question can only be so long, so an outline with hundreds of corners is thinned first. */
+const thinned = (site: BNGPolygon) => (site.length <= 60 ? site : site.filter((_, i) => i % Math.ceil(site.length / 60) === 0));
+
+const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [CheckId, { sets: string[]; nearM: number }][]).map(([id, { sets, nearM }]) => ({
+  id,
+  ask: async (site) => {
+    const [on, around] = await Promise.all([planningData(sets, thinned(site)), nearM > 0 ? planningData(sets, boxRound(site, nearM)) : []]);
+    const which = on.length > 0 ? on : around;
+    if (which.length === 0) return null;
+    return { onSite: on.length > 0, withinM: on.length > 0 ? 0 : nearM, names: [...new Set(which.map((e) => e.name).filter(Boolean))].slice(0, 5) };
+  },
+}));
+IN_ENGLAND.push(
+  onOrNear(
+    "water-source",
+    { url: "https://environment.data.gov.uk/spatialdata/source-protection-zones-merged/wfs", type: "dataset-6fd0120f-d465-11e4-abee-f0def148f590:Source_Protection_Zones_Merged", shape: "shape", fields: ["number"] },
+    null,
+    0,
+    { grade: zoneNumber("number") }
+  )
+);
+
+/** Share of homes likely to be over the action level, by the atlas's own classes. */
+const RADON = ["", "under 1%", "1 to 3%", "3 to 5%", "5 to 10%", "10 to 30%", "over 30%"];
+const RADON_URL = "https://map.bgs.ac.uk/arcgis/rest/services/SDDS/Radon_Indicative_Atlas/MapServer/0/query";
+const EVERYWHERE: Look[] = [
+  {
+    id: "radon",
+    ask: async (site) => {
+      const url = new URL(RADON_URL);
+      const [[w, s], , [e, n]] = boxRound(site, 0);
+      for (const [k, v] of Object.entries({ geometry: [w, s, e, n].join(), geometryType: "esriGeometryEnvelope", inSR: "27700", spatialRel: "esriSpatialRelIntersects", outFields: "CLASS_MAX", returnGeometry: "false", f: "json" })) url.searchParams.set(k, v);
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`radon ${res.status}`);
+      const body = (await res.json()) as { features?: { attributes: { CLASS_MAX: number } }[]; error?: unknown };
+      if (!body.features) throw new Error("radon: no answer");
+      const worst = Math.max(0, ...body.features.map((f) => f.attributes.CLASS_MAX));
+      // Homes need protecting from 1% up.
+      return worst < 2 ? null : { onSite: true, withinM: 0, names: [], grade: RADON[worst] };
+    },
+  },
+];
+
+const LOOKS: Record<Nation, Look[]> = { W: [...IN_WALES, ...EVERYWHERE], E: [...IN_ENGLAND, ...EVERYWHERE], S: EVERYWHERE };
+
+export async function lookAt(site: BNGPolygon, nation: Nation): Promise<SiteChecks> {
+  const out: SiteChecks = { status: "ok", nation, hits: [], clear: [], failed: [] };
+  await Promise.all(
+    LOOKS[nation].map(async ({ id, ask }) => {
+      try {
+        const hit = await ask(site);
+        if (hit) out.hits.push({ id, ...hit });
+        else out.clear.push(id);
+      } catch (err) {
+        console.error("site check failed", id, err instanceof Error ? err.message : err);
+        out.failed.push(id);
+      }
+    })
+  );
+  return out;
+}

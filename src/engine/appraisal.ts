@@ -167,7 +167,8 @@ function appraise(
   // simplification, consistent with the "crude residual" honesty this
   // engine already applies elsewhere.
   const financeRatePercent = sizeRow?.financeRatePercentPA.value ?? 0;
-  const costsBeforeFinance = buildCost + externalWorks + suds + s106 + designFees + contingency;
+  const extra = totalUnits * (inputs.extraPerHome ?? 0);
+  const costsBeforeFinance = buildCost + externalWorks + extra + suds + s106 + designFees + contingency;
   const finance = costsBeforeFinance * (financeRatePercent / 100);
 
   const totalCostsExclProfitAndLand = costsBeforeFinance + marketing + legal + finance;
@@ -193,6 +194,7 @@ function appraise(
       basis: roadWorks === 0 ? "None needed" : `${Math.round(road.roadM)} m at £${Math.round(roadPerM).toLocaleString("en-GB")}${road.heads > 0 ? `, and ${road.heads} turning ${road.heads === 1 ? "circle" : "circles"}` : ""}`,
     },
     { id: "externals", label: "Drives, gardens and connections", amount: totalUnits * plotWorksEach, basis: each(plotWorksEach) },
+    ...(extra > 0 ? [{ id: "extra" as const, label: "Anything else you’ve added", amount: extra, basis: each(inputs.extraPerHome ?? 0) }] : []),
     { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
     { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
     { id: "fees", label: "Design and professional fees", amount: designFees, basis: `${sizeRow?.designFeesPercent.value ?? 0}% of build` },

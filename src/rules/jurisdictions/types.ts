@@ -98,6 +98,8 @@ export interface LocalPlanningRules {
   /** % of new-build sites of N+ units that must be Lifetime Homes standard (market homes) */
   lifetimeHomesPercent: Sourced<number>;
   lifetimeHomesAppliesAboveUnits: Sourced<number>;
+  /** Width a single garage needs inside before it counts as a parking space, m. Omitted = 3.0, the usual figure. */
+  garageInsideWidthM?: Sourced<number>;
   /** whether/how NDSS is used locally (adopted outright, used as evidence basis, not used) */
   ndssStatus: Sourced<string>;
   planStatus: Sourced<string>;

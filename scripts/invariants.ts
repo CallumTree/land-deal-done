@@ -6,7 +6,7 @@
 
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot } from "../src/engine/types";
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
-import { checkOpenSpace, checkRoadLayout } from "./invariants-roads";
+import { checkOpenSpace, checkRoadLayout, garageWidthM } from "./invariants-roads";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import { BUILT_NEARBY } from "../src/rules/jurisdictions/builtNearby";
 import { NDSS_MIN_GIA_M2, NDSS_SMALLEST_GIA_M2 } from "../src/rules/jurisdictions/national";
@@ -557,7 +557,7 @@ export function checkInvariants(
         if (output.layout.greensBng?.some((g) => geo.convexPolygonsOverlap(g, gapRect))) continue;
         const roomForAHome = (requestedTypes(inputs) ?? DEFAULT_GAP_TYPES).filter((t) => due.includes(t)).some((t) => {
           const width = Math.max(
-            rules.footprintM(t, expectedGiaM2(inputs, t)).widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[t] === 1 ? 3.4 : 0),
+            rules.footprintM(t, expectedGiaM2(inputs, t)).widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[t] === 1 ? garageWidthM(inputs) : 0),
             (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M
           );
           const depth = rules.PARKING_SPACE_DEPTH_M + rules.footprintM(t, expectedGiaM2(inputs, t)).depthM + gardenDepthRequired;

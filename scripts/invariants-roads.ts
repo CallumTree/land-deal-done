@@ -7,6 +7,9 @@ import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, Pla
 import { geo, rules } from "../src/engine";
 import type { InvariantResult } from "./invariants";
 
+/** Outside width of a garage a car is allowed to count in: 3.6m inside in Pembrokeshire, 3.0m elsewhere, and 0.2m of wall each side. */
+export const garageWidthM = (inputs: EngineInputs) => (inputs.localAuthority === "pembrokeshire" ? 4 : 3.4);
+
 export interface CheckContext {
   /** Where houses may stand: the site less a strip round the edge. */
   buildable: BNGPolygon;
@@ -405,7 +408,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       const [gy0, gy1] = spread(g, out);
       const [hx0, hx1] = spread(p.footprintBng, across);
       const beside = gx0 >= hx1 - 1e-3 || gx1 <= hx0 + 1e-3;
-      if (gx1 - gx0 < 3.4 - 1e-3 || gy1 - gy0 < 6.4 - 1e-3) home = `${p.id}'s garage is too small for a car.`;
+      if (gx1 - gx0 < garageWidthM(inputs) - 1e-3 || gy1 - gy0 < 6.4 - 1e-3) home = `${p.id}'s garage is too small for a car.`;
       if (!beside || gx0 < w0 - 1e-3 || gx1 > w1 + 1e-3 || gy1 > g0 + 1e-3) home = `${p.id}'s garage is on its house, its garden or next door.`;
       if (gy0 - p0 < rules.PARKING_SPACE_DEPTH_M - 1e-3) home = `${p.id} has no room for a car in front of its garage.`;
     }
@@ -443,7 +446,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const wouldFit = ({ p, dir, along }: Walk, lengthM: number, s: 1 | -1, type: HouseTypeId, giaM2: number): boolean => {
     const out: BNGPoint = [-dir[1] * s, dir[0] * s];
     const f = rules.footprintM(type, giaM2);
-    const half = Math.max(f.widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[type] === 1 ? 3.4 : 0), (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M) / 2 + SPARE;
+    const half = Math.max(f.widthM + (inputs.garages && rules.MAX_BLOCK_UNITS[type] === 1 ? garageWidthM(inputs) : 0), (inputs.parkingRatioPerUnit ?? rules.PARKING_SPACES_PER_UNIT) * rules.PARKING_SPACE_WIDTH_M) / 2 + SPARE;
     if (along < half || lengthM - along < half) return false;
     const at = (x: number, y: number): BNGPoint => geo.add(p, geo.add(geo.scale(dir, x), geo.scale(out, y)));
     const rect = (y0: number, y1: number) => [at(-half, y0), at(half, y0), at(half, y1), at(-half, y1)];

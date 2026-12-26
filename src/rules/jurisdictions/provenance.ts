@@ -140,6 +140,7 @@ export function planningProvenance(jurisdiction: ResolvedJurisdiction): Provenan
       }
     }
     push("lifetime-homes", "Lifetime Homes %", `${lp.lifetimeHomesPercent.value}% on sites of ${lp.lifetimeHomesAppliesAboveUnits.value}+ units`, lp.lifetimeHomesPercent.source);
+    if (lp.garageInsideWidthM) push("garage-width", "Width inside a single garage", `${lp.garageInsideWidthM.value}m`, lp.garageInsideWidthM.source);
     push("ndss-status", "NDSS status locally", lp.ndssStatus.value, lp.ndssStatus.source);
     push("plan-status", "Local plan status", lp.planStatus.value, lp.planStatus.source);
   }

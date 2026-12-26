@@ -14,6 +14,7 @@ import { followEntrance, followRoads } from "@/engine/followRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
 import { useRoads } from "@/hooks/useRoads";
+import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import type { ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
@@ -24,6 +25,10 @@ import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
+import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
+import { entranceView } from "@/lib/roads/entranceView";
+import { findings, keepOffLand } from "@/lib/siteChecks/what";
+import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import { ARRIVAL_MS } from "@/map/drawing/arrival";
@@ -41,6 +46,7 @@ export const EMPTY_SITE: SiteState = {
   faceRoad: null,
   money: DEFAULT_MONEY,
   restrictions: [],
+  pipes: [],
   floodOverrides: {},
   roadEnd: null,
   roadBend: null,
@@ -114,6 +120,9 @@ function history(h: History, step: Step): History {
 
 /** One lasting empty list, so "no places known" never looks like news. */
 const NOWHERE: BNGPoint[] = [];
+const NO_HITS: Hit[] = [];
+/** Council codes start with the nation they're in. */
+const nationOf = (code: string | null | undefined): Nation | null => (/^[EWS]/.test(code ?? "") ? (code![0] as Nation) : null);
 
 /** Between two spots written "easting,northing". */
 function metresApart(a: string, b: string) {
@@ -197,19 +206,24 @@ export function useSite() {
 
   // --- Drawing ---
   const [drawingZone, setDrawingZone] = useState<RestrictionBars | null>(null);
+  const [drawingPipe, setDrawingPipe] = useState<PipeKind | null>(null);
   const [redrawing, setRedrawing] = useState(false);
   const [draft, setDraft] = useState<BNGPolygon>([]);
-  const drawing: Drawing = drawingZone ? "zone" : ready && (!hasSite || redrawing) ? "boundary" : null;
+  const drawing: Drawing = drawingPipe ? "pipe" : drawingZone ? "zone" : ready && (!hasSite || redrawing) ? "boundary" : null;
   const stopDrawing = useCallback(() => {
     setDraft([]);
     setDrawingZone(null);
+    setDrawingPipe(null);
     setRedrawing(false);
   }, []);
   const draw = {
     kind: drawing,
     bars: drawingZone,
+    pipe: drawingPipe,
+    /** Enough points to finish what's being drawn. */
+    canFinish: draft.length >= (drawing === "pipe" ? 2 : 3),
     points: draft,
-    areaM2: draft.length >= 3 ? Math.abs(geo.area(draft)) : 0,
+    areaM2: draft.length >= 3 && drawing !== "pipe" ? Math.abs(geo.area(draft)) : 0,
     canCancel: drawing !== null && (hasSite || draft.length > 0),
     startBoundary: () => {
       stopDrawing();
@@ -219,17 +233,24 @@ export function useSite() {
       stopDrawing();
       setDrawingZone(bars);
     },
+    startPipe: (kind: PipeKind) => {
+      stopDrawing();
+      setDrawingPipe(kind);
+    },
     add: useCallback((p: BNGPoint) => setDraft((d) => [...d, quantizePoint(p)]), []),
     undo: () => setDraft((d) => d.slice(0, -1)),
     cancel: stopDrawing,
     finish: () => {
-      if (draft.length < 3) return;
-      if (drawingZone) {
+      if (draft.length < (drawingPipe ? 2 : 3)) return;
+      if (drawingPipe) {
+        const pipe: Pipe = { kind: drawingPipe, line: draft };
+        edit((s) => ({ ...s, pipes: [...s.pipes, pipe] }));
+      } else if (drawingZone) {
         const label = drawingZone === "buildings" ? "No homes here" : "Nothing here";
         edit((s) => ({ ...s, restrictions: [...s.restrictions, { polygon: draft, label, hardness: "hard", reason: "choice", bars: drawingZone }] }));
       } else {
         // A new red line is a new site. How the homes and money are set stays.
-        edit((s) => ({ ...s, boundary: draft, entrance: null, restrictions: [], floodOverrides: {}, ...NO_ROADS }));
+        edit((s) => ({ ...s, boundary: draft, entrance: null, restrictions: [], pipes: [], floodOverrides: {}, ...NO_ROADS }));
         show({ fit: draft });
         setName("");
         newLand();
@@ -260,6 +281,9 @@ export function useSite() {
   const placeStands = council !== null && near !== "" && (council.near === near || metresApart(council.near, near) < 1000);
   const place = placeStands ? council.found : null;
   const local = useMemo(() => pricesAt(place), [place]);
+  const checks = useSiteChecks(boundary, nationOf(place?.code), hasSite && !drawing && !isDragging);
+  const hits = checks.status === "ok" ? checks.hits : NO_HITS;
+  const found = useMemo(() => (checks.status === "ok" ? findings(checks) : []), [checks]);
   /** Local rules and costs are Pembrokeshire's. */
   const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
   /**
@@ -273,10 +297,10 @@ export function useSite() {
   const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
 
   // --- The design ---
-  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadBend, sideRoads } = site;
+  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads } = site;
   const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets),
-    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside]
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits]
   );
   const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
@@ -285,6 +309,8 @@ export function useSite() {
   /** How far the way in is from a real road: past a pavement and a verge, there's somebody's land to cross. */
   const wayInM = useMemo(() => (roadsNear.shapes && entranceShown ? metresToRoad(entranceShown, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown]);
   const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
+  /** What a driver pulling out can see each way. */
+  const viewOut = useMemo(() => (roadsNear.shapes && entranceShown && !isDragging ? entranceView(entranceShown, boundary, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown, boundary, isDragging]);
   const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting ? null : entranceShown, inputs, isDragging });
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
@@ -358,8 +384,8 @@ export function useSite() {
   const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
 
   // --- Rules ---
-  const checks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
-  const tightPlotIds = useMemo(() => new Set(checks.flatMap((c) => (PER_PLOT_CHECKS.has(c.id) ? (c.affectedPlotIds ?? []) : []))), [checks]);
+  const ruleChecks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
+  const tightPlotIds = useMemo(() => new Set(ruleChecks.flatMap((c) => (PER_PLOT_CHECKS.has(c.id) ? (c.affectedPlotIds ?? []) : []))), [ruleChecks]);
   const steep = siteLayers.status === "ok" && isSteepSite(siteLayers.slope.steeperThan1in15Pct);
   const floodBlocks = floodZones.filter((z) => isNoHomes(z, floodOverrides)).reduce((max, z) => Math.max(max, z.percent), 0) >= FLOOD_BLOCKS_SITE_PCT;
   const noHomesReason =
@@ -373,12 +399,15 @@ export function useSite() {
     if (crossed) return { verdict: "fail", text: "The red line crosses itself" };
     if (!output) return null;
     if (homes === 0) return { verdict: "fail", text: roadProblem ?? "No homes fit yet" };
-    const broken = checks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
+    const broken = ruleChecks.find((c: ComplianceCheck) => c.status === "fail" && !PER_PLOT_CHECKS.has(c.id));
     if (broken) return { verdict: "fail", text: getComplianceCopy(broken).title };
+    const stopper = found.find((f) => f.couldStop);
+    if (stopper) return { verdict: "warn", text: `${stopper.title} could hold this up` };
     if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
     if (wayInGapM !== null) return { verdict: "warn", text: wayInGapM > 200 ? "No road near the way in" : `The way in is ${Math.round(wayInGapM)} m short of a road` };
     if (steep) return { verdict: "warn", text: "Steep site: check levels" };
-    const unsure = checks.find((c: ComplianceCheck) => c.status === "warn");
+    if (viewOut && viewOut.suitsMph === null) return { verdict: "warn", text: "Poor view out of the way in" };
+    const unsure = ruleChecks.find((c: ComplianceCheck) => c.status === "warn");
     if (unsure) return { verdict: "warn", text: `Worth a look: ${getComplianceCopy(unsure).title.toLowerCase()}` };
     return { verdict: "pass", text: "Every rule we check is met" };
   })();
@@ -431,6 +460,10 @@ export function useSite() {
     /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
+    /** What the open maps say: found, clear, or not answered. */
+    landChecks: checks,
+    found,
+    viewOut,
     floodZones,
     mapFloodZones,
     /** What the map calls while something is being dragged: part of one undo. */
@@ -438,7 +471,16 @@ export function useSite() {
     moveEntrance: useCallback((p: BNGPoint) => edit((s) => ({ ...s, entrance: quantizePoint(p) }), true), [edit]),
     dragRoads: useCallback((r: HandRoads) => setRoads(r, true), [setRoads]),
     dropSideRoad: useCallback((r: HandRoads) => sideRoadAdded(r, true), [sideRoadAdded]),
-    mapZones: useMemo(() => restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })), [restrictions]),
+    /** Every piece of land kept clear, whoever marked it. Flooding is drawn by itself. */
+    mapZones: useMemo(
+      () => [
+        ...restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })),
+        ...pipes.flatMap((p) => clearStrips(p).map((polygon) => ({ polygon, bars: "buildings" as const, quiet: true }))),
+        ...keepOffLand(hits).map((z) => ({ polygon: z.polygon, bars: "everything" as const, quiet: true })),
+      ],
+      [restrictions, pipes, hits]
+    ),
+    removePipe: (i: number) => edit((s) => ({ ...s, pipes: s.pipes.filter((_, n) => n !== i) })),
     setFloodZone: (id: FloodZoneId, noHomes: boolean) => edit((s) => ({ ...s, floodOverrides: { ...s.floodOverrides, [id]: noHomes } })),
     removeZone: (i: number) => edit((s) => ({ ...s, restrictions: s.restrictions.filter((_, n) => n !== i) })),
     entrance: entranceShown,
@@ -453,7 +495,7 @@ export function useSite() {
     /** Homes this site would have at the density of approved schemes nearby. */
     approvedRange: hasSite ? { ...density, homesLow: Math.round(areaHa * density.low), homesHigh: Math.round(areaHa * density.high) } : null,
     openPercent: useMemo(() => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null), [output, boundary]),
-    checks,
+    checks: ruleChecks,
     rules,
     crossed,
     steep,
@@ -513,6 +555,7 @@ export function useSite() {
             boundary: e.boundary,
             entrance: e.entrance,
             floodOverrides: {},
+            pipes: [],
             restrictions: e.zones.map((z) => ({ ...z, label: z.bars === "buildings" ? "No homes here" : "Nothing here", hardness: "hard", reason: "choice" })),
           }),
         });

@@ -5,7 +5,7 @@
 // browser's own print, so there is nothing to install and nothing leaves
 // the user's computer.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { homeName } from "@/copy/homes";
 import { getComplianceCopy } from "@/copy/labels";
@@ -28,9 +28,9 @@ const MM_TO_PX = 96 / 25.4;
 const PRINT_DPI = 200;
 
 export function Report({ s, title, preparedBy, onClose }: { s: Site; title: string; preparedBy: string; onClose: () => void }) {
-  const { boundary, restrictions } = s.site;
+  const { boundary } = s.site;
   const layout = s.output!.layout;
-  const zones = useMemo(() => restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })), [restrictions]);
+  const zones = s.mapZones;
   const e = extentOf(boundary);
   const scale = SCALES.find((n) => (e.width * 1000) / n <= PLAN.width - 14 && (e.height * 1000) / n <= PLAN.height - 14) ?? SCALES[SCALES.length - 1];
   const frameM = { width: (PLAN.width * scale) / 1000, height: (PLAN.height * scale) / 1000 };
@@ -285,7 +285,7 @@ function Land({ s }: { s: Site }) {
           ["In a flood zone", l.flood.anyPct < 0.5 ? "None mapped" : `${Math.round(l.flood.anyPct)}% of the site`],
         ] as [string, string][])
       : [["Slope and flooding", "Not checked"] as [string, string]]),
-    ["Kept clear by hand", s.site.restrictions.length === 0 ? "Nothing marked" : `${s.site.restrictions.length} marked`],
+    ["Kept clear by hand", s.site.restrictions.length + s.site.pipes.length === 0 ? "Nothing marked" : `${s.site.restrictions.length + s.site.pipes.length} marked`],
   ];
   return (
     <dl className="grid grid-cols-2 gap-x-8">

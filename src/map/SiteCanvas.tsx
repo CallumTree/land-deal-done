@@ -10,6 +10,8 @@ import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import type { Pipe } from "@/lib/pipes";
+import { VIEW_NEEDED, type EntranceView } from "@/lib/roads/entranceView";
 import { lessMotion } from "@/ui/motion";
 import { arrivalOf } from "./drawing/arrival";
 import { drawSite } from "./drawing/siteDrawing";
@@ -23,11 +25,13 @@ type OlVectorSource = import("ol/source/Vector").default;
 type OlVectorLayer = import("ol/layer/Vector").default;
 
 /** What clicks on the map are placing, if anything. */
-export type Drawing = "boundary" | "zone" | null;
+export type Drawing = "boundary" | "zone" | "pipe" | null;
 
 export interface MapZone {
   polygon: BNGPolygon;
   bars: RestrictionBars;
+  /** One of several pieces making up one shape, so its own outline would only confuse. */
+  quiet?: boolean;
 }
 
 /** A flood zone to draw: polygons with holes, clipped to the site. */
@@ -106,6 +110,9 @@ interface SiteCanvasProps {
   editable: boolean;
   zones: MapZone[];
   floodZones: MapFloodZone[];
+  pipes: Pipe[];
+  /** What a driver pulling out can see, while the site is being worked on. */
+  viewOut: EntranceView | null;
   onBoundaryChange: (boundary: BNGPolygon) => void;
   /** The entrance was dragged; already on the edge of the site. */
   onEntranceChange: (entrance: BNGPoint) => void;
@@ -171,7 +178,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -452,7 +459,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, viewOut, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
         const c = mapPalette(theme);
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
@@ -504,9 +511,21 @@ export function SiteCanvas(props: SiteCanvasProps) {
         }
 
         // Land kept clear: open hatching for "no homes", close for "nothing".
-        const zoneStyle = (bars: RestrictionBars) =>
-          new Style({ fill: new Fill({ color: hatch(c.keepClear, 1, bars === "buildings" ? 10 : 6) }), stroke: new Stroke({ color: c.keepClear, width: 1.5, lineDash: [6, 4] }) });
-        for (const z of zones) paint([z.polygon], zoneStyle(z.bars));
+        const zoneStyle = ({ bars, quiet }: MapZone) =>
+          new Style({ fill: new Fill({ color: hatch(c.keepClear, 1, bars === "buildings" ? 10 : 6) }), stroke: quiet ? undefined : new Stroke({ color: c.keepClear, width: 1.5, lineDash: [6, 4] }) });
+        for (const z of zones) paint([z.polygon], zoneStyle(z));
+        const stroke = (points: BNGPoint[], style: InstanceType<typeof Style>) => {
+          const f = new Feature(new LineString(points));
+          f.setStyle(style);
+          source.addFeature(f);
+        };
+        // A sewer is dashes and dots, a water main a plain line, as on a utility plan.
+        for (const p of pipes) stroke(p.line, new Style({ stroke: new Stroke({ color: c.keepClear, width: 2.5, lineDash: p.kind === "sewer" ? [10, 4, 2, 4] : undefined }) }));
+        if (viewOut && shape && !drawing) {
+          for (const [to, m] of [[viewOut.left, viewOut.leftM], [viewOut.right, viewOut.rightM]] as const) {
+            stroke([viewOut.eye, to], new Style({ stroke: new Stroke({ color: m < VIEW_NEEDED[0].m ? c.tight : c.keepClear, width: 1.5, lineDash: [3, 4] }) }));
+          }
+        }
 
         const redLine = [new Style({ stroke: new Stroke({ color: c.handleRim, width: 5 }) }), new Style({ stroke: new Stroke({ color: c.siteLine, width: 2.5 }) })];
         if (hasSite && drawing !== "boundary") paint([b], redLine);
@@ -522,12 +541,12 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
         if (drawing && draft.length > 0) {
           const colour = drawing === "boundary" ? c.siteLine : c.keepClear;
-          if (draft.length >= 3) paint([draft], fill(drawing === "boundary" ? c.siteWash : (hatch(c.keepClear, 1, 10) as string)));
+          if (draft.length >= 3 && drawing !== "pipe") paint([draft], fill(drawing === "boundary" ? c.siteWash : (hatch(c.keepClear, 1, 10) as string)));
           const f = new Feature(new LineString(draft));
           f.setStyle(new Style({ stroke: new Stroke({ color: colour, width: 2.5 }) }));
           source.addFeature(f);
           draft.forEach((p, i) => {
-            const first = i === 0 && draft.length >= 3;
+            const first = i === 0 && draft.length >= 3 && drawing !== "pipe";
             const point = new Feature(new Point(p));
             // The first point grows once clicking it would close the shape.
             point.setStyle(first ? dot(8, c.handleRim, colour, 3, 2) : dot(4.5, colour, c.handleRim, 1.5, 1));
@@ -567,7 +586,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
           onTap();
           if (!drawing) return;
           const near = (p: BNGPoint | undefined, px: number) => p !== undefined && pxBetween(p, evt.pixel) <= px;
-          if (draft.length >= 3 && (near(draft[0], 14) || near(draft[draft.length - 1], 6))) onDraftFinish();
+          const pipe = drawing === "pipe";
+          if (draft.length >= (pipe ? 2 : 3) && ((!pipe && near(draft[0], 14)) || near(draft[draft.length - 1], 6))) onDraftFinish();
           else if (!near(draft[draft.length - 1], 6)) onDraftPoint([evt.coordinate[0], evt.coordinate[1]]);
         }),
         map.on("singleclick", (evt) => {
@@ -579,7 +599,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           const { drawing, draft, theme } = propsRef.current;
           if (!drawing || draft.length === 0 || evt.dragging) return rubberSource.clear();
           const c = mapPalette(theme);
-          const closing = draft.length >= 3 && pxBetween(draft[0], evt.pixel) <= 14;
+          const closing = drawing !== "pipe" && draft.length >= 3 && pxBetween(draft[0], evt.pixel) <= 14;
           const f = new Feature(new LineString([draft[draft.length - 1], closing ? draft[0] : evt.coordinate]));
           f.setStyle(new Style({ stroke: new Stroke({ color: drawing === "boundary" ? c.siteLine : c.keepClear, width: 1.5, lineDash: [6, 5] }) }));
           rubberSource.clear();
@@ -612,7 +632,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
+  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
 
   useEffect(() => {
     if (!map || !view) return;

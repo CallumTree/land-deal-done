@@ -1,0 +1,228 @@
+// What each thing found on the land means, in plain words. Only what a
+// source says; a cost is given only where someone has published one.
+
+import type { BNGPolygon, Restriction } from "@/engine/types";
+import type { CheckId, Hit, Nation, SiteChecks } from "./types";
+
+export interface Finding {
+  id: CheckId;
+  title: string;
+  /** Permission can't be given, or is normally refused, until this is dealt with. */
+  couldStop: boolean;
+  means: string;
+  /** What to get, and who from. Goes on the list of surveys and reports. */
+  needs?: string;
+  cost?: string;
+  source: { name: string; url: string };
+}
+
+/** Homes, gardens and roads all keep off these. */
+const KEEP_OFF: CheckId[] = ["wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "common-land"];
+
+export const keepOffLand = (hits: Hit[]): Restriction[] =>
+  hits.flatMap((h) =>
+    KEEP_OFF.includes(h.id) ? (h.cover ?? []).map((polygon: BNGPolygon) => ({ polygon, label: `Nothing here: ${TITLES[h.id].toLowerCase()}`, hardness: "hard" as const, reason: "policy" as const, bars: "everything" as const })) : []
+  );
+
+export const TITLES: Record<CheckId, string> = {
+  "nitrogen": "Nitrogen limits",
+  "phosphorus": "Phosphorus limits",
+  "water-source": "Drinking water source",
+  "wildlife-europe": "Protected wildlife site",
+  "wildlife-uk": "Site of special scientific interest",
+  "ancient-woodland": "Ancient woodland",
+  "protected-trees": "Protected trees",
+  "monument": "Ancient monument",
+  "listed": "Listed building",
+  "conservation-area": "Conservation area",
+  "historic-park": "Historic park or garden",
+  "national-park": "National park",
+  "national-landscape": "National landscape",
+  "green-belt": "Green belt",
+  "best-farmland": "Good farmland",
+  "common-land": "Common land",
+  "old-landfill": "Old landfill",
+  "radon": "Radon gas",
+};
+
+/** Worst first, which is also the order they're shown in. */
+const ORDER: CheckId[] = [
+  "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
+  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "radon",
+];
+
+const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const nature = (n: Nation) => (n === "W" ? "Natural Resources Wales" : "Natural England");
+const heritage = (n: Nation) => (n === "W" ? "Cadw" : "Historic England");
+
+const WALES_MAPS = "https://datamap.gov.wales";
+const PLANNING_DATA = { name: "Planning Data, gov.uk", url: "https://www.planning.data.gov.uk" };
+const welshOr = (n: Nation, name: string) => (n === "W" ? { name, url: WALES_MAPS } : PLANNING_DATA);
+
+function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
+  const named = h.names.length > 0 ? listed(h.names) : null;
+  const near = `within ${h.withinM} m`;
+  switch (h.id) {
+    case "nitrogen":
+    case "phosphorus": {
+      const what = h.id === "nitrogen" ? (n === "W" ? "nitrogen" : "nitrogen or phosphorus") : "phosphorus";
+      return {
+        couldStop: true,
+        means: `Water from here drains to ${named ?? "a protected river or estuary"}, which already has too much ${what} in it. The council can’t approve new homes unless they add none overall.`,
+        needs: `A nutrient budget for the homes, and an agreed way to cancel out what they add. Ask the council what it accepts before you buy.`,
+        cost: n === "W" ? "Credits have cost about £2,500 to £7,000 a home in England. Wales has no published price yet." : "Credits have cost about £2,500 to £7,000 a home.",
+        source: n === "W" ? { name: h.id === "nitrogen" ? "Natural Resources Wales, marine catchments needing nitrogen neutrality" : "Natural Resources Wales, phosphorus sensitive catchments", url: WALES_MAPS } : PLANNING_DATA,
+      };
+    }
+    case "water-source": {
+      const inner = h.grade === "1";
+      return {
+        couldStop: false,
+        means: inner
+          ? "This is the inner zone round a public water supply. Rain and waste from the site mustn’t reach it, so soakaways, deep piling and septic tanks may be refused."
+          : "The ground here feeds a public water supply further off, so where rain drains to will be looked at closely.",
+        needs: "A drainage design that says how the water is cleaned before it soaks away, and how the ground is protected while you build.",
+        source: n === "W" ? { name: "Natural Resources Wales, source protection zones", url: WALES_MAPS } : { name: "Environment Agency, source protection zones", url: "https://environment.data.gov.uk" },
+      };
+    }
+    case "wildlife-europe":
+    case "wildlife-uk":
+      return h.onSite
+        ? {
+            couldStop: true,
+            means: `Part of the site is in ${named ?? "a protected wildlife site"}. The design keeps off it. Building next to it can still be refused if it does harm.`,
+            needs: `An ecologist’s report on the effect, agreed with ${nature(n)}.`,
+            source: welshOr(n, "Natural Resources Wales, protected sites"),
+          }
+        : {
+            couldStop: false,
+            means: `${named ?? "A protected wildlife site"} is ${near}. ${nature(n)} will want to know that building here won’t harm it.`,
+            needs: `An ecologist’s report that covers the effect on it, drainage included.`,
+            source: welshOr(n, "Natural Resources Wales, protected sites"),
+          };
+    case "ancient-woodland":
+      return {
+        couldStop: false,
+        means: h.onSite
+          ? "Some of the site is ancient woodland, which can’t be replaced, so building on it is nearly always refused. The design keeps at least 15 m away."
+          : `There’s ancient woodland ${near}. Homes, gardens and roads need to stay at least 15 m from it, and further where roots or drainage could suffer.`,
+        needs: "A tree survey that shows the roots and the gap you’re leaving.",
+        source: welshOr(n, "Natural Resources Wales, ancient woodland inventory 2021"),
+      };
+    case "protected-trees":
+      return {
+        couldStop: false,
+        means: "Trees here have a preservation order. They can’t be cut back or felled without the council’s consent. Mark them as “Nothing here” so the design goes round them.",
+        needs: "A tree survey, with the roots drawn on the layout.",
+        source: PLANNING_DATA,
+      };
+    case "monument":
+      return {
+        couldStop: h.onSite,
+        means: h.onSite
+          ? `${named ?? "An ancient monument"} is on the site. It’s a crime to disturb it without consent. The design keeps off it.`
+          : `${named ?? "An ancient monument"} is ${near}. What you can see from it, and of it, counts when the council decides.`,
+        needs: `An archaeologist’s report. ${heritage(n)} will be asked for its view.`,
+        source: welshOr(n, "Cadw, scheduled monuments"),
+      };
+    case "listed":
+      return {
+        couldStop: false,
+        means: h.onSite
+          ? `${named ?? "A listed building"} is on the site. Changing or removing it needs its own consent.`
+          : `${named ?? "A listed building"} ${h.names.length > 1 ? "are" : "is"} ${near}. The council has to give weight to how the homes affect ${h.names.length > 1 ? "their" : "its"} setting.`,
+        needs: "A heritage statement.",
+        source: welshOr(n, "Cadw, listed buildings"),
+      };
+    case "conservation-area":
+      return {
+        couldStop: false,
+        means: h.onSite ? `The site is in the ${named ?? "local"} conservation area. New homes have to suit it, so materials and design get far more attention.` : `The ${named ?? "local"} conservation area is ${near}, so the look of the homes will matter more than usual.`,
+        needs: h.onSite ? "A heritage statement, and drawings of how the homes will look from the street." : undefined,
+        source: welshOr(n, "Welsh councils, conservation areas"),
+      };
+    case "historic-park":
+      return {
+        couldStop: false,
+        means: `${named ?? "A registered historic park or garden"} is ${h.onSite ? "on the site" : near}. The council will look at the effect on it.`,
+        needs: "A heritage statement.",
+        source: welshOr(n, "Cadw, registered parks and gardens"),
+      };
+    case "national-park":
+      return {
+        couldStop: false,
+        means: `The site is in ${named ?? "a national park"}. The park decides applications, not the council, and it has its own plan and rules. Big schemes are normally refused.`,
+        needs: "A landscape report, and a talk with the park’s planners first.",
+        source: welshOr(n, "Natural Resources Wales, national parks"),
+      };
+    case "national-landscape":
+      return {
+        couldStop: false,
+        means: `The site is in ${named ?? "a national landscape"}. Its natural beauty carries great weight, and big schemes are normally refused.`,
+        needs: "A landscape report.",
+        source: welshOr(n, "Natural Resources Wales, areas of outstanding natural beauty"),
+      };
+    case "green-belt":
+      return {
+        couldStop: true,
+        means: "The site is in the green belt, where new homes are normally refused. There are exceptions, such as filling a gap in a village or building on “grey belt”.",
+        needs: "A planning consultant’s view on whether an exception fits, before you spend anything else.",
+        source: PLANNING_DATA,
+      };
+    case "best-farmland":
+      return {
+        couldStop: false,
+        means: `Wales’s map predicts some of this is its best farmland (grade ${h.grade}). Councils try to build on poorer land first, unless the site is already in the local plan for homes.`,
+        needs: "A soil survey to find the true grade.",
+        source: { name: "Welsh Government, predictive farmland map", url: WALES_MAPS },
+      };
+    case "common-land":
+      return {
+        couldStop: true,
+        means: "Some of the site is registered common land. People have rights over it and it can’t be built on without a separate consent. The design keeps off it.",
+        needs: "A solicitor’s check of the commons register.",
+        source: { name: "Rural Payments Wales, common land", url: WALES_MAPS },
+      };
+    case "old-landfill":
+      return {
+        couldStop: false,
+        means: `${named ? `An old tip (${named})` : "An old tip"} is ${h.onSite ? "on the site" : near}. Gas can travel through the ground from buried waste.`,
+        needs: "A ground and gas investigation. It may mean gas-proof floors, or waste to dig out.",
+        source: { name: "Natural Resources Wales, historic landfill sites", url: WALES_MAPS },
+      };
+    case "radon": {
+      const full = h.grade === "10 to 30%" || h.grade === "over 30%";
+      const basic = h.grade === "3 to 5%" || h.grade === "5 to 10%";
+      return {
+        couldStop: false,
+        means: `Up to ${h.grade!.replace(/^over 30%$/, "100%").replace(/^.* to /, "")} of homes round here have too much of this natural gas. ${
+          full ? "New homes need full protection: a sealed floor, and a sump that can be switched on." : basic ? "New homes need basic protection: a sealed floor." : "New homes don’t normally need protection at that level."
+        }`,
+        needs: full || basic ? "A radon report for the exact site, which building control will ask for." : undefined,
+        source: { name: "British Geological Survey and UK Health Security Agency, radon map", url: "https://www.ukradon.org" },
+      };
+    }
+  }
+}
+
+export function findings(checks: SiteChecks): Finding[] {
+  return checks.hits
+    .filter((h) => !(h.id === "radon" && h.grade === "1 to 3%"))
+    .sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id))
+    .map((h) => ({ id: h.id, title: TITLES[h.id], ...explain(h, checks.nation) }));
+}
+
+/** What no open map can tell us, and who can. */
+export function notChecked(nation: Nation): { what: string; ask: string; url?: string }[] {
+  return [
+    { what: "Sewers and water mains", ask: nation === "W" ? "Ask Welsh Water for its map of the site, then draw any pipes in above." : "Ask your water company for its map of the site, then draw any pipes in above." },
+    { what: "Gas, electric and phone cables", ask: "Search is free.", url: "https://www.lsbud.co.uk" },
+    { what: "Public footpaths", ask: "The council keeps the official map. A path can be moved, but only by an order." },
+    ...(nation === "E" ? [] : [{ what: "Protected trees", ask: "Ask the council whether any have a preservation order." }]),
+    { what: "Old mines", ask: "The Mining Remediation Authority’s map is free to look at.", url: "https://www.gov.uk/guidance/using-coal-mining-information" },
+    { what: "Bats, newts, badgers and birds", ask: "Only an ecologist on the land can say. Surveys have seasons: miss one and you can wait a year." },
+    { what: "What the ground is like", ask: "Needs trial holes, which also show if rain will soak away." },
+    ...(nation === "E" ? [{ what: "Green belt, trees and conservation areas in some councils", ask: "Not every English council has put its maps online yet, so ask." }, { what: "Common land and old landfill", ask: "Not on the maps we read for England yet." }] : []),
+    ...(nation === "S" ? [{ what: "Everything but radon", ask: "We don’t read Scotland’s maps yet." }] : []),
+  ];
+}

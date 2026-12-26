@@ -11,6 +11,7 @@ import { GridRulers, ScaleAndNorth } from "@/map/MapFrame";
 import { OS_CREDIT } from "@/map/osTiles";
 import type { PlanView } from "@/map/Scene3D";
 import { SiteCanvas } from "@/map/SiteCanvas";
+import { CLEAR_M, PIPE_NAME } from "@/lib/pipes";
 import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
 import { gbpShort, hectares } from "@/ui/format";
 import { Icon, Mark, type IconName } from "@/ui/icons";
@@ -107,6 +108,8 @@ function Tool() {
               editable={editable}
               zones={s.mapZones}
               floodZones={s.mapFloodZones}
+              pipes={s.site.pipes}
+              viewOut={s.viewOut}
               onBoundaryChange={s.moveBoundary}
               onEntranceChange={s.moveEntrance}
               roads={s.roads}
@@ -314,14 +317,20 @@ function Hint({ s, saving }: { s: Site; saving: Saving }) {
       n === 0
         ? draw.kind === "boundary"
           ? "Find your land, then click round its edge"
-          : `Click round the land where there’s ${draw.bars === "buildings" ? "no homes" : "nothing"} allowed`
-        : n < 3
+          : draw.pipe
+            ? `Click along the ${PIPE_NAME[draw.pipe].toLowerCase()}, from one side of the site to the other`
+            : `Click round the land where there’s ${draw.bars === "buildings" ? "no homes" : "nothing"} allowed`
+        : draw.pipe
+          ? n < 2
+            ? "Keep clicking along it"
+            : `Homes will keep ${CLEAR_M[draw.pipe]} m away each side`
+          : n < 3
           ? "Keep clicking round the edge"
           : `${hectares(draw.areaM2)} ha. Click the first point to close it`;
     buttons = (
       <>
         {n > 0 && <Button onClick={draw.undo}>Undo point</Button>}
-        {n >= 3 && (
+        {draw.canFinish && (
           <Button kind="primary" onClick={draw.finish}>
             Finish
           </Button>

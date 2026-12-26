@@ -28,7 +28,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, checks = null as object | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -46,6 +46,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   await context.route("**/api/site-layers**", (r) =>
     r.fulfill({ json: { status: "ok", siteAreaM2: 9000, elevation: { minM: 40, maxM: 44 }, slope: { steeperThan1in15Pct: 2, steeperThan1in10Pct: 0 }, flood: { anyPct: 0, zones: [] }, sources: { lidar: { name: "LiDAR", date: "2022" }, flood: { name: "Flood map", date: "2026" } } } })
   );
+  await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks ?? { status: "unavailable" } }));
   if (!webgl) {
     await context.addInitScript(() => {
       const real = HTMLCanvasElement.prototype.getContext;
@@ -290,6 +291,45 @@ await test("land marked as off limits is kept, listed and can be removed", async
   assert.equal(await zones.count(), had + 1);
   await zones.last().click();
   assert.equal(await zones.count(), had);
+});
+
+await test("what the open maps find is said in plain words, and so is what they can't", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByText("Nitrogen limits could hold this up").waitFor();
+  await page.getByText("Nitrogen limits", { exact: true }).click();
+  await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
+  await page.getByText("1 map didn’t answer").waitFor();
+  await page.getByText("What we can’t check for you").click();
+  await page.getByText("Only an ecologist on the land can say.").waitFor();
+}, {
+  checks: { status: "ok", nation: "W", hits: [{ id: "nitrogen", onSite: true, withinM: 0, names: ["Milford Haven Inner"] }, { id: "radon", onSite: true, withinM: 0, names: [], grade: "10 to 30%" }], clear: ["monument", "listed"], failed: ["common-land"] },
+});
+
+await test("maps that don't answer are never taken for good news", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByText("don’t take it that the land is clear").waitFor();
+});
+
+await test("a sewer drawn across the site keeps homes off it, and can be removed", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Site" }).click();
+  const before = await homes(page);
+  await page.getByRole("button", { name: /^Sewer/ }).click();
+  const box = (await page.locator("main").boundingBox())!;
+  await page.mouse.click(box.x + 300, box.y + 300);
+  await page.getByText("Keep clicking along it").waitFor();
+  await page.mouse.click(box.x + 700, box.y + 560);
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByText("homes 3.5 m away").waitFor();
+  await settled(page);
+  assert.ok((await homes(page)) <= before);
+  await page.getByRole("button", { name: "Remove: Sewer" }).click();
+  await page.getByText("homes 3.5 m away").waitFor({ state: "detached" });
 });
 
 await test("a shared link opens the same homes for someone else", async (page) => {

@@ -7,6 +7,8 @@ import { RoadsSvg } from "@/map/PlanSvg";
 import { Block, Button, IconButton, Line, Note, Switch } from "@/ui/controls";
 import { acres, hectares } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
+import { CLEAR_M, PIPE_NAME, pipeLengthM } from "@/lib/pipes";
+import { HoldUps, ViewOut } from "./HoldUps";
 import { PlaceSearch } from "./PlaceSearch";
 import type { Site } from "./useSite";
 
@@ -58,7 +60,7 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
 
 function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
   const layers = s.siteLayers;
-  const { restrictions, floodOverrides } = s.site;
+  const { restrictions, pipes, floodOverrides } = s.site;
   return (
     <>
       <Block
@@ -116,17 +118,14 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             <Note kind="warn">We don’t hold {s.place!.council}’s own rules yet. The layout follows national standards plus Pembrokeshire’s parking and home sizes.</Note>
           </div>
         )}
-        {!s.elsewhere && s.place?.nationalPark && (
-          <div className="mt-2">
-            <Note kind="warn">This looks to be in {s.place.nationalPark}, which has its own planning authority and its own rules.</Note>
-          </div>
-        )}
         {s.tooBigToTrust && (
           <div className="mt-2">
             <Note kind="warn">We’ve checked layouts against approved plans up to 5 ha. Treat anything bigger as a first look.</Note>
           </div>
         )}
       </Block>
+
+      <HoldUps s={s} />
 
       {s.floodZones.length > 0 && (
         <Block title="Keep homes off flood land">
@@ -146,8 +145,8 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
       )}
 
       <Block title="Land you can’t build on">
-        <p className="mb-3 text-ink-2">We can’t see trees, pipes or pumping stations. Mark any you know about and the design works round them.</p>
-        {restrictions.length > 0 && (
+        <p className="mb-3 text-ink-2">No map shows trees, pipes or pumping stations. Mark any you know about and the design works round them.</p>
+        {restrictions.length + pipes.length > 0 && (
           <ul className="mb-3 divide-y divide-rule border-y border-rule">
             {restrictions.map((z, i) => (
               <li key={i} className="flex items-center justify-between">
@@ -158,10 +157,21 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
                 <IconButton icon="bin" label={`Remove: ${z.label}`} className="-mr-2" onClick={() => s.removeZone(i)} />
               </li>
             ))}
+            {pipes.map((p, i) => (
+              <li key={`pipe ${i}`} className="flex items-center justify-between">
+                <span>
+                  <span className="font-medium">{PIPE_NAME[p.kind]}</span>
+                  <span className="text-ink-2">, {Math.round(pipeLengthM(p))} m, homes {CLEAR_M[p.kind]} m away</span>
+                </span>
+                <IconButton icon="bin" label={`Remove: ${PIPE_NAME[p.kind]}`} className="-mr-2" onClick={() => s.removePipe(i)} />
+              </li>
+            ))}
           </ul>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <ZoneButton title="No homes here" note="A sewer or pipe. Roads and gardens can cross it." onClick={() => { s.draw.startZone("buildings"); onLeave(); }} />
+          <ZoneButton title="Sewer" note="Click along it. Homes keep 3.5 m away." onClick={() => { s.draw.startPipe("sewer"); onLeave(); }} />
+          <ZoneButton title="Water main" note="Click along it. Homes keep 4.5 m away." onClick={() => { s.draw.startPipe("main"); onLeave(); }} />
+          <ZoneButton title="No homes here" note="Roads and gardens can still cross it." onClick={() => { s.draw.startZone("buildings"); onLeave(); }} />
           <ZoneButton title="Nothing here" note="Trees, a pond, a pumping station." onClick={() => { s.draw.startZone("everything"); onLeave(); }} />
         </div>
       </Block>
@@ -172,6 +182,11 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             ? "We picked the entrance that fits best. If the real one is somewhere else, drag the blue dot there."
             : "Drag the blue dot to move the entrance."}
         </p>
+        {s.viewOut && (
+          <div className="mt-3 border-t border-rule pt-3">
+            <ViewOut view={s.viewOut} />
+          </div>
+        )}
       </Block>
 
       {layers.status === "ok" && (

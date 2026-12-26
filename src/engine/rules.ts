@@ -102,9 +102,12 @@ export function footprintM(houseType: HouseTypeId, giaM2: number): { widthM: num
  * Outside size of a single garage, m. Councils commonly count one as a
  * parking space only from 3.0m x 6.0m inside (e.g. Monmouthshire,
  * Buckinghamshire, New Forest); 0.2m of wall each side makes 3.4m x 6.4m.
- * The garages at Beaconing Fields (18/0503/PA) measure about 3.4m wide.
+ * The garages at Beaconing Fields (18/0503/PA) measure about 3.4m wide. Some
+ * councils ask for more: see garageInsideWidthM in their pack.
  */
-export const GARAGE_WIDTH_M = 3.4;
+const GARAGE_INSIDE_WIDTH_M = 3;
+const GARAGE_WALL_M = 0.2;
+export const garageWidthM = (localInsideM: number | undefined) => (localInsideM ?? GARAGE_INSIDE_WIDTH_M) + 2 * GARAGE_WALL_M;
 export const GARAGE_DEPTH_M = 6.4;
 
 /** Homes that stand alone get a garage when garages are asked for; terraces and semis don't (the pattern at Beaconing Fields). */

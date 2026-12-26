@@ -1,0 +1,134 @@
+// What the app says about a piece of land, from recorded map answers, and
+// the two things it works out for itself: the strip along a pipe and the
+// view out of the way in. Runs offline.
+//
+// Run with: npm run test:site-checks
+
+import assert from "node:assert/strict";
+import { generateLayout, geo } from "../src/engine";
+import type { BNGPoint, BNGPolygon } from "../src/engine/types";
+import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
+import { entranceView } from "../src/lib/roads/entranceView";
+import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
+import { findings, keepOffLand, notChecked } from "../src/lib/siteChecks/what";
+import { coverOf } from "../src/lib/siteChecks/server/wfs";
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+    console.log(`PASS  ${name}`);
+  } catch (err) {
+    console.log(`FAIL  ${name}`);
+    console.log(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  }
+}
+const SITE: BNGPolygon = [[1000, 1000], [1100, 1000], [1100, 1080], [1000, 1080]];
+const hit = (id: Hit["id"], more: Partial<Hit> = {}): Hit => ({ id, onSite: true, withinM: 0, names: [], ...more });
+const checks = (hits: Hit[], nation: SiteChecks["nation"] = "W"): SiteChecks => ({ status: "ok", nation, hits, clear: [], failed: [] });
+
+test("everything the maps can find is explained, in every nation, on the site and near it", () => {
+  for (const nation of ["W", "E", "S"] as const) {
+    for (const id of CHECK_IDS) {
+      for (const onSite of [true, false]) {
+        const [f] = findings(checks([hit(id, { onSite, withinM: onSite ? 0 : 250, grade: id === "radon" ? "10 to 30%" : "2" })], nation));
+        assert.ok(f && f.means.length > 40 && f.source.url.startsWith("https://"), id);
+        assert.ok(!/undefined|null|NaN/.test(JSON.stringify(f)), `${id}: ${f.means}`);
+      }
+    }
+    assert.ok(notChecked(nation).length >= 5);
+  }
+});
+
+test("what could stop a scheme comes first, and nitrogen is one of them", () => {
+  const found = findings(checks([hit("radon", { grade: "10 to 30%" }), hit("water-source", { grade: "1" }), hit("nitrogen", { names: ["Milford Haven Inner"] })]));
+  assert.deepEqual(found.map((f) => f.id), ["nitrogen", "water-source", "radon"]);
+  assert.deepEqual(found.map((f) => f.couldStop), [true, false, false]);
+  assert.match(found[0].means, /Milford Haven Inner/);
+  assert.match(found[1].means, /inner zone/);
+  assert.match(found[2].means, /full protection/);
+});
+
+test("radon is only raised where homes need protecting", () => {
+  assert.equal(findings(checks([hit("radon", { grade: "1 to 3%" })])).length, 0);
+  assert.match(findings(checks([hit("radon", { grade: "5 to 10%" })]))[0].means, /basic protection/);
+});
+
+test("the design keeps off woodland and the 15m round it, and not off a mere nitrogen catchment", () => {
+  const wood = { properties: {}, geometry: { type: "Polygon", coordinates: [[[1090, 1020], [1130, 1020], [1130, 1060], [1090, 1060], [1090, 1020]]] } };
+  const cover = coverOf([wood], SITE, 15);
+  const land = keepOffLand([hit("ancient-woodland", { cover }), hit("nitrogen", { cover })]);
+  const covers = (p: BNGPoint) => land.some((z) => geo.pointInPolygon(p, z.polygon));
+  assert.ok(covers([1095, 1040]) && covers([1076, 1040]) && !covers([1073, 1040]));
+  assert.equal(land.length, cover.length);
+  const { layout } = generateLayout(SITE, [1010, 1000], { localAuthority: "pembrokeshire", restrictions: land, quality: "full", roadsOutside: [] });
+  assert.ok(layout.plots.length > 0);
+  for (const p of layout.plots) for (const z of land) assert.ok(!geo.convexPolygonsOverlap(p.plotBng, z.polygon), `${p.id} is in the wood's margin`);
+});
+
+const PIPE: Pipe = { kind: "sewer", line: [[1000, 1030], [1060, 1034], [1100, 1070]] };
+test("the strip along a pipe reaches the whole distance each side, bends included", () => {
+  const strips = clearStrips(PIPE);
+  assert.equal(strips.length, 2);
+  for (const [i, b] of PIPE.line.slice(1).entries()) {
+    const a = PIPE.line[i];
+    for (let t = 0; t <= 1; t += 0.05) {
+      for (let turn = 0; turn < 6.28; turn += 0.2) {
+        const p: BNGPoint = [a[0] + (b[0] - a[0]) * t + Math.cos(turn) * (CLEAR_M.sewer - 0.05), a[1] + (b[1] - a[1]) * t + Math.sin(turn) * (CLEAR_M.sewer - 0.05)];
+        assert.ok(strips.some((s) => geo.pointInPolygon(p, s)), `missed ${p}`);
+      }
+    }
+  }
+});
+
+test("homes keep clear of a pipe, and still fit", () => {
+  const { layout } = generateLayout(SITE, [1050, 1000], { localAuthority: "pembrokeshire", restrictions: pipeRestrictions([PIPE]), garages: true, quality: "full", roadsOutside: [] });
+  assert.ok(layout.plots.length >= 4, `${layout.plots.length} homes`);
+  for (const p of layout.plots) {
+    for (const wall of [p.footprintBng, ...(p.garageBng ? [p.garageBng] : [])]) {
+      const gap = Math.min(...PIPE.line.slice(1).map((b, i) => geo.minDistanceBetweenPolygons(wall, [PIPE.line[i], b, b])));
+      assert.ok(gap >= CLEAR_M.sewer - 0.01, `${p.id} is ${gap.toFixed(2)}m from the sewer`);
+    }
+  }
+});
+
+// A road 6m wide along the south of the site, 1m off the red line.
+const road = (x0: number, x1: number): BNGPolygon[] => [[[x0, 993], [x1, 993], [x1, 999], [x0, 999]]];
+test("a way in at the middle of a long straight side sees all the way both ways", () => {
+  const v = entranceView([1050, 1000], [[900, 1000], [1200, 1000], [1200, 1080], [900, 1080]], [road(800, 1300)])!;
+  assert.ok(v.leftM >= 79 && v.rightM >= 79 && v.suitsMph === 37, JSON.stringify(v));
+});
+
+test("next door's land cuts the view short, on the side it's on", () => {
+  // 6m from the corner. Past it a pavement's width is highway, and the line of sight needs more than that beyond 36m.
+  const v = entranceView([1006, 1000], SITE, [road(800, 1300)])!;
+  // Facing the road, which is south, left is along the site and right is past next door.
+  assert.ok(v.leftM >= 79 && v.rightM >= 30 && v.rightM <= 40 && v.suitsMph === 20, JSON.stringify(v));
+});
+
+test("a wide verge in front of the site is taken to carry on past it", () => {
+  const v = entranceView([1006, 1000], SITE, [[[[800, 990], [1300, 990], [1300, 996], [800, 996]]]])!;
+  assert.ok(v.rightM >= 79, JSON.stringify(v));
+});
+
+test("a wall of somebody else's land 1m from the kerb blocks a corner entrance", () => {
+  // The site is a finger 8m wide reaching a road that bends away round next door.
+  const finger: BNGPolygon = [[1000, 1000], [1008, 1000], [1008, 1060], [1000, 1060]];
+  const bend: BNGPolygon[] = [[[1000, 999], [1008, 999], [1030, 1012], [1033, 1007], [1010, 993], [998, 993], [975, 1007], [978, 1012]]];
+  const v = entranceView([1004, 1000], finger, [bend])!;
+  assert.ok(v.leftM < 25 && v.rightM < 25 && v.suitsMph === null, JSON.stringify(v));
+});
+
+test("a side road opposite the walk along the kerb doesn't end the view", () => {
+  const withGap: BNGPolygon[][] = [road(800, 1060), [[[1060, 993], [1072, 993], [1072, 1000], [1068, 1040], [1064, 1040], [1060, 1000]]], road(1072, 1300)];
+  const v = entranceView([1050, 1000], [[900, 1000], [1058, 1000], [1058, 1080], [900, 1080]], withGap)!;
+  assert.ok(v.leftM >= 43, JSON.stringify(v));
+});
+
+test("no road by the way in, no claim about the view", () => {
+  assert.equal(entranceView([1050, 1000], SITE, [[[[800, 960], [1300, 960], [1300, 966], [800, 966]]]]), null);
+});
+
+console.log(`\n${passed} passed`);

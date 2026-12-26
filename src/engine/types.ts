@@ -168,6 +168,8 @@ export interface EngineInputs {
   buildCostPerSqm?: number;
   /** £ for each metre of new road with its pavements. Omit for ours (rules/roadRates.ts). */
   roadCostPerM?: number;
+  /** £ a home for anything the user knows of that the sums don’t cover. Omit for none. */
+  extraPerHome?: number;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
   effort?: {
     tries: number;
@@ -308,7 +310,7 @@ export interface LayoutResult {
 
 /** One line of the appraisal, from sales value down to land. */
 export interface CostLine {
-  id: "build" | "roads" | "externals" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
+  id: "build" | "roads" | "externals" | "extra" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
   label: string;
   amount: number;
   /** How it was worked out, e.g. "£1,650/m² x 8,420 m²". */

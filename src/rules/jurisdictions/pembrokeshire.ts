@@ -124,6 +124,7 @@ export const PEMBROKESHIRE_PLANNING_RULES: LocalPlanningRules = {
    * standard (Wales has no NDSS equivalent for market homes; see
    * national.ts).
    */
+  garageInsideWidthM: s(3.6, "Pembrokeshire highways, response of 20 July 2026 to 26/0219/PA (Meads, Milford Haven): a single garage 6.0m x 3.6m inside"),
   ndssStatus: s(
     "treated as a BENCHMARK the Council uses to inform viability testing and as the basis for a forthcoming Residential Design SPG — NOT a statutory requirement in Wales (NDSS is an England-only document; see national.ts). A Welsh LPA choosing to reference it is a local policy choice, not a national rule.",
     "LDP2 §5.101 (p.123)"

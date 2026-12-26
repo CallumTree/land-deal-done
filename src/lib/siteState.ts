@@ -10,6 +10,7 @@
 
 import type { BNGPoint, BNGPolygon, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
 import { MAX_SIDE_ROADS } from "@/lib/handRoads";
+import { PIPE_KINDS, type Pipe } from "@/lib/pipes";
 import { SIZE_TIERS, type SizeTier } from "@/engine/sizeTiers";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import { FLOOD_ZONE_IDS, type FloodOverrides } from "@/lib/siteLayers/floodPolicy";
@@ -32,6 +33,8 @@ export interface SiteState {
   money: Money;
   /** Drawn keep-clear zones. Always hard and "choice", so only the shape and what it bars are packed. */
   restrictions: Restriction[];
+  /** Sewers and mains drawn across the site. Added in v12. */
+  pipes: Pipe[];
   /**
    * Site Layers "No homes here" switches the user has CHANGED from their
    * default (see floodPolicy.ts) — a zone absent here follows its
@@ -57,8 +60,29 @@ export interface Money {
   roadPerM: number | null;
   /** The council's price area, if the user chose one; null = the one the site is in. Could not be null before v10. */
   band: MarketBand | null;
+  /** £ a home for anything the app can't price: credits, a pump, a survey. This and the ground rates were added in v12. */
+  extraPerHome: number | null;
+  /** £ for each m² of retaining wall you'd see. */
+  wallPerSqm: number | null;
+  /** £ to dig and place a m³ of earth on the site. */
+  earthPerM3: number | null;
+  /** £ to take a m³ of it away. */
+  awayPerM3: number | null;
 }
-export const DEFAULT_MONEY: Money = { salesPerSqm: null, buildPerSqm: null, affordablePercent: null, profitPercent: null, roadPerM: null, band: null };
+export const DEFAULT_MONEY: Money = {
+  salesPerSqm: null,
+  buildPerSqm: null,
+  affordablePercent: null,
+  profitPercent: null,
+  roadPerM: null,
+  band: null,
+  extraPerHome: null,
+  wallPerSqm: null,
+  earthPerM3: null,
+  awayPerM3: null,
+};
+/** The money figures added in v12, in the order they're packed. */
+const V12_MONEY = ["extraPerHome", "wallPerSqm", "earthPerM3", "awayPerM3"] as const;
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
 const COORD_SCALE = 10; // 0.1m precision
@@ -174,6 +198,15 @@ function packSiteState(state: SiteState): number[] {
 
   // v9: what a metre of new road costs, and whether homes may face the road outside.
   out.push(...(state.money.roadPerM === null ? [0] : [1, state.money.roadPerM]), state.faceRoad === null ? 2 : state.faceRoad ? 1 : 0);
+
+  // v12: pipes, each as [kind, pointCount, then its points like a zone's],
+  // and four more money figures, each as [given, value].
+  out.push(state.pipes.length);
+  for (const { kind, line } of state.pipes) {
+    out.push(PIPE_KINDS.indexOf(kind), line.length);
+    line.forEach((p, i) => out.push(...[0, 1].map((k) => round10(p[k]) - (i === 0 ? 0 : round10(line[i - 1][k])))));
+  }
+  for (const k of V12_MONEY) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
 
   return out;
 }
@@ -340,7 +373,28 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
       // Before v11, 1 only said homes were allowed to, and a road was taken for granted.
       faceRoad = flag === 0 ? false : flag === 1 && formatVersion >= 11 ? true : null;
     }
-    money = { salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band === 0 ? null : (band as MarketBand) };
+    money = { ...DEFAULT_MONEY, salesPerSqm, buildPerSqm, affordablePercent, profitPercent, roadPerM, band: band === 0 ? null : (band as MarketBand) };
+  }
+
+  const pipes: Pipe[] = [];
+  // Nothing left = an older auto-save.
+  if (formatVersion >= 12 && rest[cursor] !== undefined) {
+    const next = () => rest[cursor++];
+    const count = next();
+    if (!(count >= 0 && count <= 30)) return null;
+    for (let i = 0; i < count; i++) {
+      const [kind, points] = [PIPE_KINDS[next()], next()];
+      if (!kind || !(points >= 2 && points <= 100)) return null;
+      let [e, n] = [0, 0];
+      const line = Array.from({ length: points }, (): BNGPoint => [(e += next()) / COORD_SCALE, (n += next()) / COORD_SCALE]);
+      if (!Number.isFinite(n)) return null;
+      pipes.push({ kind, line });
+    }
+    for (const k of V12_MONEY) {
+      const value = next() === 1 ? next() : null;
+      if (value === undefined || (value !== null && value < 0)) return null;
+      money = { ...money, [k]: value };
+    }
   }
 
   return {
@@ -353,6 +407,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     faceRoad,
     money,
     restrictions,
+    pipes,
     floodOverrides,
     roadEnd,
     roadBend,
@@ -399,8 +454,9 @@ function base64UrlDecode(s: string): string {
 // 10 = the price area can be 0: the one the site is in. Before that it was
 // always a number, so an older link keeps the area it was sent with.
 // 11 = homes facing the road outside can be left to where real roads are.
+// 12 = pipes, and what walls, earth and anything else cost, appended last.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 11;
+export const HASH_FORMAT_VERSION = 12;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

@@ -71,7 +71,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     HOUSE_TYPES.map((houseType): [HouseTypeId, HomeShape] => {
       const { widthM, depthM } = rules.footprintM(houseType, giaM2(houseType));
       const drivewayDepthM = rules.PARKING_SPACE_DEPTH_M;
-      const garageWidthM = inputs.garages && rules.canHaveGarage(houseType) ? rules.GARAGE_WIDTH_M : 0;
+      const garageWidthM = inputs.garages && rules.canHaveGarage(houseType) ? rules.garageWidthM(jurisdiction.localPlanning?.garageInsideWidthM?.value) : 0;
       return [houseType, {
         houseType,
         garageWidthM,
