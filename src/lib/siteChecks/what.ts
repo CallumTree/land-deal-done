@@ -231,6 +231,27 @@ export function findings(checks: SiteChecks): Finding[] {
     .map((h) => ({ id: h.id, title: TITLES[h.id], ...explain(h, checks.nation) }));
 }
 
+/**
+ * Wales's flood zones come with their shapes, from a service of their own,
+ * so the design can keep off them. This is the same news in the same words.
+ */
+export function welshFlooding(zones: { source: "rivers" | "sea" | "surface"; zone: 2 | 3; percent: number }[]): Finding | null {
+  if (zones.length === 0) return null;
+  const NAMES = { rivers: "rivers", sea: "the sea", surface: "rain running off the land" };
+  const from = listed([...new Set(zones.map((z) => NAMES[z.source]))]);
+  const worst = Math.max(...zones.map((z) => z.zone));
+  // Welsh rules (TAN 15, March 2025) rule out homes on greenfield land in zone 3 from rivers or the sea.
+  const stops = zones.some((z) => z.zone === 3 && z.source !== "surface");
+  return {
+    id: "flooding",
+    title: TITLES.flooding,
+    couldStop: stops,
+    means: `Part of the site is in flood zone ${worst} from ${from}. ${stops ? "Wales doesn’t allow new homes on open land in zone 3 from rivers or the sea, so the design keeps off it." : "Homes can be allowed, but you have to show they’ll be safe and won’t push water onto anyone else."}`,
+    needs: "A flood consequences assessment.",
+    source: { name: "Natural Resources Wales, Flood Map for Planning", url: WALES_MAPS },
+  };
+}
+
 /** What no open map can tell us, and who can. */
 export function notChecked(nation: Nation): { what: string; ask: string; url?: string }[] {
   return [

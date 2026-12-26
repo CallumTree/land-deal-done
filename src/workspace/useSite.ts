@@ -31,7 +31,7 @@ import { sameLand } from "@/lib/land";
 import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
 import { entranceView } from "@/lib/roads/entranceView";
 import { landRange } from "@/lib/landRange";
-import { CREDITS, findings, keepOffLand, needsCredits } from "@/lib/siteChecks/what";
+import { CREDITS, findings, keepOffLand, needsCredits, welshFlooding } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
@@ -291,9 +291,18 @@ export function useSite() {
   const { answer: heights, isWaiting: isWaitingForGround } = useGround(boundary, nation, isLooking, hasSite && !placeStands);
   const ground = heights.status === "ok" ? heights.ground : null;
   const slope = useMemo(() => (ground && hasSite ? slopeOf(ground, boundary) : null), [ground, boundary, hasSite]);
-  const checks = useSiteChecks(boundary, nation, isLooking);
+  const maps = useSiteChecks(boundary, nation, isLooking);
+  // Wales's flood map is a service of its own. To the user it's one more map.
+  const checks = useMemo(() => {
+    if (maps.status !== "ok" || nation !== "W" || (siteLayers.status !== "ok" && siteLayers.status !== "unavailable")) return maps;
+    if (siteLayers.status === "unavailable") return { ...maps, failed: [...maps.failed, "flooding" as const] };
+    return siteLayers.flood.zones.length > 0 ? maps : { ...maps, clear: ["flooding" as const, ...maps.clear] };
+  }, [maps, nation, siteLayers]);
   const hits = checks.status === "ok" ? checks.hits : NO_HITS;
-  const found = useMemo(() => (checks.status === "ok" ? findings(checks) : []), [checks]);
+  const found = useMemo(() => {
+    const flooding = nation === "W" ? welshFlooding(floodZones) : null;
+    return [...(flooding ? [flooding] : []), ...(checks.status === "ok" ? findings(checks) : [])];
+  }, [checks, nation, floodZones]);
   /** Local rules and costs are Pembrokeshire's. */
   const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
   /**

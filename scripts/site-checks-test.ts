@@ -10,7 +10,7 @@ import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
 import { entranceView } from "../src/lib/roads/entranceView";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
-import { findings, keepOffLand, notChecked } from "../src/lib/siteChecks/what";
+import { findings, keepOffLand, notChecked, welshFlooding } from "../src/lib/siteChecks/what";
 import { coverOf } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
@@ -129,6 +129,14 @@ test("a side road opposite the walk along the kerb doesn't end the view", () => 
 
 test("no road by the way in, no claim about the view", () => {
   assert.equal(entranceView([1050, 1000], SITE, [[[[800, 960], [1300, 960], [1300, 966], [800, 966]]]]), null);
+});
+
+test("Wales's flood zones are told in the same words as the rest", () => {
+  assert.equal(welshFlooding([]), null);
+  const rain = welshFlooding([{ source: "surface", zone: 3, percent: 2 }, { source: "surface", zone: 2, percent: 4 }])!;
+  assert.ok(!rain.couldStop && /zone 3 from rain/.test(rain.means) && /assessment/.test(rain.needs!));
+  const river = welshFlooding([{ source: "rivers", zone: 3, percent: 20 }, { source: "surface", zone: 2, percent: 4 }])!;
+  assert.ok(river.couldStop && /rivers and rain/.test(river.means));
 });
 
 console.log(`\n${passed} passed`);

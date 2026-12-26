@@ -157,7 +157,7 @@ test("pieces of line join into one, whichever way round they come", () => {
 });
 
 test("what's needed follows the country and the size", () => {
-  const list = (nation: "E" | "W" | "S", homes: number, areaHa: number) => needsOf({ nation, homes, areaHa, found: [], newRoad: homes > 3, levels: true }).always.map((x) => x.what);
+  const list = (nation: "E" | "W" | "S", homes: number, areaHa: number) => needsOf({ nation, homes, areaHa, found: [], newRoad: homes > 3, levels: true }).map((x) => x.what);
   assert.ok(list("W", 12, 0.6).includes("Pre-application consultation report") && !list("W", 9, 0.6).includes("Pre-application consultation report"));
   assert.ok(list("W", 9, 1.1).includes("Pre-application consultation report"), "a hectare is major in Wales");
   assert.ok(list("W", 1, 0.1).includes("Green infrastructure statement") && !list("E", 1, 0.1).includes("Green infrastructure statement"));

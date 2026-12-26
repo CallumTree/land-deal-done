@@ -216,13 +216,8 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
       <Sheet foot={foot(firstOf("Still to get"))}>
         <H>Still to get before you apply</H>
         <p className="mb-3 text-ink-2">What a council will ask for that a computer can’t supply. Ask yours for its own list too: every council adds to this.</p>
-        <Needs list={needs.always} />
-        {needs.land.length > 0 && (
-          <>
-            <H>Because of what’s on or near this land</H>
-            <Needs list={needs.land} from />
-          </>
-        )}
+        <Needs list={needs} />
+        {s.found.some((f) => f.needs) && <p className="mt-3 text-[8.5pt] text-ink-2">What this particular land calls for is on sheet {firstOf("Found on the land")}.</p>}
       </Sheet>
     </PaperView>
   );
@@ -659,7 +654,13 @@ function OnTheLand({ s }: { s: Site }) {
               <li key={f.id} className="flex gap-2.5 border-b border-rule py-2 text-[9pt] leading-snug">
                 <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} />
                 <span>
-                  <strong className="font-semibold">{f.title}.</strong> {f.means} <span className="text-[7.5pt] text-ink-2">{f.source.name}.</span>
+                  <strong className="font-semibold">{f.title}.</strong> {f.means}
+                  {f.needs && (
+                    <span className="mt-0.5 block">
+                      <span className="font-medium">You’ll need:</span> {f.needs}
+                    </span>
+                  )}
+                  <span className="block text-[7.5pt] text-ink-2">{f.source.name}</span>
                 </span>
               </li>
             ))}
@@ -684,14 +685,14 @@ function OnTheLand({ s }: { s: Site }) {
   );
 }
 
-function Needs({ list, from }: { list: Need[]; from?: boolean }) {
+function Needs({ list }: { list: Need[] }) {
   return (
     <table className="w-full text-[8.5pt] leading-snug">
       <thead className="text-left text-ink-2">
         <tr className="border-b border-ink [&>th]:pb-1 [&>th]:font-normal">
           <th className="w-[46mm]">What</th>
-          <th>{from ? "What to get" : "Why"}</th>
-          <th className="w-[42mm]">{from ? "Where we found it" : "Who from"}</th>
+          <th>Why</th>
+          <th className="w-[42mm]">Who from</th>
         </tr>
       </thead>
       <tbody>
