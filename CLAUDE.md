@@ -134,6 +134,7 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - New roads never steeper than 8% (1 in 12). Councils differ, and none is in a council pack yet.
 - Rates are published averages (`groundRates.ts`). Callum's own job costs would beat them.
 - **England's heights don't work live.** The Environment Agency's service refuses us (429), one slow request at a time included, from London too. Don't work round it: ask Defra for access. Until then England is drawn flat, and says so.
+- **Heights are the day the plane flew over.** On Beaconing Fields it caught heaps of soil 3.5m high from the building work, so some walls there are too tall. The app can't tell a heap from a hill.
 - Only level floors: no split-level homes, which steep sites like Meads really used.
 
 ### The planning pack and CAD
