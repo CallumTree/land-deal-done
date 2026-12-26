@@ -11,7 +11,7 @@ import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pi
 import { entranceView } from "../src/lib/roads/entranceView";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
 import { findings, keepOffLand, notChecked, welshFlooding } from "../src/lib/siteChecks/what";
-import { coverOf } from "../src/lib/siteChecks/server/wfs";
+import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -28,6 +28,21 @@ function test(name: string, fn: () => void) {
 const SITE: BNGPolygon = [[1000, 1000], [1100, 1000], [1100, 1080], [1000, 1080]];
 const hit = (id: Hit["id"], more: Partial<Hit> = {}): Hit => ({ id, onSite: true, withinM: 0, names: [], ...more });
 const checks = (hits: Hit[], nation: SiteChecks["nation"] = "W"): SiteChecks => ({ status: "ok", nation, hits, clear: [], failed: [] });
+
+test("places with a Welsh and an English name are given in English, whichever comes first", () => {
+  for (const [given, shown] of [
+    ["Arfordir Penfro / Pembrokeshire Coast", "Pembrokeshire Coast"],
+    ["Arfordir Saundersfoot - Telpyn / Saundersfoot -  Telpyn Coast", "Saundersfoot -  Telpyn Coast"],
+    ["Pembrokeshire Marine / Sir Benfro Forol                 ", "Pembrokeshire Marine"],
+    ["BRYNIAU CLWYD A DYFFRYN DYFRDWY/CLWYDIAN RANGE AND DEE VALLEY", "CLWYDIAN RANGE AND DEE VALLEY"],
+    ["Cynffig / Kenfig", "Kenfig"],
+    ["Kenfig / Cynffig", "Kenfig"],
+    ["River Wye / Afon Gwy (Wales)", "River Wye"],
+    ["Afon Teifi", "Afon Teifi"],
+    ["", ""],
+  ])
+    assert.equal(inEnglish(given), shown);
+});
 
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {
   for (const nation of ["W", "E", "S"] as const) {

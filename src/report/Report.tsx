@@ -39,6 +39,9 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   const m = s.metrics!;
   const pages = s.needs ? 4 : 6;
   const foot = (n: number) => ({ title, date, pages, n });
+  // As many as the page holds, anything that could stop it first.
+  const worst = [...s.found].sort((a, b) => Number(b.couldStop) - Number(a.couldStop)).slice(0, 8);
+
   return (
     <PaperView title={`Report: ${title}`} saveAs={`${title} feasibility`} onClose={onClose}>
       <Sheet foot={foot(1)}>
@@ -85,7 +88,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <>
             {s.found.length === 0 && <p>Nothing on the open maps we read. Sewers, wildlife and the ground itself still need checking.</p>}
             <ul>
-              {s.found.map((f) => (
+              {worst.map((f) => (
                 <li key={f.id} className="flex gap-2 border-b border-rule py-1.5 text-[8.5pt] leading-snug">
                   <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} />
                   <span>
@@ -94,6 +97,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
                 </li>
               ))}
             </ul>
+            {s.found.length > worst.length && <p className="mt-2">And {s.found.length - worst.length} more, all in the planning pack.</p>}
             {s.landChecks.failed.length > 0 && <p className="mt-2">Some maps didn’t answer: {s.landChecks.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           </>
         )}

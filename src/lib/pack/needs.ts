@@ -36,17 +36,18 @@ export function needsOf({ nation, homes, areaHa, found, newRoad, levels }: { nat
   if (nation === "W") {
     if (major) list.push({ what: "Pre-application consultation report", why: "In Wales a scheme this size has to be shown to neighbours, the community council and others for 28 days before you apply, and the report says what they told you.", who: "Planning consultant" });
     list.push({ what: "Green infrastructure statement", why: "Every application in Wales needs one, showing how the scheme leaves nature better off.", who: "Ecologist or landscape architect" });
-    list.push({ what: "Drainage approval (SAB)", why: "Separate from planning, and needed before work starts on more than one home, or on 100 m² or more. None of the rain can go in the public sewer. Agree it early, because ponds and swales take land.", who: "Drainage engineer" });
+    list.push({ what: "Drainage approval (SAB)", why: "Separate from planning, and needed before work starts on more than one home, or on 100 m² or more. None of the rain can go in the public sewer or onto the road. Agree it early, because ponds and swales take land.", who: "Drainage engineer" });
   } else if (nation === "E") {
     list.push(
       areaHa <= NATURE_EXEMPT_HA
         ? { what: "Reason for no biodiversity net gain", why: `Sites of ${NATURE_EXEMPT_HA} ha or less are let off, unless they hold a priority habitat. You still have to say so.`, who: "You or your agent" }
         : { what: "Biodiversity net gain figures", why: "The site has to end up at least 10% better for nature, on site or paid for elsewhere.", who: "Ecologist" },
-      { what: "Drainage strategy", why: "Where rain goes and how fast. The council will want it to soak away or be held back on site, not go in the sewer.", who: "Drainage engineer" }
+      { what: "Drainage strategy", why: "Where rain goes and how fast. The council will want it to soak away or be held back on site, not go in the sewer or onto the road.", who: "Drainage engineer" }
     );
   } else if (nation === "S") list.push({ what: "The council’s own checklist", why: "We don’t hold Scotland’s list yet, so ask for it.", who: "The council" });
   list.push({ what: "Ecology survey", why: "Most councils ask on any greenfield site. Bats, newts and birds can only be surveyed at certain times of year.", who: "Ecologist" });
   list.push({ what: "Tree survey", why: `Every tree on the site or beside it, and which would go.${nation === "W" ? " In Wales you plant at least three for each one you take out." : ""}`, who: "Tree surveyor" });
+  if (homes > 1) list.push({ what: "Planting and lighting plan", why: "What goes where and who looks after it for five years. Keep lamps low and off the hedges, so bats still use them.", who: "Landscape architect" });
   if (newRoad) list.push({ what: "Road details", why: "A bin lorry’s path in, round and out, and dropped kerbs with bumpy paving wherever people cross.", who: "Highways engineer" });
   list.push({ what: "Bikes and car charging", why: "Where each home keeps bikes and where a car charges. A shed and a socket on the drive will usually do.", who: "Architect" });
   if (homes > 1) list.push({ what: "Building plan", why: "Lorry routes, working hours, parking, mud, noise and dust, with extra care next to a school.", who: "Your builder" });

@@ -11,6 +11,10 @@ import { oneIn } from "@/lib/ground/slope";
 import { frameOf } from "@/map/drawing/homes";
 import type { PlotRow } from "./schedule";
 
+/** Not every council asks, so it's for the reader to judge. */
+const BIG_HOME_BEDS = 4;
+const BIG_HOME_SPACES = 3;
+
 export interface Standard {
   what: string;
   asked: string;
@@ -65,6 +69,8 @@ export function standardsOf({ layout, site, rows, levels, view, openPercent, gar
   const houseIn = Math.min(...layout.plots.flatMap((p) => p.footprintBng.map((q) => Math.min(...site.map((a, i) => geo.distancePointToSegment(q, a, site[(i + 1) % site.length]))))));
   add("Homes to the site boundary", `${rules.BOUNDARY_OFFSET_M} m or more`, `Closest is ${m(houseIn)}`, houseIn >= rules.BOUNDARY_OFFSET_M - 0.05, "Room to build and look after the wall");
   add("Parking", `${rules.PARKING_SPACES_PER_UNIT} spaces a home, on its own plot`, `${rows.reduce((s, r) => s + r.spaces, 0)} spaces for ${rows.length} homes, garages not counted`, rows.every((r) => r.spaces >= rules.PARKING_SPACES_PER_UNIT), "Usual council figure. Check the council’s own parking standards");
+  const short = rows.filter((r) => r.beds >= BIG_HOME_BEDS && r.spaces + (r.garage ? 1 : 0) < BIG_HOME_SPACES).length;
+  if (short > 0) add(`Parking for ${BIG_HOME_BEDS} beds and up`, `Some councils want ${BIG_HOME_SPACES} spaces`, `${short === 1 ? "1 home has" : `${short} homes have`} fewer, counting any garage`, null, "Pembrokeshire asked for 3 at Simpson Cross, 2025. Check the council’s own");
   const garages = rows.filter((r) => r.garage).length;
   if (garages > 0) add("Garages", `${garageInsideM} m wide inside`, `${garages} at ${garageInsideM} m by ${rules.GARAGE_DEPTH_M - 0.4} m`, true, garageInsideM > 3.3 ? "Pembrokeshire’s highways officers, 2026" : "Common council standard");
   // From the pavement to the back wall: the furthest a hose has to reach.

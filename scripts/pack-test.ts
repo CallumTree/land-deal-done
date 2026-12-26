@@ -57,6 +57,15 @@ for (const file of ["fern-rise-neyland", "gibbas-way-pembroke", "beaconing-field
     });
   });
 
+  test(`${file}: 4-bed homes with fewer than three spaces are pointed out, and a garage counts as one`, () => {
+    const said = (more: Partial<(typeof rows)[number]>) =>
+      standardsOf({ layout, site, rows: rows.map((r) => ({ ...r, beds: 4, spaces: 2, garage: false, ...more })), levels: null, view: null, openPercent: null, garageInsideM: 3.6 }).find((x) => x.what.startsWith("Parking for"));
+    assert.equal(said({})!.met, null);
+    assert.match(said({})!.here, new RegExp(`^${rows.length} homes have`));
+    assert.equal(said({ garage: true }), undefined);
+    assert.equal(said({ beds: 3 }), undefined);
+  });
+
   test(`${file}: both slices show the real ground, inside the site they show the new levels, and homes stand where they are`, () => {
     const two = sectionsOf(site, layout, ground, levels);
     assert.equal(two.length, 2);

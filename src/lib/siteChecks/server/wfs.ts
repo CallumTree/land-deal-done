@@ -60,15 +60,25 @@ export function coverOf(features: Feature[], site: BNGPolygon, roundM: number): 
   ]);
 }
 
-/** Names worth showing: no blanks, no repeats, English first where a name is given in both languages. */
-export const namesIn = (features: Feature[], field: string) =>
-  tidyNames(features.map((f) => String(f.properties[field] ?? "").split(" / ")[0]));
+/** Names worth showing: no blanks, no repeats, in English where the register gives both. */
+export const namesIn = (features: Feature[], field: string) => tidyNames(features.map((f) => inEnglish(String(f.properties[field] ?? ""))));
+
+const WELSH_WORD =
+  /^(a|a'r|a'i|ac|o|y|yr|de|aber|afon\w*|arfordir|argloddiau|bae|bannau|bryniau|caeau|castell|ceunant|chwarel|clogwyni|coed\w*|coetir\w*|comin|cors\w*|craig|creigiau|cwarrau|cynffig|dyffryn|dynesfeydd|dôlau.*|eryri|gallt|glannau|glaswelltir\w*|gogledd|gorllewin\w*|gwaith|gwlyptir\w*|llyn\w*|morfa|morwenoliaid|mwyngloddiau|mynydd\w*|pen|rhagnentydd|rhosydd|safle\w*|sir|tiroedd|traeth|twyni|ty|ynys)$/iu;
+
+/** Welsh registers give "Welsh / English" or the other way round, whichever the place was first listed in. */
+export function inEnglish(name: string): string {
+  const [first, ...rest] = name.replace(/\s*\((England|Wales)\)?\s*$/i, "").split(/\s*\/\s*/).filter(Boolean);
+  if (rest.length === 0) return first ?? "";
+  const welsh = (part: string) => part.split(/[\s,:-]+/).filter((w) => WELSH_WORD.test(w)).length;
+  return rest.reduce((best, part) => (welsh(part) < welsh(best) ? part : best), first);
+}
 
 /** Registers can shout, and can run to a paragraph. */
 export const tidyNames = (names: string[]) => [
   ...new Set(
     names
-      .map((n) => n.trim())
+      .map((n) => n.trim().replace(/\s+/g, " "))
       .filter(Boolean)
       .map((n) => (n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s(-])\p{L}/gu, (c) => c.toUpperCase()) : n))
       .map((n) => (n.length <= 60 ? n : `${n.slice(0, 60).replace(/[\s,(]+\S*$/, "")} and more`))

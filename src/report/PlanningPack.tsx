@@ -19,7 +19,7 @@ import { needsOf, type Need } from "@/lib/pack/needs";
 import { plotRows, typeCode, type PlotRow } from "@/lib/pack/schedule";
 import { gradesOf, ROOF_M, sectionsOf, STOREY_M, type Section } from "@/lib/pack/sections";
 import { standardsOf, type Standard } from "@/lib/pack/standards";
-import { notChecked, TITLES } from "@/lib/siteChecks/what";
+import { notChecked, TITLES, type Finding } from "@/lib/siteChecks/what";
 import { contoursIn, contourStep, labelAt } from "@/map/contours";
 import { frameOf } from "@/map/drawing/homes";
 import { joinUp } from "@/lib/pack/dxf";
@@ -84,9 +84,11 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
   const underMap = useBaseMap(boundary, (Math.max(drawing.width, drawing.height) * scale) / 1000, 2200);
 
   const pagesOfHomes = Math.ceil(rows.length / ROWS_A_PAGE);
+  const foundOn = sheetsOf(s.found);
   const contents = ["Location plan", "Proposed layout", ...(levels ? ["Levels", "Sections"] : []), "Homes and parking", "Rules, and what this does", "Found on the land", "Still to get"];
-  const firstOf = (name: string) => 2 + contents.indexOf(name) + (contents.indexOf(name) > contents.indexOf("Homes and parking") ? pagesOfHomes - 1 : 0);
-  const pages = 1 + contents.length + pagesOfHomes - 1;
+  const after = (name: string, than: string) => contents.indexOf(name) > contents.indexOf(than);
+  const firstOf = (name: string) => 2 + contents.indexOf(name) + (after(name, "Homes and parking") ? pagesOfHomes - 1 : 0) + (after(name, "Found on the land") ? foundOn.length - 1 : 0);
+  const pages = 1 + contents.length + pagesOfHomes - 1 + foundOn.length - 1;
   const foot = (n: number) => ({ title, date, pages, n });
   const block = { title, date, preparedBy };
 
@@ -208,10 +210,12 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
         {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.place!.council}’s own standards may differ: these are the usual ones, checked against Pembrokeshire’s.</p>}
       </Sheet>
 
-      <Sheet foot={foot(firstOf("Found on the land"))}>
-        <H>Found on the land</H>
-        <OnTheLand s={s} />
-      </Sheet>
+      {foundOn.map((found, i) => (
+        <Sheet key={i} foot={foot(firstOf("Found on the land") + i)}>
+          <H>{i === 0 ? "Found on the land" : "Found on the land, continued"}</H>
+          <OnTheLand s={s} found={found} last={i === foundOn.length - 1} />
+        </Sheet>
+      ))}
 
       <Sheet foot={foot(firstOf("Still to get"))}>
         <H>Still to get before you apply</H>
@@ -640,7 +644,18 @@ function Standards({ rules }: { rules: Standard[] }) {
   );
 }
 
-function OnTheLand({ s }: { s: Site }) {
+/** How many findings fill a sheet, and how many leave room under them for what the maps can't say. */
+const FOUND_A_SHEET = 10;
+const FOUND_ON_THE_LAST = 7;
+
+function sheetsOf(found: Finding[]): Finding[][] {
+  const sheets: Finding[][] = [];
+  let rest = found;
+  for (; rest.length > FOUND_ON_THE_LAST; rest = rest.slice(FOUND_A_SHEET)) sheets.push(rest.slice(0, FOUND_A_SHEET));
+  return [...sheets, rest];
+}
+
+function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolean }) {
   const c = s.landChecks;
   return (
     <>
@@ -650,7 +665,7 @@ function OnTheLand({ s }: { s: Site }) {
         <>
           {s.found.length === 0 && <p>Nothing on the maps we read.</p>}
           <ul>
-            {s.found.map((f) => (
+            {found.map((f) => (
               <li key={f.id} className="flex gap-2.5 border-b border-rule py-2 text-[9pt] leading-snug">
                 <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} />
                 <span>
@@ -665,11 +680,11 @@ function OnTheLand({ s }: { s: Site }) {
               </li>
             ))}
           </ul>
-          {c.failed.length > 0 && <p className="mt-3">These maps didn’t answer, so they still need checking: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
-          {c.clear.length > 0 && <p className="mt-3 text-[9pt] text-ink-2">Checked and clear: {c.clear.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
+          {last && c.failed.length > 0 && <p className="mt-3">These maps didn’t answer, so they still need checking: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
+          {last && c.clear.length > 0 && <p className="mt-3 text-[9pt] text-ink-2">Checked and clear: {c.clear.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
         </>
       )}
-      {s.nation && (
+      {last && s.nation && (
         <>
           <H>What no open map can say</H>
           <ul className="grid grid-cols-2 gap-x-8 text-[9pt] leading-snug">
