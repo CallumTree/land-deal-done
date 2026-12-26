@@ -19,3 +19,12 @@ opened, from the app frozen at commit `0c9cb88` and only the outline of the land
   approval, ecology survey, tree survey with three planted for each lost, road details
   (lorry path, dropped kerbs), bikes and car charging, building plan (lorries, hours,
   noise, dust), Section 106 agreement, ground investigation.
+
+Keeston Hill, Simpson Cross, 20 homes (outline 18/1000/PA, details 2020). Also written
+before any officer's paper on it was opened. The outline was traced from its location
+plan; the form gives only an address and a grid reference.
+
+- **Found on the land:** nitrogen (Milford Haven Inner) and phosphorus (Afon Cleddau),
+  either could stop it; good farmland (grade 2); radon 10 to 30%, full protection.
+- **Clear:** everything else, flooding included.
+- **Always asked for:** the same list as above.
