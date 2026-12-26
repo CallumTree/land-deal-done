@@ -48,6 +48,7 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - What's too small to see isn't drawn (`upTo` in `shapes.ts`). While something is being dragged the plot numbers and finest detail wait, and unchanged plots are reused.
 - Never use `closePath` on a big path: Chrome is very slow at it. It was the slowest single step of a drag.
 - The map layer sits in a box of its own (`planLayer.ts`). A bare canvas gets drawn on by OpenLayers' next layer, and the red line lands in the wrong place.
+- 3D shows the Ordnance Survey map too, so its credit line stays on screen there. The map fades out before its edge, and roads can't be picked up in 3D.
 - There's no aerial photo under it. The Ordnance Survey maps we use don't include one, so it needs another supplier and their terms checked.
 
 ## Accounts and saved sites

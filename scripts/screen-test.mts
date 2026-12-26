@@ -312,8 +312,14 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   const pages = await page.pdf({ preferCSSPageSize: true }).then((b) => b.toString("latin1").match(/\/Type\s*\/Page[^s]/g)?.length);
   assert.equal(pages, 5);
   await page.keyboard.press("Escape");
+  // Changing roads belongs to the plan: nothing about it is left on screen in 3D. The map is, so its credit stays.
+  await page.getByRole("tab", { name: "Design" }).click();
+  await page.getByRole("button", { name: "Add a side road" }).click();
+  await page.getByText("Tap a road, or drag a new one out of it").waitFor();
   await page.getByRole("radio", { name: "3D" }).click();
   await page.locator("main canvas").waitFor();
+  assert.equal(await page.getByText("Tap a road, or drag a new one out of it").count(), 0);
+  await page.getByText("Contains OS data © Crown copyright").first().waitFor();
 });
 
 await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {

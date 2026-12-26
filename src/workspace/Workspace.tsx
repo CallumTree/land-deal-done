@@ -134,14 +134,18 @@ function Tool() {
 
           <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
             {hasSite && !draw.kind && (
-              <div className="shadow-lift">
+              <div className="rounded-md shadow-lift">
                 <Segments
                   label="View"
                   value={view}
                   onChange={(v) => {
                     setView(v);
-                    if (v === "3D") showMap();
-                    else if (in3D) s.show({ fit: s.site.boundary });
+                    if (v === "3D") {
+                      showMap();
+                      // Roads can only be changed on the plan, so nothing stays picked up in 3D.
+                      s.selectRoad(null);
+                      s.setAddingSideRoad(false);
+                    } else if (in3D) s.show({ fit: s.site.boundary });
                   }}
                   options={[
                     { value: "plan", label: "Plan" },
@@ -161,8 +165,9 @@ function Tool() {
           </div>
 
           <Hint s={s} saving={saving} />
-          <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-[10px] text-ink-2 md:bottom-0">
-            {flat ? OS_CREDIT : "Drag to turn, pinch or scroll to zoom"}
+          <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
+            {!flat && <span className="block">Drag to turn, pinch or scroll to zoom</span>}
+            {OS_CREDIT}
           </p>
         </main>
 

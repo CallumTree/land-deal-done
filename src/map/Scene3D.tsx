@@ -28,6 +28,8 @@ interface Scene3DProps {
 interface CameraFrame {
   position: THREE.Vector3;
   target: THREE.Vector3;
+  /** How big the site is across, m. */
+  span: number;
   minDistance: number;
   maxDistance: number;
 }
@@ -57,6 +59,7 @@ function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, 
   return {
     position: target.clone().add(horizontalOffset).add(new THREE.Vector3(0, distance * Math.sin(elevation), 0)),
     target,
+    span,
     minDistance: 12,
     maxDistance: Math.max(distance * 4, polygonExtent(boundary).maxX - polygonExtent(boundary).minX), // never clamp zoom-out tighter than the full boundary, so the user can still pull back and see the whole site
   };
@@ -75,7 +78,7 @@ function Controls({ frame }: { frame: CameraFrame }) {
     controls.minDistance = frame.minDistance;
     controls.maxDistance = frame.maxDistance * 1.5;
     // Further back on a tall narrow screen, so the whole site still fits across it.
-    const back = Math.max(1, 1.28 / ((camera as THREE.PerspectiveCamera).aspect || 1));
+    const back = Math.max(1, 1.4 / ((camera as THREE.PerspectiveCamera).aspect || 1));
     camera.position.copy(frame.target).addScaledVector(frame.position.clone().sub(frame.target), back);
     controls.target.copy(frame.target);
     controls.addEventListener("change", () => invalidate());
@@ -85,43 +88,83 @@ function Controls({ frame }: { frame: CameraFrame }) {
     // The opening view only: an edit must not swing the camera round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, gl]);
-  useFrame(() => {
-    controlsRef.current?.update();
+  useFrame(({ scene }) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.update();
+    // Haze starts beyond the site however far back you stand, and hides where the ground ends.
+    if (scene.fog instanceof THREE.Fog) {
+      const away = controls.getDistance();
+      scene.fog.near = away + frame.span;
+      scene.fog.far = away * 1.6 + frame.span * 6;
+    }
   });
   return null;
 }
 
+/** The map around the site: sharp close by, then a wider and coarser one that fades away before its edge can be seen. */
+const FAR_SPANS = 7;
+
+interface MapPatch {
+  texture: THREE.CanvasTexture;
+  size: number;
+}
+
+/** `solid` is the share of the way out from the middle, 0 to 1, before it starts to fade. */
+async function mapPatch(boundary: BNGPolygon, dark: boolean, solid: number, spanM?: number): Promise<MapPatch | null> {
+  const got = await captureGroundTexture(boundary, dark, { spanM });
+  if (!got?.canvas) return null;
+  const canvas = document.createElement("canvas");
+  const px = (canvas.width = canvas.height = got.canvas.width);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(got.canvas, 0, 0, px, px);
+  const fade = ctx.createRadialGradient(px / 2, px / 2, (px / 2) * solid, px / 2, px / 2, px / 2);
+  fade.addColorStop(0, "#000");
+  fade.addColorStop(1, "transparent");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, px, px);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return { texture, size: got.halfWidth * 2 };
+}
+
 function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
-  const [ground, setGround] = useState<{ texture: THREE.CanvasTexture; size: number } | null>(null);
+  const [patches, setPatches] = useState<{ near: MapPatch | null; far: MapPatch | null }>({ near: null, far: null });
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     let cancelled = false;
-    captureGroundTexture(boundary, dark).then((result) => {
-      if (cancelled || !result?.canvas) return;
-      const texture = new THREE.CanvasTexture(result.canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 8;
-      setGround({ texture, size: result.halfWidth * 2 });
+    const e = polygonExtent(boundary);
+    const [w, h] = [e.maxX - e.minX, e.maxY - e.minY];
+    const put = (which: "near" | "far") => (patch: MapPatch | null) => {
+      if (cancelled) return patch?.texture.dispose();
+      setPatches((had) => ({ ...had, [which]: patch }));
       invalidate();
-    });
+    };
+    // Wide enough for the whole site to sit inside the part that hasn't begun to fade.
+    mapPatch(boundary, dark, 0.8, Math.max(60, Math.hypot(w, h) * 1.35)).then(put("near"));
+    mapPatch(boundary, dark, 0.35, Math.max(400, Math.max(w, h) * FAR_SPANS)).then(put("far"));
     return () => {
       cancelled = true;
     };
   }, [boundary, dark, invalidate]);
-  useEffect(() => () => ground?.texture.dispose(), [ground]);
+  useEffect(() => () => patches.near?.texture.dispose(), [patches.near]);
+  useEffect(() => () => patches.far?.texture.dispose(), [patches.far]);
 
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.6, 0]}>
-        <planeGeometry args={[6000, 6000]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.6, 0]}>
+        <planeGeometry args={[20000, 20000]} />
         <meshBasicMaterial color={dark ? "#1c2a33" : "#e6ebec"} />
       </mesh>
-      {ground && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
-          <planeGeometry args={[ground.size, ground.size]} />
-          <meshBasicMaterial map={ground.texture} toneMapped={false} />
+      {[patches.far, patches.near].map((p, i) => p && (
+        <mesh key={p.texture.uuid} rotation={[-Math.PI / 2, 0, 0]} position={[0, i ? -0.05 : -0.8, 0]} renderOrder={i - 2}>
+          <planeGeometry args={[p.size, p.size]} />
+          <meshBasicMaterial map={p.texture} transparent depthWrite={false} toneMapped={false} />
         </mesh>
-      )}
+      ))}
     </>
   );
 }
@@ -303,7 +346,7 @@ function View3D(props: Scene3DProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const frame = useMemo(() => computeDefaultFrame(layout, boundary, origin), []);
   return (
-    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? "linear-gradient(#0a1216, #16242b 55%)" : "linear-gradient(#a9c8dc, #e3ecef 55%)" }}>
+    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? "linear-gradient(#0a1216, #16242b 45%)" : "linear-gradient(#8fb9d6, #e3ecef 45%)" }}>
       <Canvas shadows="percentage" frameloop="demand" camera={{ fov: 40, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
         <fog attach="fog" args={[theme === "dark" ? "#16242b" : "#e3ecef", 500, 2200]} />
         <Controls frame={frame} />
