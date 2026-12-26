@@ -7,6 +7,7 @@ import type { BNGPolygon } from "@/engine/types";
 export type Nation = "W" | "E" | "S";
 
 export const CHECK_IDS = [
+  "buildings",
   "flooding",
   "nitrogen",
   "phosphorus",

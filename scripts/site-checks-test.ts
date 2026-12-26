@@ -10,7 +10,7 @@ import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
 import { entranceView } from "../src/lib/roads/entranceView";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
-import { findings, keepOffLand, notChecked, welshFlooding } from "../src/lib/siteChecks/what";
+import { findings, keepOffLand, notChecked, standingOn, welshFlooding } from "../src/lib/siteChecks/what";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
@@ -42,6 +42,18 @@ test("places with a Welsh and an English name are given in English, whichever co
     ["", ""],
   ])
     assert.equal(inEnglish(given), shown);
+});
+
+test("buildings on the land are counted, homes apart from barns, and a neighbour's clipped by the line isn't", () => {
+  const house = (x: number, y: number, home = true) => ({ outline: [[x, y], [x + 8, y], [x + 8, y + 8], [x, y + 8]] as BNGPolygon, home });
+  assert.equal(standingOn(SITE, []), null);
+  assert.equal(standingOn(SITE, [house(1096, 1010), house(1200, 1000)]), null, "half in, half out and next door");
+  const say = (...b: ReturnType<typeof house>[]) => findings(checks([standingOn(SITE, b)!]))[0];
+  assert.match(say(house(1010, 1010), house(1030, 1010), house(1050, 1010, false)).means, /^3 buildings already stand on this land, 2 of them homes\. The layout is drawn over them/);
+  assert.match(say(house(1010, 1010)).means, /^A building already stands on this land, and it’s a home\. The layout is drawn over it/);
+  const barn = say(house(1010, 1010, false));
+  assert.ok(!barn.couldStop && /^A building already stands on this land\. /.test(barn.means));
+  assert.ok(say(house(1010, 1010)).couldStop);
 });
 
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {

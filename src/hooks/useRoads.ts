@@ -1,11 +1,11 @@
 "use client";
 
-// The real roads round the site, from /api/roads. Asked for once per patch
+// The real roads round the site and the buildings on it, from /api/roads. Asked for once per patch
 // of map and kept, so dragging a corner asks nothing.
 
 import { useEffect, useState } from "react";
 import type { BNGPolygon } from "@/engine/types";
-import { areaRound, type RoadsResponse } from "@/lib/roads/types";
+import { areaRound, type Building, type RoadsResponse } from "@/lib/roads/types";
 
 /** A design isn't held up longer than this. Roads that come later join in when they do. */
 const WAIT_MS = 2500;
@@ -13,6 +13,8 @@ const WAIT_MS = 2500;
 export interface Roads {
   /** Kerb to kerb, or null when we can't see them. */
   shapes: BNGPolygon[][] | null;
+  /** What stands there. Null when we can't see, undefined until we've looked. */
+  buildings: Building[] | null | undefined;
   /** Still worth waiting for before designing anything. */
   isWaiting: boolean;
 }
@@ -49,5 +51,6 @@ export function useRoads(boundary: BNGPolygon, enabled: boolean): Roads {
 
   // The last answer stands while a bigger patch of the same place is on its way.
   const answer = area && got && overlap(area, got.area) ? got.answer : undefined;
-  return { shapes: answer?.status === "ok" ? answer.roads : null, isWaiting: area !== null && answer === undefined && gaveUpOn !== area };
+  const buildings = answer && (answer.status === "ok" ? answer.buildings : null);
+  return { shapes: answer?.status === "ok" ? answer.roads : null, buildings, isWaiting: area !== null && answer === undefined && gaveUpOn !== area };
 }

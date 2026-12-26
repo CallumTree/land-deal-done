@@ -31,7 +31,7 @@ import { sameLand } from "@/lib/land";
 import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
 import { entranceView } from "@/lib/roads/entranceView";
 import { landRange } from "@/lib/landRange";
-import { CREDITS, findings, keepOffLand, needsCredits, welshFlooding } from "@/lib/siteChecks/what";
+import { CREDITS, findings, keepOffLand, needsCredits, standingOn, welshFlooding } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
@@ -293,12 +293,21 @@ export function useSite() {
   const slope = useMemo(() => (ground && hasSite ? slopeOf(ground, boundary) : null), [ground, boundary, hasSite]);
   const maps = useSiteChecks(boundary, nation, isLooking);
   // Wales's flood map is a service of its own. To the user it's one more map.
-  const checks = useMemo(() => {
+  const withFlooding = useMemo(() => {
     if (maps.status !== "ok" || nation !== "W" || (siteLayers.status !== "ok" && siteLayers.status !== "unavailable")) return maps;
     if (siteLayers.status === "unavailable") return { ...maps, failed: [...maps.failed, "flooding" as const] };
     return siteLayers.flood.zones.length > 0 ? maps : { ...maps, clear: ["flooding" as const, ...maps.clear] };
   }, [maps, nation, siteLayers]);
-  const hits = checks.status === "ok" ? checks.hits : NO_HITS;
+  const roadsNear = useRoads(boundary, hasSite && !drawing && !isDragging);
+  // So is what already stands there: it comes with the roads.
+  const checks = useMemo(() => {
+    if (withFlooding.status !== "ok" || roadsNear.buildings === undefined) return withFlooding;
+    if (roadsNear.buildings === null) return { ...withFlooding, failed: [...withFlooding.failed, "buildings" as const] };
+    const standing = standingOn(boundary, roadsNear.buildings);
+    return standing ? { ...withFlooding, hits: [standing, ...withFlooding.hits] } : { ...withFlooding, clear: ["buildings" as const, ...withFlooding.clear] };
+  }, [withFlooding, roadsNear.buildings, boundary]);
+  // Only what the open maps found shapes the design, so a building turning up later never redraws it.
+  const hits = maps.status === "ok" ? maps.hits : NO_HITS;
   const found = useMemo(() => {
     const flooding = nation === "W" ? welshFlooding(floodZones.map((z) => ({ ...z, keptOff: isNoHomes(z, site.floodOverrides) }))) : null;
     // Whatever could stop it comes first, everywhere the list is shown.
@@ -313,7 +322,6 @@ export function useSite() {
    */
   const needs = !elsewhere ? null : !local.sold && site.money.salesPerSqm === null ? "price" : site.money.affordablePercent === null ? "affordable" : null;
 
-  const roadsNear = useRoads(boundary, hasSite && !drawing && !isDragging);
   const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
 
   // --- The design ---

@@ -1,13 +1,21 @@
-// The public roads round a site, as /api/roads returns them. All National
-// Grid metres.
+// The public roads round a site and the buildings on it, as /api/roads
+// returns them. All National Grid metres.
 
 import type { BNGPolygon } from "@/engine/types";
+
+export interface Building {
+  outline: BNGPolygon;
+  /** Somebody lives there, as far as the map knows. */
+  home: boolean;
+}
 
 export type RoadsResponse =
   | {
       status: "ok";
       /** The surface vehicles drive on, kerb to kerb: each one its outline, then any holes. */
       roads: BNGPolygon[][];
+      /** Everything standing there bigger than a shed. Null when that map didn't answer. */
+      buildings: Building[] | null;
     }
   | { status: "unavailable"; reason: "bad-input" | "no-key" | "refused" | "upstream-failed" };
 

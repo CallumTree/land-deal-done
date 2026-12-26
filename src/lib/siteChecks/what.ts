@@ -1,7 +1,9 @@
 // What each thing found on the land means, in plain words. Only what a
 // source says; a cost is given only where someone has published one.
 
+import * as geo from "@/engine/geometry";
 import type { BNGPolygon, Restriction } from "@/engine/types";
+import type { Building } from "@/lib/roads/types";
 import type { CheckId, Hit, Nation, SiteChecks } from "./types";
 
 export interface Finding {
@@ -34,6 +36,7 @@ export const keepOffLand = (hits: Hit[]): Restriction[] =>
   );
 
 export const TITLES: Record<CheckId, string> = {
+  "buildings": "Buildings already here",
   "flooding": "Flooding",
   "nitrogen": "Nitrogen limits",
   "phosphorus": "Phosphorus limits",
@@ -57,7 +60,7 @@ export const TITLES: Record<CheckId, string> = {
 
 /** Worst first, which is also the order they're shown in. */
 const ORDER: CheckId[] = [
-  "flooding", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
+  "buildings", "flooding", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
   "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "radon",
 ];
 
@@ -73,6 +76,16 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
   const named = h.names.length > 0 ? listed(h.names) : null;
   const near = `within ${h.withinM} m`;
   switch (h.id) {
+    case "buildings": {
+      const [all, homes = 0] = (h.grade ?? "").split(",").map(Number);
+      const one = all === 1;
+      return {
+        couldStop: homes > 0,
+        means: `${one ? "A building already stands" : `${all} buildings already stand`} on this land${homes === 0 ? "" : homes === all ? (one ? ", and it’s a home" : ", all homes") : `, ${homes} of them ${homes === 1 ? "a home" : "homes"}`}. The layout is drawn over ${one ? "it" : "them"}, and knocking ${one ? "it" : "them"} down isn’t in the costs. If ${one ? "it isn’t" : "they aren’t"} part of the deal, move the red line round ${one ? "it" : "them"}.`,
+        needs: `The right to clear ${one ? "it" : "them"}, and a bat survey first.`,
+        source: { name: "Ordnance Survey, National Geographic Database", url: "https://www.ordnancesurvey.co.uk" },
+      };
+    }
     case "flooding": {
       const high = h.grade === "3";
       return {
@@ -224,6 +237,12 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
   }
 }
 
+/** What stands on the site, from the map. Most of its corners have to be inside, so a neighbour's house clipped by a roughly drawn line doesn't count. */
+export function standingOn(site: BNGPolygon, buildings: Building[]): Hit | null {
+  const here = buildings.filter((b) => b.outline.filter((p) => geo.pointInPolygon(p, site)).length > b.outline.length / 2);
+  return here.length === 0 ? null : { id: "buildings", onSite: true, withinM: 0, names: [], grade: `${here.length},${here.filter((b) => b.home).length}` };
+}
+
 export function findings(checks: SiteChecks): Finding[] {
   return checks.hits
     .filter((h) => !(h.id === "radon" && h.grade === "1 to 3%"))
@@ -276,6 +295,6 @@ export function notChecked(nation: Nation): { what: string; ask: string; url?: s
     { what: "Bats, newts, badgers and birds", ask: "Only an ecologist on the land can say. Surveys have seasons: miss one and you can wait a year." },
     { what: "What the ground is like", ask: "Needs trial holes, which also show if rain will soak away." },
     ...(nation === "E" ? [{ what: "Green belt, trees and conservation areas in some councils", ask: "Not every English council has put its maps online yet, so ask." }, { what: "Common land and old landfill", ask: "Not on the maps we read for England yet." }] : []),
-    ...(nation === "S" ? [{ what: "Everything but radon", ask: "We don’t read Scotland’s maps yet." }] : []),
+    ...(nation === "S" ? [{ what: "Everything but radon and buildings", ask: "We don’t read Scotland’s other maps yet." }] : []),
   ];
 }

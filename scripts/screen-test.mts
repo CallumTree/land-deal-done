@@ -45,7 +45,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
-  await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads } : { status: "unavailable", reason: "refused" } }));
+  await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads, buildings: [] } : { status: "unavailable", reason: "refused" } }));
   await context.route("**/api/site-layers**", (r) =>
     r.fulfill({ json: { status: "ok", flood: { anyPct: 0, zones: [] }, sources: { flood: { name: "Flood map", date: "2026" } } } })
   );
