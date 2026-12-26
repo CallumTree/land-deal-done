@@ -430,7 +430,6 @@ export function useSite() {
     dragRoads: useCallback((r: HandRoads) => setRoads(r, true), [setRoads]),
     dropSideRoad: useCallback((r: HandRoads) => sideRoadAdded(r, true), [sideRoadAdded]),
     mapZones: useMemo(() => restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })), [restrictions]),
-    zoneShapes: useMemo(() => restrictions.map((z) => z.polygon), [restrictions]),
     setFloodZone: (id: FloodZoneId, noHomes: boolean) => edit((s) => ({ ...s, floodOverrides: { ...s.floodOverrides, [id]: noHomes } })),
     removeZone: (i: number) => edit((s) => ({ ...s, restrictions: s.restrictions.filter((_, n) => n !== i) })),
     entrance: entranceShown,

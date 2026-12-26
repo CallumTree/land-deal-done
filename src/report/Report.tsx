@@ -5,7 +5,7 @@
 // browser's own print, so there is nothing to install and nothing leaves
 // the user's computer.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { homeName } from "@/copy/homes";
 import { getComplianceCopy } from "@/copy/labels";
@@ -24,10 +24,13 @@ import type { Site } from "@/workspace/useSite";
 const PLAN = { width: 186, height: 196 };
 const SCALES = [200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 10000];
 const MM_TO_PX = 96 / 25.4;
+/** How fine the plan's detail goes. Beyond this it is too small to see on A4. */
+const PRINT_DPI = 200;
 
 export function Report({ s, title, preparedBy, onClose }: { s: Site; title: string; preparedBy: string; onClose: () => void }) {
   const { boundary, restrictions } = s.site;
   const layout = s.output!.layout;
+  const zones = useMemo(() => restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })), [restrictions]);
   const e = extentOf(boundary);
   const scale = SCALES.find((n) => (e.width * 1000) / n <= PLAN.width - 14 && (e.height * 1000) / n <= PLAN.height - 14) ?? SCALES[SCALES.length - 1];
   const frameM = { width: (PLAN.width * scale) / 1000, height: (PLAN.height * scale) / 1000 };
@@ -87,7 +90,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
             <h1 className="wide text-[25pt] leading-[1.1] font-bold">{title}</h1>
             <p className="mt-1 text-ink-2">Housing feasibility report, {date}</p>
             <div className="relative mt-5 overflow-hidden border border-ink" style={{ width: `${PLAN.width}mm`, height: `${PLAN.height}mm` }}>
-              <PlanSvg boundary={boundary} layout={layout} zones={restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? "everything" }))} palette={LIGHT_MAP} frameM={frameM} ground={ground} className="size-full" label={`Plan of ${s.homes} homes`} />
+              <PlanSvg boundary={boundary} layout={layout} zones={zones} mPerPx={(scale * 25.4) / 1000 / PRINT_DPI} lineM={(0.6 * scale) / 1000} frameM={frameM} ground={ground} className="size-full" label={`Plan of ${s.homes} homes`} />
               <NorthAndScale scale={scale} />
             </div>
             <div className="grid grid-cols-4 border-x border-b border-ink">
@@ -105,7 +108,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
               <Cell small label="Prepared by">{preparedBy || "Not given"}</Cell>
             </div>
             <p className="mt-3 text-[8pt] text-ink-2">
-              A first look at what the land could hold, drawn by computer. It isn’t a survey, a design to build from or a planning view.
+              A first look at what the land could hold, drawn by computer. It isn’t a survey, a design to build from or a planning view. Trees, planting, cars, sheds and roof shapes are only there to show how it could look.
               {ground && ` ${OS_CREDIT}.`}
             </p>
           </Sheet>

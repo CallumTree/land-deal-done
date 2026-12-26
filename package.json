@@ -17,6 +17,7 @@
     "test:road": "tsx scripts/road-test.ts",
     "test:hand-roads": "tsx scripts/hand-roads-test.ts",
     "test:beside-road": "tsx scripts/beside-road-test.ts",
+    "test:drawing": "tsx scripts/drawing-test.ts",
     "test:follow": "tsx scripts/follow-test.ts",
     "test:share-link": "tsx scripts/share-link-test.ts",
     "test:database": "bash scripts/database-test.sh",

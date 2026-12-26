@@ -6,15 +6,15 @@
 // drag means is decided by the parent.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { pavementPolygons } from "@/engine/pavements";
-import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
+import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
-import { greenShapes } from "./greens";
+import { drawSite } from "./drawing/siteDrawing";
+import { styleFor, type Look } from "./drawing/styles";
 import { OsMapBasemap } from "./OsMapBasemap";
-import { homeColour, mapPalette } from "./palette";
-import { ridge } from "./ridge";
+import { mapPalette } from "./palette";
+import { createPlanLayer, type PlanLayer } from "./planLayer";
 
 type OlMap = import("ol/Map").default;
 type OlVectorSource = import("ol/source/Vector").default;
@@ -133,6 +133,10 @@ interface SiteCanvasProps {
   /** Homes that break a rule for their own plot. */
   tightPlotIds: ReadonlySet<string>;
   theme: "light" | "dark";
+  /** In colour, or in black and white like a planning drawing. */
+  look: Look;
+  /** The site's shape is being worked on, so its corners stand out. */
+  shape: boolean;
   onMap: (map: OlMap | null) => void;
   /** Any tap on the map, before anything else it does. */
   onTap: () => void;
@@ -156,12 +160,11 @@ function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandl
     ];
   });
 }
-const middleOf = (ring: BNGPolygon): BNGPoint => [0, 1].map((k) => ring.reduce((sum, p) => sum + p[k], 0) / ring.length) as BNGPoint;
 const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
 
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, view, padding, onMap } = props;
+  const { boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -184,6 +187,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
   useEffect(() => {
     if (!map) return;
     let cancelled = false;
+    let plan: PlanLayer | undefined;
     let layer: OlVectorLayer | undefined;
     let rubberLayer: OlVectorLayer | undefined;
     let boundaryEditLayer: OlVectorLayer | undefined;
@@ -198,7 +202,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
         { default: Feature },
         { default: Polygon },
         { default: LineString },
-        { default: MultiLineString },
         { default: Point },
         { default: Style },
         { default: Fill },
@@ -212,7 +215,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
         import("ol/Feature"),
         import("ol/geom/Polygon"),
         import("ol/geom/LineString"),
-        import("ol/geom/MultiLineString"),
         import("ol/geom/Point"),
         import("ol/style/Style"),
         import("ol/style/Fill"),
@@ -222,6 +224,10 @@ export function SiteCanvas(props: SiteCanvasProps) {
         import("ol/interaction/Pointer"),
       ]);
       if (cancelled) return;
+
+      plan = await createPlanLayer(9);
+      if (cancelled) return;
+      map.addLayer(plan.layer);
 
       const source: OlVectorSource = new VectorSource();
       layer = new VectorLayer({ source, zIndex: 10 });
@@ -436,12 +442,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
         const c = mapPalette(theme);
-        // Drawn from the handles when there are any, so a road stays under
-        // the finger while the homes catch up a moment later.
-        const lines = roads ? handRoadPaths(roads) : (l?.roads ?? []).map((r) => r.centerlineBng);
-        const like = l?.roads[0];
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
         modify?.setActive(!drawing && editable);
@@ -457,61 +459,19 @@ export function SiteCanvas(props: SiteCanvasProps) {
         };
         const fill = (color: string | CanvasPattern) => new Style({ fill: new Fill({ color }) });
 
-        // Ground first, then what is built on it, then the red line.
+        // The drawing itself is a layer of its own underneath; everything
+        // from here on lies over it.
         const hasSite = b.length >= 3;
-        if (hasSite) paint([b], fill(c.siteWash));
-
-        if (l && !problem) {
-          const green = fill(c.green);
-          for (const ring of greenShapes(l)) paint([ring], green);
-          const drawn = roads && like ? { ...l, roads: lines.map((centerlineBng) => ({ ...like, centerlineBng })) } : l;
-          const pavement = fill(c.pavement);
-          // Cutting them to shape is the slowest part of drawing the map. Roads
-          // and homes go on top anyway, so mid-drag plain strips will do.
-          if (isDraggingRef.current) {
-            for (const r of drawn.roads) {
-              const strip = roadOutline(r.centerlineBng, r.widthM + 2 * r.pavementWidthM);
-              if (strip) paint([strip], pavement);
-            }
-          } else for (const rings of pavementPolygons(drawn, b, zones.map((z) => z.polygon))) paint(rings, pavement);
-        }
-        if (like) {
-          const circles = problem ? [] : (l?.turningHeadsBng ?? []);
-          const isLit = (i: number) => i !== broken && (i === selected || adding);
-          // The edge of a highlighted road goes under all the tarmac, so a road and its turning circle light up as one shape.
-          const glow = new Style({ stroke: new Stroke({ color: c.handle, width: 5 }) });
-          const outlines = lines.map((line) => roadOutline(line, like.widthM));
-          outlines.forEach((outline, i) => outline && isLit(i) && paint([outline], glow));
-          for (const ring of circles) {
-            const middle = middleOf(ring);
-            if (lines.some((line, i) => isLit(i) && Math.hypot(line[line.length - 1][0] - middle[0], line[line.length - 1][1] - middle[1]) < 12)) paint([ring], glow);
-          }
-          const tarmac = fill(c.road);
-          for (const ring of circles) paint([ring], tarmac);
-          outlines.forEach((outline, i) => outline && paint([outline], i === broken ? new Style({ fill: new Fill({ color: c.fault }), zIndex: 1 }) : tarmac));
-        }
-
-        const drive = new Style({ fill: new Fill({ color: c.drive }), stroke: new Stroke({ color: c.plotLine, width: 1 }) });
-        const garden = fill(c.garden);
-        const garage = new Style({ fill: new Fill({ color: c.garage }), stroke: new Stroke({ color: c.wall, width: 0.75 }) });
-        const ridges: BNGPoint[][] = [];
-        for (const plot of l?.plots ?? []) {
-          paint([plot.plotBng], drive);
-          if (plot.gardenBng) paint([plot.gardenBng], garden);
-          const isTight = tight.has(plot.id);
-          paint(
-            [plot.footprintBng],
-            new Style({ fill: new Fill({ color: homeColour(c, plot.houseType) }), stroke: new Stroke({ color: isTight ? c.tight : c.wall, width: isTight ? 2.5 : 0.75 }) })
-          );
-          if (plot.garageBng) paint([plot.garageBng], garage);
-          const line = ridge(plot.footprintBng);
-          if (line) ridges.push(line);
-        }
-        if (ridges.length > 0) {
-          const f = new Feature(new MultiLineString(ridges));
-          const line = new Style({ stroke: new Stroke({ color: c.wall, width: 0.75 }) });
-          f.setStyle((_, resolution) => (resolution < 0.45 ? line : undefined));
-          source.addFeature(f);
+        if (hasSite && !l) paint([b], fill(c.siteWash));
+        const isLit = (i: number) => i !== broken && (i === selected || adding);
+        plan?.show(
+          drawSite({ boundary: l ? b : [], layout: l, zones, roadLines: roads ? handRoadPaths(roads) : null, lit: isLit, broken, quick: isDraggingRef.current }),
+          styleFor(look, theme),
+          b[0] ?? [0, 0]
+        );
+        if (tight.size > 0) {
+          const amber = new Style({ stroke: new Stroke({ color: c.tight, width: 3 }) });
+          for (const p of l?.plots ?? []) if (tight.has(p.id)) paint([p.footprintBng], amber);
         }
 
         // Over the homes, so what floods reads as one area rather than scraps between them.
@@ -527,7 +487,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
         const redLine = [new Style({ stroke: new Stroke({ color: c.handleRim, width: 5 }) }), new Style({ stroke: new Stroke({ color: c.siteLine, width: 2.5 }) })];
         if (hasSite && drawing !== "boundary") paint([b], redLine);
-        const corner = dot(4, c.handleRim, c.siteLine, 2, 1);
+        // Always there to drag, but only stand out while the site itself is being worked on.
+        const corner = shape ? dot(4.5, c.handleRim, c.siteLine, 2, 1) : dot(2.5, c.handleRim, c.siteLine, 1.25, 1);
         if (hasSite && !drawing && editable) {
           for (const p of b) {
             const f = new Feature(new Point(p));
@@ -607,7 +568,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
     return () => {
       cancelled = true;
       import("ol/Observable").then(({ unByKey }) => unByKey(listeners));
-      for (const l of [layer, rubberLayer, boundaryEditLayer]) if (l) map.removeLayer(l);
+      for (const l of [plan?.layer, layer, rubberLayer, boundaryEditLayer]) if (l) map.removeLayer(l);
       for (const i of [modify, roadHandles]) if (i) map.removeInteraction(i);
       redrawRef.current = null;
     };
@@ -628,7 +589,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme]);
+  }, [boundary, entrance, layout, drawing, draft, editable, zones, floodZones, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
 
   useEffect(() => {
     if (!map || !view) return;

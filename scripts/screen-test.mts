@@ -316,6 +316,46 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await page.locator("main canvas").waitFor();
 });
 
+await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  /** How much of the drawing is painted, how much of that is grey or white, and the box it fills, in screen pixels. */
+  const look = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>(".site-drawing canvas")!;
+      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+      let [painted, plain, left, right] = [0, 0, c.width, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 250) continue;
+        painted++;
+        if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) < 12) plain++;
+        const x = (i / 4) % c.width;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      return { painted: painted / (c.width * c.height), plain: plain / painted, left, right };
+    });
+  const colour = await look();
+  assert.ok(colour.painted > 0.15, `only ${colour.painted} of the map is drawn on`);
+  assert.ok(colour.plain < 0.5, "the plan should be in colour");
+  await page.getByRole("radio", { name: "Outline" }).click();
+  await page.waitForTimeout(300);
+  const outline = await look();
+  assert.ok(outline.plain > 0.95, "the outline should be black and white");
+  // The red line is on its own canvas. If the two ever part company, the drawing is in the wrong place.
+  const red = await page.evaluate(() => {
+    const xs: number[] = [];
+    for (const c of document.querySelectorAll<HTMLCanvasElement>(".ol-layers canvas")) {
+      if (c.closest(".site-drawing") || !c.width) continue;
+      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 45 && data[i + 2] < 60 && data[i + 3] > 250) xs.push((i / 4) % c.width);
+    }
+    return [Math.min(...xs.slice(0, 50000)), xs.reduce((m, x) => Math.max(m, x), 0)];
+  });
+  assert.ok(Math.abs(red[0] - outline.left) < 25 && Math.abs(red[1] - outline.right) < 25, `red line ${red}, drawing ${outline.left} to ${outline.right}`);
+});
+
 await test("a browser that can't draw 3D says so and carries on", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);

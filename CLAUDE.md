@@ -25,6 +25,8 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - **The design tool comes first (Callum, 24 Dec):** it has to be smooth and the figures close to right, because it's what people will pay for. Accounts, the database and payments are parked until it is. They are built and tested but switched off: the database is still empty, and no key is set on Vercel.
 - Parked: flats, commercial, planner accounts, lender integration, for-sale listings.
 
+- **The site drawing has to be the best there is (Callum, 26 Dec):** he liked how Airship Site Designer's layouts look and wants ours far more detailed and more premium. Same idea, our own style. See "The drawing" below.
+
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
@@ -37,6 +39,16 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
 - `npm run build && npm run test:screens` drives the real app in Chrome. Run it after any change to a screen.
+
+## The drawing
+`src/map/drawing/` draws a site once, for everything: the map, the outline, the report, the front page and 3D.
+- `siteDrawing.ts` puts it together from `homes.ts` (one plot: roof, drive, cars, garden), `land.ts` (roads, green, trees) and `roof.ts`. `styles.ts` paints it in colour, dark, or black and white. `paint.ts` puts it on a canvas or into SVG. `scene3d/buildScene.ts` stands the same furnishings up.
+- **It never says anything the layout doesn't.** Plots, houses, garages, roads, greens and the number of parking spaces are the engine's. Trees, cars, sheds, planting, panels, roof shapes and rounded kerbs are dressing, and the report says so. No tree on a plot, a road or land kept clear. `npm run test:drawing` checks it.
+- Everything random is fixed by the plot or the place (`chance`), so nothing flickers when a layout is drawn again.
+- What's too small to see isn't drawn (`upTo` in `shapes.ts`). While something is being dragged the plot numbers and finest detail wait, and unchanged plots are reused.
+- Never use `closePath` on a big path: Chrome is very slow at it. It was the slowest single step of a drag.
+- The map layer sits in a box of its own (`planLayer.ts`). A bare canvas gets drawn on by OpenLayers' next layer, and the red line lands in the wrong place.
+- There's no aerial photo under it. The Ordnance Survey maps we use don't include one, so it needs another supplier and their terms checked.
 
 ## Accounts and saved sites
 - Supabase project `arnor` (`dzayjvflngzfnvujtvtb`, London). The two older projects aren't used.

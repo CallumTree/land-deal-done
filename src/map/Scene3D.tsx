@@ -6,19 +6,22 @@
 // library.
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { BNGPolygon, LayoutResult } from "@/engine/types";
-import { buildSceneGeometry } from "./scene3d/buildSceneGeometry";
+import type { ClearLand } from "./drawing/land";
+import { buildScene, carShape, crownShape, type Copies } from "./scene3d/buildScene";
 import { captureGroundTexture } from "./scene3d/captureGroundTexture";
 import { bngToScene, extentCenter, polygonExtent, type Extent, type SceneOrigin } from "./scene3d/coords";
+import { boardPicture, brickPicture, groundPicture, tilePicture } from "./scene3d/textures";
+import { SUN } from "./drawing/homes";
 import { mapPalette } from "./palette";
 
 interface Scene3DProps {
   boundary: BNGPolygon;
   layout: LayoutResult | null;
-  zones: BNGPolygon[];
+  zones: ClearLand[];
   theme: "light" | "dark";
 }
 
@@ -43,8 +46,8 @@ function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, 
   const spanX = focus.maxX - focus.minX;
   const spanY = focus.maxY - focus.minY;
   const span = Math.max(spanX, spanY, 20);
-  const distance = span * 1.35;
-  const elevation = THREE.MathUtils.degToRad(38);
+  const distance = span * 1.2;
+  const elevation = THREE.MathUtils.degToRad(36);
   const [targetX, targetZ] = bngToScene([(focus.minX + focus.maxX) / 2, (focus.minY + focus.maxY) / 2], origin);
   const target = new THREE.Vector3(targetX, 0, targetZ);
 
@@ -54,7 +57,7 @@ function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, 
   return {
     position: target.clone().add(horizontalOffset).add(new THREE.Vector3(0, distance * Math.sin(elevation), 0)),
     target,
-    minDistance: distance * 0.25,
+    minDistance: 12,
     maxDistance: Math.max(distance * 4, polygonExtent(boundary).maxX - polygonExtent(boundary).minX), // never clamp zoom-out tighter than the full boundary, so the user can still pull back and see the whole site
   };
 }
@@ -70,8 +73,10 @@ function Controls({ frame }: { frame: CameraFrame }) {
     controls.minPolarAngle = THREE.MathUtils.degToRad(5);
     controls.maxPolarAngle = THREE.MathUtils.degToRad(85); // never below the ground
     controls.minDistance = frame.minDistance;
-    controls.maxDistance = frame.maxDistance;
-    camera.position.copy(frame.position);
+    controls.maxDistance = frame.maxDistance * 1.5;
+    // Further back on a tall narrow screen, so the whole site still fits across it.
+    const back = Math.max(1, 1.28 / ((camera as THREE.PerspectiveCamera).aspect || 1));
+    camera.position.copy(frame.target).addScaledVector(frame.position.clone().sub(frame.target), back);
     controls.target.copy(frame.target);
     controls.addEventListener("change", () => invalidate());
     controls.update();
@@ -123,14 +128,68 @@ function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
 
 const MATTE = { vertexColors: true, side: THREE.DoubleSide } as const;
 
+/** The plan, laid on the ground. */
+function SitePlan({ boundary, layout, zones, theme }: Scene3DProps) {
+  const max = useThree((s) => Math.min(s.gl.capabilities.maxTextureSize, window.innerWidth < 768 ? 2048 : 4096));
+  const picture = useMemo(() => groundPicture(boundary, layout, zones, theme, max), [boundary, layout, zones, theme, max]);
+  useEffect(() => () => picture?.texture.dispose(), [picture]);
+  if (!picture) return null;
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
+      <planeGeometry args={[picture.widthM, picture.heightM]} />
+      <meshLambertMaterial key={picture.texture.uuid} map={picture.texture} alphaTest={0.5} />
+    </mesh>
+  );
+}
+
+/** Many of the same thing, drawn in one go. */
+function Many({ of, shape, children }: { of: Copies; shape: THREE.BufferGeometry; children: ReactNode }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const invalidate = useThree((s) => s.invalidate);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    of.matrices.forEach((m, i) => {
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, of.colours[i]);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    invalidate();
+  }, [of, invalidate]);
+  if (of.matrices.length === 0) return null;
+  return (
+    <instancedMesh key={of.matrices.length} ref={ref} args={[shape, undefined, of.matrices.length]} castShadow receiveShadow>
+      {children}
+    </instancedMesh>
+  );
+}
+
 function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { origin: SceneOrigin }) {
-  const parts = useMemo(() => buildSceneGeometry(layout, boundary, origin, mapPalette(theme), zones), [layout, boundary, zones, theme, origin]);
+  const dark = theme === "dark";
+  const parts = useMemo(() => buildScene(layout, boundary, origin, mapPalette(theme), zones, dark), [layout, boundary, zones, theme, origin, dark]);
   useEffect(
     () => () => {
-      for (const g of Object.values(parts)) (g as THREE.BufferGeometry | null)?.dispose();
+      for (const g of [parts.walls, parts.brick, parts.openings, parts.fences, parts.roofs, parts.extras, parts.siteLine]) g?.dispose();
     },
     [parts]
   );
+  const kit = useMemo(() => ({ crown: crownShape(), trunk: new THREE.CylinderGeometry(0.7, 1, 1, 7), car: carShape(), tiles: tilePicture(), bricks: brickPicture(), boards: boardPicture() }), []);
+  useEffect(
+    () => () => {
+      for (const k of Object.values(kit)) k?.dispose();
+    },
+    [kit]
+  );
+  // The sun doesn't move, so its shadows are worked out once for each layout.
+  const { gl, invalidate } = useThree();
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/immutability
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [gl, parts, invalidate]);
   const reach = useMemo(() => {
     const e = polygonExtent(boundary);
     return Math.hypot(e.maxX - e.minX, e.maxY - e.minY) / 2 + 10;
@@ -138,42 +197,70 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
 
   return (
     <>
-      <hemisphereLight args={["#ffffff", theme === "dark" ? "#2b3b44" : "#c9d2d5", theme === "dark" ? 1.2 : 1.5]} />
-      {/* Morning sun from the south-east, so the sides facing the camera are lit. */}
+      <hemisphereLight args={["#fdfdff", dark ? "#26343a" : "#b9c4b0", dark ? 1.1 : 1.45]} />
+      {/* The same afternoon sun as the plan, so its shadows fall the same way. */}
       <directionalLight
-        position={[reach * 0.9, reach * 1.1, reach * 0.7]}
-        intensity={theme === "dark" ? 1.7 : 2}
+        position={[SUN[0] * reach * 1.3, reach * 1.35, -SUN[1] * reach * 1.3]}
+        intensity={dark ? 1.6 : 2.3}
+        color={dark ? "#dfe8ff" : "#fff3e0"}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[4096, 4096]}
         shadow-camera-left={-reach}
         shadow-camera-right={reach}
         shadow-camera-top={reach}
         shadow-camera-bottom={-reach}
         shadow-camera-far={reach * 5}
-        shadow-normalBias={0.4}
+        shadow-normalBias={0.12}
+        shadow-bias={-0.0004}
       />
-      <Ground boundary={boundary} dark={theme === "dark"} />
-      {[parts.gardens, parts.roads].map((g, i) => g && (
-        <mesh key={i} geometry={g} receiveShadow>
-          <meshLambertMaterial {...MATTE} />
+      <Ground boundary={boundary} dark={dark} />
+      <SitePlan boundary={boundary} layout={layout} zones={zones} theme={theme} />
+      {[
+        { g: parts.walls, map: null },
+        { g: parts.extras, map: null },
+        { g: parts.brick, map: kit.bricks },
+        { g: parts.fences, map: kit.boards },
+        { g: parts.roofs, map: kit.tiles },
+      ].map(({ g, map }, i) => g && (
+        <mesh key={i} geometry={g} castShadow receiveShadow>
+          <meshLambertMaterial {...MATTE} map={map} />
         </mesh>
       ))}
-      {parts.homes && (
-        <mesh geometry={parts.homes} castShadow receiveShadow>
+      {/* Flat on the walls, so a shadow on them would only flicker. */}
+      {parts.openings && (
+        <mesh geometry={parts.openings}>
           <meshLambertMaterial {...MATTE} />
         </mesh>
       )}
+      <Many of={parts.crowns} shape={kit.crown}>
+        <meshLambertMaterial />
+      </Many>
+      <Many of={parts.trunks} shape={kit.trunk}>
+        <meshLambertMaterial />
+      </Many>
+      <Many of={parts.cars} shape={kit.car}>
+        <meshLambertMaterial {...MATTE} />
+      </Many>
       {parts.siteLine && (
         <mesh geometry={parts.siteLine}>
           <meshBasicMaterial {...MATTE} />
         </mesh>
       )}
-      {parts.restrictions && (
-        <mesh geometry={parts.restrictions}>
-          <meshBasicMaterial {...MATTE} transparent opacity={0.45} />
-        </mesh>
-      )}
+      {zones.map((z, i) => (
+        <KeptClear key={i} level={i} ring={z.polygon} origin={origin} colour={mapPalette(theme).keepClear} />
+      ))}
     </>
+  );
+}
+
+/** Land kept clear, as a flat see-through patch. */
+function KeptClear({ ring, origin, colour, level }: { level: number; ring: BNGPolygon; origin: SceneOrigin; colour: string }) {
+  const shape = useMemo(() => new THREE.Shape(ring.map((p) => new THREE.Vector2(p[0] - origin.x, p[1] - origin.y))), [ring, origin]);
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08 + level * 0.015, 0]}>
+      <shapeGeometry args={[shape]} />
+      <meshBasicMaterial color={colour} transparent opacity={0.4} side={THREE.DoubleSide} />
+    </mesh>
   );
 }
 
@@ -216,10 +303,9 @@ function View3D(props: Scene3DProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const frame = useMemo(() => computeDefaultFrame(layout, boundary, origin), []);
   return (
-    <div className="absolute inset-0 touch-none">
+    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? "linear-gradient(#0a1216, #16242b 55%)" : "linear-gradient(#a9c8dc, #e3ecef 55%)" }}>
       <Canvas shadows="percentage" frameloop="demand" camera={{ fov: 40, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
-        <color attach="background" args={[theme === "dark" ? "#0e171c" : "#dfe8ec"]} />
-        <fog attach="fog" args={[theme === "dark" ? "#0e171c" : "#dfe8ec", 600, 2500]} />
+        <fog attach="fog" args={[theme === "dark" ? "#16242b" : "#e3ecef", 500, 2200]} />
         <Controls frame={frame} />
         <Model {...props} origin={origin} />
       </Canvas>

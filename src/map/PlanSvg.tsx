@@ -1,19 +1,26 @@
 // The site as a picture: the report's plan, the front page and the small
-// pictures of each design. Same data and colours as the map.
+// pictures of each design. The same drawing as the map.
 
-import { pavementPolygons } from "@/engine/pavements";
-import { roadOutline } from "@/engine/roadPath";
+import { useMemo } from "react";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
-import { greenShapes } from "./greens";
-import { homeColour, type MapPalette } from "./palette";
-import { ridge } from "./ridge";
+import { labelsAt, svgParts } from "./drawing/paint";
+import { drawSite } from "./drawing/siteDrawing";
+import { styleFor, type Look } from "./drawing/styles";
+import { mapPalette, type MapPalette } from "./palette";
+import { CAPS } from "./planLayer";
 import type { MapZone } from "./SiteCanvas";
+
+const NO_ZONES: MapZone[] = [];
 
 interface PlanProps {
   boundary: BNGPolygon;
   layout: LayoutResult;
   zones?: MapZone[];
-  palette: MapPalette;
+  look?: Look;
+  /** How big it will be shown, metres for each pixel. Smaller means more detail. */
+  mPerPx: number;
+  /** Thickness of the red line, m. */
+  lineM?: number;
   /** Land shown round the site, m. */
   marginM?: number;
   /** Show exactly this much land, centred on the site, m. For plans drawn to scale. */
@@ -31,38 +38,36 @@ export function extentOf(points: BNGPolygon) {
   return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY, centre: [(minX + maxX) / 2, (minY + maxY) / 2] as BNGPoint };
 }
 
-export function PlanSvg({ boundary, layout, zones = [], palette: c, marginM = 6, frameM, ground, className, label }: PlanProps) {
+export function PlanSvg({ boundary, layout, zones = NO_ZONES, look = "colour", mPerPx, lineM = 2.2 * mPerPx, marginM = 6, frameM, ground, className, label }: PlanProps) {
   const e = extentOf(boundary);
+  const c = mapPalette("light");
+  const style = styleFor(look, "light");
+  const { drawing, parts } = useMemo(() => {
+    const drawing = drawSite({ boundary, layout, zones });
+    return { drawing, parts: svgParts(drawing, style, mPerPx, [Math.min(...boundary.map((p) => p[0])), Math.max(...boundary.map((p) => p[1]))]) };
+  }, [boundary, layout, zones, style, mPerPx]);
   // SVG counts down the page, the National Grid counts up.
   const at = ([x, y]: BNGPoint) => `${(x - e.minX).toFixed(2)} ${(e.maxY - y).toFixed(2)}`;
   const d = (ring: BNGPolygon) => `M${ring.map(at).join("L")}Z`;
-  const all = (rings: BNGPolygon[]) => rings.map(d).join("");
   const { width, height } = frameM ?? { width: e.width + 2 * marginM, height: e.height + 2 * marginM };
-  const byColour = new Map<string, BNGPolygon[]>();
-  for (const p of layout.plots) {
-    const colour = homeColour(c, p.houseType);
-    byColour.set(colour, [...(byColour.get(colour) ?? []), p.footprintBng]);
-  }
-  const roads = layout.roads.map((r) => roadOutline(r.centerlineBng, r.widthM)).filter((r) => r !== null);
-  const ridges = layout.plots.map((p) => ridge(p.footprintBng)).filter((r) => r !== null);
   return (
-    <svg viewBox={`${(e.width - width) / 2} ${(e.height - height) / 2} ${width} ${height}`} className={className} role="img" aria-label={label}>
+    <svg viewBox={`${(e.width - width) / 2} ${(e.height - height) / 2} ${width} ${height}`} className={className} role="img" aria-label={label} strokeLinejoin="round" strokeLinecap="round">
       {ground && <image href={ground.src} x={e.width / 2 - ground.sizeM / 2} y={e.height / 2 - ground.sizeM / 2} width={ground.sizeM} height={ground.sizeM} />}
-      <path d={d(boundary)} fill={c.siteWash} />
-      <path d={all(greenShapes(layout))} fill={c.green} />
-      <path d={pavementPolygons(layout, boundary, zones.map((z) => z.polygon)).map(all).join("")} fill={c.pavement} fillRule="evenodd" />
-      <path d={all([...roads, ...(layout.turningHeadsBng ?? [])])} fill={c.road} />
-      <path d={all(layout.plots.map((p) => p.plotBng))} fill={c.drive} stroke={c.plotLine} strokeWidth={0.25} />
-      <path d={all(layout.plots.map((p) => p.gardenBng).filter((g) => g !== null))} fill={c.garden} />
-      {[...byColour].map(([colour, rings]) => (
-        <path key={colour} d={all(rings)} fill={colour} stroke={c.wall} strokeWidth={0.25} />
+      {parts.map((p) => (
+        <path key={p.role} d={p.d} fill={p.fill} fillRule={p.evenOdd ? "evenodd" : undefined} stroke={p.stroke} strokeWidth={p.strokeWidth} />
       ))}
-      <path d={all(layout.plots.map((p) => p.garageBng).filter((g) => g !== undefined))} fill={c.garage} stroke={c.wall} strokeWidth={0.2} />
-      <path d={ridges.map(([a, b]) => `M${at(a)}L${at(b)}`).join("")} stroke={c.wall} strokeWidth={0.2} />
       {zones.map((z, i) => (
         <path key={i} d={d(z.polygon)} fill={c.keepClear} fillOpacity={z.bars === "everything" ? 0.35 : 0.18} stroke={c.keepClear} strokeWidth={0.4} strokeDasharray="2 1.5" />
       ))}
-      <path d={d(boundary)} fill="none" stroke={c.siteLine} strokeWidth={Math.max(0.8, e.width / 260)} strokeLinejoin="round" />
+      <path d={d(boundary)} fill="none" stroke={c.siteLine} strokeWidth={lineM} />
+      {labelsAt(drawing, mPerPx).map((l, i) => {
+        const s = style.label[l.kind];
+        return (
+          <text key={i} x={(l.at[0] - e.minX).toFixed(2)} y={(e.maxY - l.at[1]).toFixed(2)} fontSize={(l.sizeM / CAPS).toFixed(2)} fontWeight={s.weight} textAnchor="middle" dominantBaseline="central" fill={s.ink} stroke={s.halo} strokeWidth={(l.sizeM * 0.3).toFixed(2)} paintOrder="stroke">
+            {l.text}
+          </text>
+        );
+      })}
     </svg>
   );
 }

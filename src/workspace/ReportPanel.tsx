@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { LIGHT_MAP } from "@/map/palette";
 import { PlanSvg } from "@/map/PlanSvg";
 import { Report } from "@/report/Report";
 import { Block, Button, Note } from "@/ui/controls";
@@ -29,7 +28,7 @@ export function ReportPanel({ s }: { s: Site }) {
         <button type="button" onClick={() => setOpen(true)} aria-label="Open the report" className="paper group mb-4 block w-full rounded-md border border-rule bg-board p-5">
           <span className="mx-auto block aspect-[210/297] w-40 bg-sheet p-2.5 text-left shadow-lift transition-transform group-hover:-translate-y-0.5">
             <span className="wide block truncate text-[9px] font-bold text-ink">{title}</span>
-            <PlanSvg boundary={s.site.boundary} layout={s.output.layout} palette={LIGHT_MAP} className="mt-1.5 h-28 w-full border border-ink" label="" />
+            <PlanSvg boundary={s.site.boundary} layout={s.output.layout} mPerPx={0.61} className="mt-1.5 h-28 w-full border border-ink" label="" />
             <span className="mt-1.5 grid grid-cols-2 gap-1" aria-hidden>
               {[...Array(6)].map((_, i) => (
                 <span key={i} className="h-1 bg-rule" />

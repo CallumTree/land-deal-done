@@ -10,8 +10,12 @@ export interface MapPalette {
   siteLine: string;
   /** Laid over the base map inside the site, so the drawing reads as the subject. */
   siteWash: string;
+  /** Rough grass: land nothing is built on. */
+  ground: string;
   road: string;
   pavement: string;
+  /** Front path and patio. */
+  path: string;
   /** Front of a plot: drive and parking. */
   drive: string;
   garden: string;
@@ -35,11 +39,13 @@ export interface MapPalette {
 export const LIGHT_MAP: MapPalette = {
   siteLine: "#d3202f",
   siteWash: "rgba(255,255,255,0.6)",
-  road: "#c0c8cc",
-  pavement: "#e1e6e8",
-  drive: "#f1efea",
-  garden: "#d8e8cd",
-  green: "#a3c98d",
+  ground: "#d3dfbd",
+  road: "#8a8f90",
+  pavement: "#d9d8d1",
+  path: "#e9e3d5",
+  drive: "#d5c6b2",
+  garden: "#bcd59c",
+  green: "#9cc379",
   garage: "#b9b0a8",
   wall: "rgba(58,28,14,0.7)",
   plotLine: "rgba(19,33,42,0.28)",
@@ -55,11 +61,13 @@ export const LIGHT_MAP: MapPalette = {
 export const DARK_MAP: MapPalette = {
   siteLine: "#ff6b6b",
   siteWash: "rgba(22,34,42,0.55)",
-  road: "#55646d",
-  pavement: "#76848c",
-  drive: "#36444c",
-  garden: "#2f4a3a",
-  green: "#3f7350",
+  ground: "#263a30",
+  road: "#4a565d",
+  pavement: "#6f7b82",
+  path: "#7d7a70",
+  drive: "#5f574c",
+  garden: "#335440",
+  green: "#3f6b4d",
   garage: "#7f7a75",
   wall: "rgba(10,14,17,0.75)",
   plotLine: "rgba(234,240,242,0.25)",
@@ -73,6 +81,8 @@ export const DARK_MAP: MapPalette = {
 };
 
 export const mapPalette = (theme: "light" | "dark") => (theme === "dark" ? DARK_MAP : LIGHT_MAP);
+
+export const homeRoof = (p: MapPalette, key: "2" | "3" | "4" | "5" | "bungalow") => (key === "bungalow" ? p.homes.bungalow : p.homes[Number(key) as 2 | 3 | 4 | 5]);
 
 export function homeColour(p: MapPalette, type: HouseTypeId): string {
   return type === "3-bed-bungalow" ? p.homes.bungalow : p.homes[Number(type[0]) as 2 | 3 | 4 | 5];

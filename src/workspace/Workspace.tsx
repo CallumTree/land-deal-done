@@ -53,7 +53,8 @@ function Tool() {
   const theme = useTheme();
   const [tab, setTab] = useState<Tab>("site");
   const [sheet, setSheet] = useState<SheetAt>("half");
-  const [in3D, setIn3D] = useState(false);
+  const [view, setView] = useState<"plan" | "outline" | "3D">("plan");
+  const in3D = view === "3D";
   const [map, setMap] = useState<import("ol/Map").default | null>(null);
   const { hasSite, draw } = s;
 
@@ -65,7 +66,7 @@ function Tool() {
     if (!hasSite) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTab("site");
-      setIn3D(false);
+      setView("plan");
     }
     hadSite.current = hasSite;
   }, [hasSite, s.ready]);
@@ -74,7 +75,7 @@ function Tool() {
   const showMap = useCallback(() => setSheet("low"), []);
   const toMap = useCallback(() => {
     setSheet("low");
-    setIn3D(false);
+    setView((v) => (v === "3D" ? "plan" : v));
   }, []);
   useKeys(s);
 
@@ -117,6 +118,8 @@ function Tool() {
                 padding={fitPadding()}
                 tightPlotIds={s.tightPlotIds}
                 theme={theme}
+                look={view === "outline" ? "lines" : "colour"}
+                shape={tab === "site"}
                 onMap={setMap}
                 onTap={showMap}
               />
@@ -126,22 +129,23 @@ function Tool() {
               </div>
             </>
           ) : (
-            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.zoneShapes} theme={theme} />
+            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} theme={theme} />
           )}
 
           <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
             {hasSite && !draw.kind && (
-              <div className="w-28 shadow-lift">
+              <div className="shadow-lift">
                 <Segments
                   label="View"
-                  value={in3D ? "3D" : "2D"}
+                  value={view}
                   onChange={(v) => {
-                    setIn3D(v === "3D");
+                    setView(v);
                     if (v === "3D") showMap();
-                    else s.show({ fit: s.site.boundary });
+                    else if (in3D) s.show({ fit: s.site.boundary });
                   }}
                   options={[
-                    { value: "2D", label: "Plan" },
+                    { value: "plan", label: "Plan" },
+                    { value: "outline", label: "Outline" },
                     { value: "3D", label: "3D" },
                   ]}
                 />

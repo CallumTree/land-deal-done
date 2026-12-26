@@ -22,7 +22,7 @@ export function greenShapes(layout: LayoutResult): BNGPolygon[] {
   return [...greens, ...joins];
 }
 
-function hull(points: BNGPolygon): BNGPolygon {
+export function hull(points: BNGPolygon): BNGPolygon {
   const sorted = [...points].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
   const half = (ps: BNGPolygon) => {
     const out: BNGPolygon = [];
