@@ -41,7 +41,12 @@ async function measured(nation: Nation, w: number, s: number, e: number, n: numb
   }
   if (nation !== "E") return null;
   const url = `${ENGLAND}?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${ENGLAND_LAYER}&format=image/tiff&subset=E(${w},${e})&subset=N(${s},${n})`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  let res = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  // It asks callers to slow down when it's busy, so do, once.
+  if (res.status === 429) {
+    await new Promise((r) => setTimeout(r, Math.min(8, Number(res.headers.get("retry-after")) || 4) * 1000));
+    res = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  }
   if (!res.ok || !(res.headers.get("content-type") ?? "").includes("tiff")) throw new Error(`England's heights: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const image = await (await fromArrayBuffer(await res.arrayBuffer())).getImage(0);
   const [x0, y0] = image.getOrigin();

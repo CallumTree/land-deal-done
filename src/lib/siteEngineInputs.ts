@@ -2,6 +2,7 @@
 // scripts/share-link-test.ts, so the test checks what a recipient's browser
 // really runs.
 
+import type { Ground } from "@/engine/ground";
 import type { BNGPoint, EngineInputs, Restriction, RoadPlan } from "@/engine/types";
 import type { SiteCouncil } from "@/lib/places";
 import { pipeRestrictions } from "@/lib/pipes";
@@ -46,13 +47,16 @@ export function siteEngineInputs(
   /** Stretches of the red line with a real road against them. None when we can't see the roads: homes never face one we only suppose is there. */
   streets: [BNGPoint, BNGPoint][] = [],
   /** What the open maps say about the land: some of it can't be built on. */
-  found: Hit[] = []
+  found: Hit[] = [],
+  /** Real heights, where we have them. */
+  ground: Ground | null = null
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
   return {
     ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "nearby" ? "likely" : "most" }),
     ...(state.garages && { garages: true }),
     ...(state.faceRoad === false ? { faceExistingRoad: false } : state.faceRoad === null && { roadsOutside: streets }),
     localAuthority: COUNCIL_PACK,
+    ...(ground && { ground }),
     restrictions: [...state.restrictions, ...pipeRestrictions(state.pipes), ...keepOffLand(found), ...floodRestrictions(floodZones, state.floodOverrides)],
     ...handRoadInputs(state),
   };
@@ -87,5 +91,6 @@ export function moneyInputs({ money }: Pick<SiteState, "money">, here: LocalPric
     profitPercent: money.profitPercent ?? undefined,
     roadCostPerM: money.roadPerM ?? undefined,
     extraPerHome: money.extraPerHome ?? undefined,
+    groundRates: Object.fromEntries((["wallPerSqm", "earthPerM3", "awayPerM3"] as const).flatMap((k) => (money[k] === null ? [] : [[k, money[k]]]))),
   };
 }

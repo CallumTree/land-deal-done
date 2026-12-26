@@ -7,6 +7,7 @@ import { RoadsSvg } from "@/map/PlanSvg";
 import { Block, Button, IconButton, Line, Note, Switch } from "@/ui/controls";
 import { acres, hectares } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
+import { oneIn } from "@/lib/ground/slope";
 import { CLEAR_M, PIPE_NAME, pipeLengthM } from "@/lib/pipes";
 import { HoldUps, ViewOut } from "./HoldUps";
 import { PlaceSearch } from "./PlaceSearch";
@@ -83,34 +84,29 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             {hectares(s.areaM2)} ha <span className="font-normal text-ink-2">({acres(s.areaM2)} acres)</span>
           </Line>
           {s.place && <Line label="Council">{s.place.council}</Line>}
-          {layers.status === "ok" && (
+          {s.slope && (
             <>
-              <Line label="Fall across the site">{Math.round(layers.elevation.maxM - layers.elevation.minM)} m</Line>
-              <Line label="Steeper than 1 in 15">{Math.round(layers.slope.steeperThan1in15Pct)}%</Line>
-              <Line label="In a flood zone">{layers.flood.anyPct < 0.5 ? "None" : `${Math.round(layers.flood.anyPct)}%`}</Line>
+              <Line label="Fall across the site">{(s.slope.high.z - s.slope.low.z).toFixed(1)} m</Line>
+              <Line label="Typical slope">{sentence(oneIn(s.slope.typical))}</Line>
             </>
           )}
+          {layers.status === "ok" && <Line label="In a flood zone">{layers.flood.anyPct < 0.5 ? "None" : `${Math.round(layers.flood.anyPct)}%`}</Line>}
         </dl>
-        {layers.status === "loading" && <p className="working mt-1 text-ink-2">Checking slope and flooding</p>}
-        {layers.status === "unavailable" && (
+        {s.heights.status === "waiting" && s.nation !== null && <p className="working mt-1 text-ink-2">Measuring the ground</p>}
+        {s.heights.status === "unavailable" && (
           <p className="mt-1 text-ink-2">
-            {layers.reason === "outside-coverage"
-              ? "Slope and flood maps only cover Wales so far. Check both yourself here."
-              : layers.reason === "too-large"
-                ? "This site is too big for the slope and flood check."
-                : "Slope and flood maps didn’t load. Check both yourself, or reload to try again."}
+            {s.heights.reason === "too-large" ? "This site is too big for us to measure its ground yet," : s.heights.reason === "outside-coverage" ? "We don’t have ground heights here," : "The ground heights didn’t load,"} so the layout is drawn as if it were
+            flat. {s.heights.reason === "upstream-failed" ? "Reload to try again." : "Have the levels checked before relying on it."}
           </p>
+        )}
+        {(layers.status === "unavailable" || (s.nation !== null && s.nation !== "W")) && (
+          <p className="mt-1 text-ink-2">{layers.status === "unavailable" ? "The flood map didn’t load. Check it yourself, or reload to try again." : s.nation === "E" ? "Flood zones here are on the list below, not drawn on the map." : "We don’t read flood maps for Scotland yet, so check them yourself."}</p>
         )}
         {s.roadsOutside.wayInGapM !== null && (
           <div className="mt-2">
             <Note kind="warn">
               {s.roadsOutside.wayInGapM > 200 ? "There’s no road near the way in." : `The way in stops ${Math.round(s.roadsOutside.wayInGapM)} m short of the nearest road.`} You’d need the right to cross the land between. Drag the blue dot to where a road meets your land, if one does.
             </Note>
-          </div>
-        )}
-        {s.steep && (
-          <div className="mt-2">
-            <Note kind="warn">Much of this site is steep. Layouts are drawn as if it were flat, so have the levels checked before relying on one.</Note>
           </div>
         )}
         {s.elsewhere && (
@@ -189,16 +185,20 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
         )}
       </Block>
 
-      {layers.status === "ok" && (
+      {(layers.status === "ok" || s.heights.status === "ok") && (
         <Block>
           <p className="text-xs text-ink-2">
-            Slope: {layers.sources.lidar.name}, {layers.sources.lidar.date}. Flooding: {layers.sources.flood.name}, {layers.sources.flood.date}. Neither replaces a survey.
+            {s.heights.status === "ok" && `Ground: ${s.heights.source.name}, ${s.heights.source.date}. `}
+            {layers.status === "ok" && `Flooding: ${layers.sources.flood.name}, ${layers.sources.flood.date}. `}
+            Neither replaces a survey.
           </p>
         </Block>
       )}
     </>
   );
 }
+
+const sentence = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 function ZoneButton({ title, note, onClick }: { title: string; note: string; onClick: () => void }) {
   return (

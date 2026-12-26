@@ -11,8 +11,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { readFileSync } from "node:fs";
+import { packHeights } from "../src/lib/ground/types";
 import { AccountServer } from "./account-stand-in";
 
+const fernRise = JSON.parse(readFileSync("test-sites/ground/fern-rise-neyland.json", "utf8"));
 const PORT = 3217;
 const BASE = `http://localhost:${PORT}`;
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { stdio: "ignore" });
@@ -28,7 +31,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, checks = null as object | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, checks = null as object | null, ground = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -44,8 +47,16 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   });
   await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads } : { status: "unavailable", reason: "refused" } }));
   await context.route("**/api/site-layers**", (r) =>
-    r.fulfill({ json: { status: "ok", siteAreaM2: 9000, elevation: { minM: 40, maxM: 44 }, slope: { steeperThan1in15Pct: 2, steeperThan1in10Pct: 0 }, flood: { anyPct: 0, zones: [] }, sources: { lidar: { name: "LiDAR", date: "2022" }, flood: { name: "Flood map", date: "2026" } } } })
+    r.fulfill({ json: { status: "ok", flood: { anyPct: 0, zones: [] }, sources: { flood: { name: "Flood map", date: "2026" } } } })
   );
+  // Real heights for Fern Rise, and a steady 1 in 25 everywhere else.
+  await context.route("**/api/ground**", (r) => {
+    const [west, south, east, north] = new URL(r.request().url()).searchParams.get("box")!.split(",").map(Number);
+    if (!ground) return r.fulfill({ json: { status: "unavailable", reason: "upstream-failed" } });
+    if (west === fernRise.west && south === fernRise.south) return r.fulfill({ json: fernRise });
+    const [cols, rows] = [(east - west) / 4 + 1, (north - south) / 4 + 1];
+    return r.fulfill({ json: { status: "ok", west, south, stepM: 4, cols, rows, ...packHeights(Array.from({ length: cols * rows }, (_, k) => 40 + Math.floor(k / cols) * 0.16)), source: { name: "Stand-in ground", date: "2026" } } });
+  });
   await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks ?? { status: "unavailable" } }));
   if (!webgl) {
     await context.addInitScript(() => {
@@ -313,6 +324,33 @@ await test("maps that don't answer are never taken for good news", async (page) 
   await page.getByRole("tab", { name: "Site" }).click();
   await page.getByText("don’t take it that the land is clear").waitFor();
 });
+
+await test("the design stands on the real ground: slope, walls and earth, a levels view, and what it costs", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  await page.getByText("On the real ground").waitFor();
+  assert.match(await page.locator("dl", { hasText: "Steepest road" }).innerText(), /Floors step down by\s+\d\.\d m/);
+  await page.getByRole("button", { name: "See the levels" }).click();
+  await page.getByRole("radio", { name: "Levels", checked: true }).waitFor();
+  await page.waitForTimeout(500);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/levels.png` });
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByLabel("Retaining walls").waitFor();
+  const before = await page.getByText("Walls and earth for the slope").count();
+  await page.getByLabel("Earth in or out").fill("400");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  assert.ok((await page.getByText("Walls and earth for the slope").count()) >= Math.max(1, before));
+});
+
+await test("no ground heights: it says the layout is drawn as if flat, and offers no levels", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByText("drawn as if it were flat").waitFor();
+  assert.equal(await page.getByRole("radio", { name: "Levels" }).count(), 0);
+}, { ground: false });
 
 await test("a sewer drawn across the site keeps homes off it, and can be removed", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();

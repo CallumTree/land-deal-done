@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { generateLayout, geo } from "../src/engine";
 import { heightAt, type Ground } from "../src/engine/ground";
 import { guessGroundworks, levelsOf, roughGroundworks, groundworksCost, type Heights, type Levels } from "../src/engine/levels";
+import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "../src/engine/types";
 import { packHeights, unpackGround, type PackedGround } from "../src/lib/ground/types";
 
@@ -68,12 +69,17 @@ function check(l: Levels, layout: LayoutResult, ground: Heights, site: BNGPolygo
     assert.ok(Math.abs(h.floor - h.pad - 0.15) < 1e-9);
     const garden = geo.length(geo.sub(d, a)) - Math.max(...depths);
     assert.ok(Math.abs(h.rear - h.pad) <= garden / 12, `${h.id}'s garden is steeper than 1 in 12`);
-    // The street it meets is the nearest road's own level.
+    // The street it meets is the nearest road's own level. Round a turning circle, that's the nearest to the circle's middle.
     const front = geo.scale(geo.add(a, p.plotBng[1]), 0.5);
+    let from = front;
+    if (!layout.roads.some((r) => distanceToPath(r.centerlineBng, front) < 6.3)) {
+      const circle = (layout.turningHeadsBng ?? []).find((c) => c.some((q, k) => geo.distancePointToSegment(front, q, c[(k + 1) % 4]) < 3.6));
+      if (circle) from = geo.scale(geo.add(circle[0], circle[2]), 0.5);
+    }
     let street = ground(front);
-    let nearest = 17 + 2;
+    let nearest = from === front ? 6.5 : 17;
     l.roads.forEach(({ stations }) => stations.forEach((s) => {
-      const m = geo.length(geo.sub(s.p, front));
+      const m = geo.length(geo.sub(s.p, from));
       if (m < nearest) [nearest, street] = [m, s.z];
     }));
     assert.ok(Math.abs(street - h.street) < 0.2, `${h.id} meets a street at ${h.street.toFixed(2)}, not ${street.toFixed(2)}`);
@@ -125,7 +131,7 @@ test("flat land needs nothing doing to it", () => {
   const l = levelsOf(built, SITE, flat);
   assert.ok(l.wallM2 === 0 && l.walls.length === 0 && l.steepest < 1e-9);
   assert.ok(l.cutM3 + l.fillM3 < 1e-6);
-  assert.equal(roughGroundworks(built.roads.map((r) => r.centerlineBng), built.plots.map((p) => ({ plot: p.plotBng, footprint: p.footprintBng })), flat, RATES) < 1e-6, true);
+  assert.equal(roughGroundworks(built.roads.map((r) => r.centerlineBng), built.plots.map((p) => ({ plot: p.plotBng, footprint: p.footprintBng })), [], flat, RATES) < 1e-6, true);
 });
 
 test("the steeper the ground, the more it costs, whichever way it's worked out", () => {
@@ -133,7 +139,7 @@ test("the steeper the ground, the more it costs, whichever way it's worked out",
   const homes = built.plots.map((p) => ({ plot: p.plotBng, footprint: p.footprintBng }));
   const costs = [0.03, 0.06, 0.1, 0.15].map((n) => {
     const hill = tilt(n * 0.4, n);
-    return [groundworksCost(levelsOf(built, SITE, hill), RATES), roughGroundworks(paths, homes, hill, RATES), guessGroundworks(paths, hill, RATES)];
+    return [groundworksCost(levelsOf(built, SITE, hill), RATES), roughGroundworks(paths, homes, built.turningHeadsBng ?? [], hill, RATES), guessGroundworks(paths, hill, RATES)];
   });
   for (const k of [0, 1, 2]) for (let i = 1; i < costs.length; i++) assert.ok(costs[i][k] > costs[i - 1][k], `${k}: ${costs.map((c) => Math.round(c[k])).join()}`);
   for (const [full, rough] of costs.slice(1)) assert.ok(rough > full * 0.5 && rough < full * 1.7, `rough ${rough.toFixed(0)}, full ${full.toFixed(0)}`);

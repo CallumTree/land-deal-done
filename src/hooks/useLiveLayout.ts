@@ -40,7 +40,7 @@ export interface UseLiveLayoutResult {
   retry: () => void;
 }
 
-export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, inputs]);
+export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, { ...inputs, ground: inputs.ground?.key }]);
 const NOTHING = { output: null, answers: "", isRough: false, isComputing: false, isImproving: false, error: null };
 
 interface Asked {

@@ -18,12 +18,14 @@ import { homeRoof, type MapPalette } from "../palette";
 import { frontOf, travelTo } from "../drawing/arrival";
 import { bngToScene, type SceneOrigin } from "./coords";
 import type { When } from "./rise";
+import type { Terrain } from "./terrain";
 
 const STOREY_M = 2.7;
 const GARAGE_M = 2.4;
 const FENCE_M = 1.8;
 
-type V3 = [number, number, number];
+/** Where something is, and the height of the ground it stands on when that isn't 0: already in its height, but kept so the land can rise under it. */
+type V3 = [number, number, number, number?];
 
 /** Triangles with a colour at each corner, and optionally where they sit on a repeating texture. */
 class Mesh {
@@ -57,8 +59,9 @@ class Mesh {
     const c = this.rgb(hex);
     for (let i = 1; i < points.length - 1; i++)
       for (const k of out >= 0 ? [0, i, i + 1] : [0, i + 1, i]) {
-        this.at.push(...points[k]);
-        this.when.push(...this.now.when);
+        const [x, y, z, base = 0] = points[k];
+        this.at.push(x, y, z);
+        this.when.push(this.now.when[0], this.now.when[1], base);
         const s = shades?.[k] ?? 1;
         this.colour.push(c[0] * s, c[1] * s, c[2] * s);
         this.uv.push(...(uv?.[k] ?? [0, 0]));
@@ -70,7 +73,7 @@ class Mesh {
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.at, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.colour, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute("when", new THREE.Float32BufferAttribute(this.when, 2));
+    g.setAttribute("when", new THREE.Float32BufferAttribute(this.when, 3));
     g.computeVertexNormals();
     return g;
   }
@@ -81,8 +84,10 @@ export interface Copies {
   matrices: THREE.Matrix4[];
   colours: THREE.Color[];
   whens: When[];
+  /** Height of the ground under each. */
+  bases: number[];
 }
-const none = (): Copies => ({ matrices: [], colours: [], whens: [] });
+const none = (): Copies => ({ matrices: [], colours: [], whens: [], bases: [] });
 
 export interface Scene {
   walls: THREE.BufferGeometry | null;
@@ -114,8 +119,8 @@ const LIT = ["#ffc680", "#ffd59c", "#ffe3bb", "#ffb866"];
 const POOL_M = 8.5;
 const DOORS = ["#2f4a3f", "#3a3f45", "#7c2f2a", "#5a6b74", "#d8d3c6"];
 
-export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin, c: MapPalette, zones: ClearLand[], dark: boolean): Scene {
-  const now: { when: When } = { when: [0, 0] };
+export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin, c: MapPalette, zones: ClearLand[], dark: boolean, land: Terrain): Scene {
+  const now: { when: When } = { when: [0, 0, 0] };
   const walls = new Mesh(now);
   const roofs = new Mesh(now);
   const extras = new Mesh(now);
@@ -123,34 +128,38 @@ export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, or
   const openings = new Mesh(now);
   const fences = new Mesh(now);
   const lights = new Mesh(now);
-  const scene: Scene = { walls: null, brick: null, openings: null, fences: null, roofs: null, extras: null, siteLine: ribbon(boundary, origin, c.siteLine), lights: null, pools: none(), cars: none(), crowns: none(), trunks: none() };
+  const scene: Scene = { walls: null, brick: null, openings: null, fences: null, roofs: null, extras: null, siteLine: ribbon(boundary, origin, c.siteLine, land), lights: null, pools: none(), cars: none(), crowns: none(), trunks: none() };
   const dim = (hex: string) => (dark ? mix(hex, "#0e171c", 0.22) : hex);
   if (layout) {
     const spaces = spacesEach(layout);
     // Out from the entrance, along the roads.
     const { to, furthest } = travelTo(layout, null);
-    const next = (at: BNGPoint) => (now.when = [Math.min(1, to(at) / furthest), Math.min(1, to(at) / furthest)]);
+    const next = (at: BNGPoint) => (now.when = [Math.min(1, to(at) / furthest), Math.min(1, to(at) / furthest), 0]);
     /** Whatever has been put out since the last one goes up with it. */
     const together = () => {
-      for (const c of [scene.cars, scene.crowns, scene.trunks, scene.pools]) while (c.whens.length < c.matrices.length) c.whens.push(now.when);
+      for (const c of [scene.cars, scene.crowns, scene.trunks, scene.pools]) while (c.whens.length < c.matrices.length) c.whens.push([now.when[0], now.when[1], c.bases[c.whens.length] ?? 0]);
     };
-    for (const p of layout.plots) {
+    layout.plots.forEach((p, i) => {
       next(frontOf(p));
-      standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, lights: dark ? lights : null, scene, origin, c, dim, now });
+      standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, lights: dark ? lights : null, scene, origin, c, dim, now, level: land.built, pad: land.levels ? land.levels.homes[i].pad - land.levels.datum : land.built(frontOf(p)) });
       together();
+    });
+    for (const w of land.levels?.walls ?? []) {
+      next(w.a);
+      retain(extras, w, land.built, origin, dim("#9a9288"));
     }
     const like = layout.roads[0];
     if (layout.plots.length > 0) {
       const roads = { lines: layout.roads.map((r) => r.centerlineBng), widthM: like?.widthM ?? rules.ROAD_WIDTH_M, pavementM: like?.pavementWidthM ?? rules.PAVEMENT_WIDTH_M };
       for (const t of treesOn(layout, roads, boundary, zones)) {
         next(t.at);
-        plant(scene, t.at, t.r, t.seed, origin, dim);
+        plant(scene, t.at, t.r, t.seed, origin, dim, land.built(t.at));
         together();
       }
       if (dark)
         for (const l of lampsOn(roads)) {
           next(l.at);
-          standLamp(scene, extras, lights, l, origin);
+          standLamp(scene, extras, lights, l, origin, land.built(l.at));
           together();
         }
     }
@@ -179,17 +188,36 @@ interface Kit {
   c: MapPalette;
   dim: (hex: string) => string;
   now: { when: When };
+  /** The finished ground anywhere, and right round this house. */
+  level: (p: BNGPoint) => number;
+  pad: number;
 }
 
-function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, lights, scene, origin, c, dim, now }: Kit) {
+function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, lights, scene, origin, c, dim, now, level, pad }: Kit) {
   const { frame, roof } = f;
   const hf = frame.houseFrontM;
   /** The plot's own metres, and height, to the scene. */
-  const to = (x: number, y: number, z: number): V3 => {
+  const toHouse = (x: number, y: number, z: number): V3 => {
     const [sx, sz] = bngToScene(frame.at(x, y), origin);
-    return [sx, z, sz];
+    return [sx, z + pad, sz, pad];
   };
-  const block = (m: Mesh, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, hex: string) => {
+  /** The same for the garden and drive, which follow the ground. */
+  const on = (x: number, y: number, z: number): V3 => {
+    const p = frame.at(x, y);
+    const [sx, sz] = bngToScene(p, origin);
+    // Just inside the plot, or a fence would stand on next door's level.
+    const base = level(frame.at(Math.max(0.05, Math.min(frame.widthM - 0.05, x)), Math.max(0.05, Math.min(frame.depthM - 0.05, y))));
+    return [sx, z + base, sz, base];
+  };
+  /** The same for one thing that stands level in the garden. */
+  const flatAt = (cx: number, cy: number) => {
+    const base = on(cx, cy, 0)[3]!;
+    return (x: number, y: number, z: number): V3 => {
+      const [sx, sz] = bngToScene(frame.at(x, y), origin);
+      return [sx, z + base, sz, base];
+    };
+  };
+  const block = (m: Mesh, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, hex: string, to: (x: number, y: number, z: number) => V3 = toHouse) => {
     const ring: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     const inside = to((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     ring.forEach(([ax, ay], i) => {
@@ -199,6 +227,7 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
     m.face(ring.map(([x, y]) => to(x, y, z1)), hex, inside);
   };
 
+  const to = toHouse;
   const finish = Math.floor(chance(p.blockId, 70) * WALLS.length);
   const wall = dim(WALLS[finish]);
   const face = finish >= FIRST_BRICK ? brick : walls;
@@ -252,7 +281,7 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
     const glow = LIT[Math.floor(chance(p.id, 300 + Math.round(mid * 5 + z0 * 17)) * LIT.length)];
     // Nobody in a street puts the lights on in order.
     const plot = now.when;
-    now.when = [plot[0], plot[1] * 0.7 + 0.3 * chance(p.id, 400 + Math.round(mid * 3 + z0 * 23 + (back ? 500 : 0)))];
+    now.when = [plot[0], plot[1] * 0.7 + 0.3 * chance(p.id, 400 + Math.round(mid * 3 + z0 * 23 + (back ? 500 : 0))), 0];
     for (let i = 0; i < panes; i++) {
       const x0 = mid - wide / 2 + bar + i * (each + bar);
       pane(x0, x0 + each, y + step, z0 + bar, z0 + tall - bar, home ? glow : dim(GLASS), home ? lights : openings);
@@ -308,10 +337,10 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
     const long = Math.hypot(x1 - x0, y1 - y0);
     const [ox, oy] = x0 === x1 ? [t, 0] : [0, t];
     for (const s of [-1, 1])
-      fences.face([to(x0 + ox * s, y0 + oy * s, 0), to(x1 + ox * s, y1 + oy * s, 0), to(x1 + ox * s, y1 + oy * s, FENCE_M), to(x0 + ox * s, y0 + oy * s, FENCE_M)], timber, to((x0 + x1) / 2, (y0 + y1) / 2, 1), { shades: [0.8, 0.8, 1, 1], uv: [[0, 0], [long, 0], [long, 1], [0, 1]] });
-    block(extras, x0 - ox * 1.6, x1 + ox * 1.6, y0 - oy * 1.6, y1 + oy * 1.6, FENCE_M - 0.02, FENCE_M + 0.04, timber);
+      fences.face([on(x0 + ox * s, y0 + oy * s, 0), on(x1 + ox * s, y1 + oy * s, 0), on(x1 + ox * s, y1 + oy * s, FENCE_M), on(x0 + ox * s, y0 + oy * s, FENCE_M)], timber, on((x0 + x1) / 2, (y0 + y1) / 2, 1), { shades: [0.8, 0.8, 1, 1], uv: [[0, 0], [long, 0], [long, 1], [0, 1]] });
+    block(extras, x0 - ox * 1.6, x1 + ox * 1.6, y0 - oy * 1.6, y1 + oy * 1.6, FENCE_M - 0.02, FENCE_M + 0.04, timber, on);
   };
-  const hedge = (x0: number, x1: number, y0: number, y1: number, tall: number) => block(extras, x0, x1, y0, y1, 0, tall, dim("#5d8a47"));
+  const hedge = (x0: number, x1: number, y0: number, y1: number, tall: number) => block(extras, x0, x1, y0, y1, 0, tall, dim("#5d8a47"), on);
   if (depthM - hb > 1) {
     if (p.blockPosition === 0) run(0, hb, 0, depthM);
     run(widthM, hb, widthM, depthM);
@@ -324,16 +353,18 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
   }
   if (f.shed) {
     const { x, y } = f.shed;
-    block(extras, x, x + 2, y, y + 1.6, 0, 1.9, dim("#a98c69"));
+    const to = flatAt(x + 1, y + 0.8);
+    block(extras, x, x + 2, y, y + 1.6, 0, 1.9, dim("#a98c69"), to);
     extras.face([to(x - 0.1, y - 0.1, 1.85), to(x + 2.1, y - 0.1, 1.85), to(x + 2.1, y + 0.8, 2.3), to(x - 0.1, y + 0.8, 2.3)], dim("#5b5148"), to(x + 1, y + 0.8, 0));
     extras.face([to(x - 0.1, y + 1.7, 1.85), to(x + 2.1, y + 1.7, 1.85), to(x + 2.1, y + 0.8, 2.3), to(x - 0.1, y + 0.8, 2.3)], dim("#5b5148"), to(x + 1, y + 0.8, 0));
   }
   if (f.table) {
     const around = Array.from({ length: 9 }, (_, i) => (i / 8) * 2 * Math.PI);
     const { x, y } = f.table;
+    const to = flatAt(x, y);
     for (let i = 0; i < 8; i++) extras.face([to(x + 1.1 * Math.cos(around[i]), y + 1.1 * Math.sin(around[i]), 2.1), to(x + 1.1 * Math.cos(around[i + 1]), y + 1.1 * Math.sin(around[i + 1]), 2.1), to(x, y, 2.6)], dim("#f4ecdc"), to(x, y, 0));
-    block(extras, x - 0.03, x + 0.03, y - 0.03, y + 0.03, 0, 2.3, dim("#8b7355"));
-    block(extras, x - 0.55, x + 0.55, y - 0.45, y + 0.45, 0.68, 0.74, dim("#b79a74"));
+    block(extras, x - 0.03, x + 0.03, y - 0.03, y + 0.03, 0, 2.3, dim("#8b7355"), to);
+    block(extras, x - 0.55, x + 0.55, y - 0.45, y + 0.45, 0.68, 0.74, dim("#b79a74"), to);
   }
 
   const paints = ["#f3f4f2", "#b9bfc3", "#3b4247", "#8b2f28", "#d8cfbd"];
@@ -341,13 +372,18 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
     const [cx, cz] = bngToScene(frame.at(car.x, car.y), origin);
     // Its nose points along the plot's own depth, or straight back out.
     const nose: BNGPoint = car.noseIn ? frame.v : [-frame.v[0], -frame.v[1]];
-    scene.cars.matrices.push(new THREE.Matrix4().makeRotationY(Math.atan2(nose[0], -nose[1])).setPosition(cx, 0.03, cz));
+    // On a sloping drive it sits on the slope.
+    const at = frame.at(car.x, car.y);
+    const [ahead, behind] = [1, -1].map((s) => level([at[0] + nose[0] * 1.4 * s, at[1] + nose[1] * 1.4 * s]));
+    const tilt = new THREE.Matrix4().makeRotationX(-Math.atan(Math.max(-0.12, Math.min(0.12, (ahead - behind) / 2.8))));
+    scene.cars.matrices.push(new THREE.Matrix4().makeRotationY(Math.atan2(nose[0], -nose[1])).multiply(tilt).setPosition(cx, level(at) + 0.03, cz));
+    scene.cars.bases.push(level(at));
     scene.cars.colours.push(new THREE.Color(dim(paints[car.paint])));
   }
-  for (const t of f.trees) plant(scene, frame.at(t.x, t.y), t.r, Math.floor(chance(p.id, 73) * 1e6), origin, dim);
+  for (const t of f.trees) plant(scene, frame.at(t.x, t.y), t.r, Math.floor(chance(p.id, 73) * 1e6), origin, dim, level(frame.at(t.x, t.y)));
 }
 
-function plant(scene: Scene, at: BNGPoint, r: number, seed: number, origin: SceneOrigin, dim: (hex: string) => string) {
+function plant(scene: Scene, at: BNGPoint, r: number, seed: number, origin: SceneOrigin, dim: (hex: string) => string, ground: number) {
   const [x, z] = bngToScene(at, origin);
   const second = chance(seed, 80) < 0.38;
   const base = new THREE.Color(dim(second ? "#93a352" : "#6f9e52")).offsetHSL(0, 0, (chance(seed, 84) - 0.5) * 0.06);
@@ -361,10 +397,12 @@ function plant(scene: Scene, at: BNGPoint, r: number, seed: number, origin: Scen
     crowns.push([Math.cos(a) * out, tall * (0.52 + 0.3 * chance(seed, 93 + i)), Math.sin(a) * out, r * (0.4 + 0.14 * chance(seed, 98 + i))]);
   }
   crowns.forEach(([dx, y, dz, s], i) => {
-    scene.crowns.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x + dx, y, z + dz), turn, new THREE.Vector3(s, s * 0.96, s)));
+    scene.crowns.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x + dx, y + ground, z + dz), turn, new THREE.Vector3(s, s * 0.96, s)));
+    scene.crowns.bases.push(ground);
     scene.crowns.colours.push(base.clone().offsetHSL(0, 0, i === 0 ? -0.02 : (chance(seed, 103 + i) - 0.4) * 0.05));
   });
-  scene.trunks.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x, tall * 0.25, z), turn, new THREE.Vector3(r * 0.09, tall * 0.5, r * 0.09)));
+  scene.trunks.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x, tall * 0.25 + ground, z), turn, new THREE.Vector3(r * 0.09, tall * 0.5, r * 0.09)));
+  scene.trunks.bases.push(ground);
   scene.trunks.colours.push(new THREE.Color(dim("#6b543f")));
 }
 
@@ -392,11 +430,11 @@ function lampsOn({ lines, widthM, pavementM }: { lines: BNGPoint[][]; widthM: nu
   return out;
 }
 
-function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp, origin: SceneOrigin) {
+function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp, origin: SceneOrigin, base: number) {
   const up = 5.4;
   const spot = (along: number, across: number, z: number): V3 => {
     const [x, y] = bngToScene([at[0] + over[0] * along - over[1] * across, at[1] + over[1] * along + over[0] * across], origin);
-    return [x, z, y];
+    return [x, z + base, y, base];
   };
   const inside = spot(0, 0, up / 2);
   const t = 0.06;
@@ -408,13 +446,39 @@ function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp,
   extras.face([spot(-t, -t, up), spot(1, -t, up), spot(1, t, up), spot(-t, t, up)], "#20262a", inside);
   lights.face([spot(0.5, -0.12, up - 0.04), spot(1, -0.12, up - 0.04), spot(1, 0.12, up - 0.04), spot(0.5, 0.12, up - 0.04)], "#ffe6c2", spot(0.7, 0, up + 1));
   const [x, , z] = spot(0.8, 0, 0);
-  scene.pools.matrices.push(new THREE.Matrix4().makeRotationX(-Math.PI / 2).scale(new THREE.Vector3(POOL_M * 2, POOL_M * 2, 1)).setPosition(x, 0.16, z));
+  scene.pools.matrices.push(new THREE.Matrix4().makeRotationX(-Math.PI / 2).scale(new THREE.Vector3(POOL_M * 2, POOL_M * 2, 1)).setPosition(x, 0.16 + base, z));
+  scene.pools.bases.push(base);
   scene.pools.colours.push(new THREE.Color("#ffc98a"));
 }
 
+/** A retaining wall, from the lower ground to just above the higher. */
+function retain(m: Mesh, w: { a: BNGPoint; b: BNGPoint }, level: (p: BNGPoint) => number, origin: SceneOrigin, hex: string) {
+  const long = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+  if (long < 0.2) return;
+  const [ux, uy] = [(w.b[0] - w.a[0]) / long, (w.b[1] - w.a[1]) / long];
+  const pieces = Math.max(1, Math.round(long / 2.5));
+  const t = 0.14;
+  const at = (k: number) => {
+    const p: BNGPoint = [w.a[0] + (ux * long * k) / pieces, w.a[1] + (uy * long * k) / pieces];
+    const sides = [1, -1].map((s) => level([p[0] - uy * 0.45 * s, p[1] + ux * 0.45 * s]));
+    const [low, high] = [Math.min(...sides) - 0.15, Math.max(...sides) + 0.12];
+    const on = (s: number, y: number): V3 => {
+      const [x, z] = bngToScene([p[0] - uy * t * s, p[1] + ux * t * s], origin);
+      return [x, y, z, low];
+    };
+    return { on, low, high };
+  };
+  for (let k = 0; k < pieces; k++) {
+    const [a, b] = [at(k), at(k + 1)];
+    const [x, y, z] = a.on(0, (a.low + a.high) / 2);
+    for (const s of [1, -1]) m.face([a.on(s, a.low), b.on(s, b.low), b.on(s, b.high), a.on(s, a.high)], hex, [x, y, z], { shades: [0.8, 0.8, 1, 1] });
+    m.face([a.on(1, a.high), b.on(1, b.high), b.on(-1, b.high), a.on(-1, a.high)], hex, [x, y - 5, z]);
+  }
+}
+
 /** The red line round the site, as a flat ribbon on the ground. */
-function ribbon(boundary: BNGPolygon, origin: SceneOrigin, hex: string) {
-  const m = new Mesh({ when: [0, 0] });
+function ribbon(boundary: BNGPolygon, origin: SceneOrigin, hex: string, land: Terrain) {
+  const m = new Mesh({ when: [0, 0, 0] });
   // Thick enough to follow from far off, without being a kerb on a small site.
   const reach = Math.max(...boundary.map((p) => Math.hypot(p[0] - origin.x, p[1] - origin.y)), 1);
   const widthM = Math.max(0.3, Math.min(0.9, reach / 190));
@@ -426,8 +490,15 @@ function ribbon(boundary: BNGPolygon, origin: SceneOrigin, hex: string) {
     along.setLength(widthM / 2);
     a.sub(along);
     b.add(along);
-    const at = (v: THREE.Vector2, s: number): V3 => [v.x - along.y * s, 0.12, v.y + along.x * s];
-    m.face([at(a, 1), at(b, 1), at(b, -1), at(a, -1)], hex, [0, -50, 0]);
+    // In short pieces, so it follows the ground up and down.
+    const pieces = Math.max(1, Math.round(a.distanceTo(b) / 3));
+    const at = (k: number, s: number): V3 => {
+      const v = a.clone().lerp(b, k / pieces);
+      const here: BNGPoint = [origin.x + v.x, origin.y - v.y];
+      const base = Math.max(land.natural(here), land.built(here));
+      return [v.x - along.y * s, 0.12 + base, v.y + along.x * s, base];
+    };
+    for (let k = 0; k < pieces; k++) m.face([at(k, 1), at(k + 1, 1), at(k + 1, -1), at(k, -1)], hex, [0, -5000, 0]);
   });
   return m.build();
 }
@@ -451,7 +522,7 @@ export function crownShape(): THREE.BufferGeometry {
 
 /** A car, nose towards +z, on its wheels at y = 0. White where its own paint goes. */
 export function carShape(): THREE.BufferGeometry {
-  const m = new Mesh({ when: [0, 0] });
+  const m = new Mesh({ when: [0, 0, 0] });
   const white = "#ffffff";
   const glass = "#1c262d";
   type S = [number, number];

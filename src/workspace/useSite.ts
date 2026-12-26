@@ -9,9 +9,13 @@ import { ACCOUNTS_ON } from "@/account/config";
 import { keepCopy, lastWasSaved, readSaved, readUnsaved } from "@/account/thisBrowser";
 import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
+import { heightAt } from "@/engine/ground";
+import { levelsOf } from "@/engine/levels";
+import { slopeOf } from "@/lib/ground/slope";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
+import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
 import { useRoads } from "@/hooks/useRoads";
 import { useSiteChecks } from "@/hooks/useSiteChecks";
@@ -22,7 +26,6 @@ import { addSideRoad, fromPlan, removeSideRoad, squareEnds, type HandRoads } fro
 import { councilAt, type SiteCouncil } from "@/lib/places";
 import { COUNCIL_PACK, moneyInputs, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
-import { isSteepSite } from "@/lib/siteLayers/slopePolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
 import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
@@ -31,6 +34,7 @@ import { findings, keepOffLand } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
+import { groundPicture as drawGround } from "@/map/groundPicture";
 import { ARRIVAL_MS } from "@/map/drawing/arrival";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
@@ -260,12 +264,6 @@ export function useSite() {
   };
 
   // --- Facts about the land ---
-  const siteLayers = useSiteLayers(boundary, hasSite && !drawing && !isDragging);
-  const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
-  const mapFloodZones = useMemo(
-    () => floodZones.map((z) => ({ polygons: z.polygons, zone: z.zone, noHomes: isNoHomes(z, site.floodOverrides) })),
-    [floodZones, site.floodOverrides]
-  );
   const areaM2 = useMemo(() => (hasSite ? Math.abs(geo.area(boundary)) : 0), [boundary, hasSite]);
   // Which council, looked up once per place rather than on every nudge of a corner. The last answer stands while a corner's new spot is looked up.
   const near = hasSite ? boundary[0].map((v) => Math.round(v / 200) * 200).join() : "";
@@ -281,7 +279,18 @@ export function useSite() {
   const placeStands = council !== null && near !== "" && (council.near === near || metresApart(council.near, near) < 1000);
   const place = placeStands ? council.found : null;
   const local = useMemo(() => pricesAt(place), [place]);
-  const checks = useSiteChecks(boundary, nationOf(place?.code), hasSite && !drawing && !isDragging);
+  const nation = nationOf(place?.code);
+  const isLooking = hasSite && !drawing && !isDragging;
+  const siteLayers = useSiteLayers(boundary, isLooking && nation === "W");
+  const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
+  const mapFloodZones = useMemo(
+    () => floodZones.map((z) => ({ polygons: z.polygons, zone: z.zone, noHomes: isNoHomes(z, site.floodOverrides) })),
+    [floodZones, site.floodOverrides]
+  );
+  const { answer: heights, isWaiting: isWaitingForGround } = useGround(boundary, nation, isLooking, hasSite && !placeStands);
+  const ground = heights.status === "ok" ? heights.ground : null;
+  const slope = useMemo(() => (ground && hasSite ? slopeOf(ground, boundary) : null), [ground, boundary, hasSite]);
+  const checks = useSiteChecks(boundary, nation, isLooking);
   const hits = checks.status === "ok" ? checks.hits : NO_HITS;
   const found = useMemo(() => (checks.status === "ok" ? findings(checks) : []), [checks]);
   /** Local rules and costs are Pembrokeshire's. */
@@ -299,10 +308,10 @@ export function useSite() {
   // --- The design ---
   const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads } = site;
   const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits),
-    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits]
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits, ground),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits, ground]
   );
-  const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && entrance === null, isDragging });
+  const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && !isWaitingForGround && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
   const suggestedEntrance = useMemo(() => (suggested.entrance ? quantizePoint(suggested.entrance) : null), [suggested.entrance]);
   const entranceShown = entrance ?? suggestedEntrance;
@@ -311,7 +320,7 @@ export function useSite() {
   const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
   /** What a driver pulling out can see each way. */
   const viewOut = useMemo(() => (roadsNear.shapes && entranceShown && !isDragging ? entranceView(entranceShown, boundary, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown, boundary, isDragging]);
-  const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting ? null : entranceShown, inputs, isDragging });
+  const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting || isWaitingForGround ? null : entranceShown, inputs, isDragging });
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
 
@@ -323,11 +332,22 @@ export function useSite() {
     return () => clearTimeout(t);
   }, [hasDesign]);
 
+  // Floors, gradients, walls and earth on the real ground. A layout that's only a first idea doesn't get any.
+  // While something is held they stay as they were: working them out for every frame would make a phone stutter.
+  const [levelled, setLevelled] = useState<{ output: typeof output; boundary: BNGPolygon }>({ output, boundary });
+  if (!isDragging && (levelled.output !== output || levelled.boundary !== boundary)) setLevelled({ output, boundary });
+  const levels = useMemo(
+    () => (levelled.output && ground && levelled.output.metrics.totalUnits > 0 ? levelsOf(levelled.output.layout, levelled.boundary, (p) => heightAt(ground, p)) : null),
+    [levelled, ground]
+  );
+
+  const groundPicture = useMemo(() => (ground && slope ? drawGround(ground, boundary, slope, levelled.output?.layout ?? null, levels) : null), [ground, slope, boundary, levelled, levels]);
+
   const { money } = site;
   // Prices never change a layout, so they reprice the one on screen.
   const metrics = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }, local) }) : null),
-    [output, areaM2, inputs, money, local]
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money }, local), groundworks: levels ?? undefined }) : null),
+    [output, areaM2, inputs, money, local, levels]
   );
   /** What each money figure would be if the user hadn't changed it. */
   const defaults = useMemo(
@@ -386,7 +406,6 @@ export function useSite() {
   // --- Rules ---
   const ruleChecks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
   const tightPlotIds = useMemo(() => new Set(ruleChecks.flatMap((c) => (PER_PLOT_CHECKS.has(c.id) ? (c.affectedPlotIds ?? []) : []))), [ruleChecks]);
-  const steep = siteLayers.status === "ok" && isSteepSite(siteLayers.slope.steeperThan1in15Pct);
   const floodBlocks = floodZones.filter((z) => isNoHomes(z, floodOverrides)).reduce((max, z) => Math.max(max, z.percent), 0) >= FLOOD_BLOCKS_SITE_PCT;
   const noHomesReason =
     !metrics || homes > 0
@@ -405,7 +424,6 @@ export function useSite() {
     if (stopper) return { verdict: "warn", text: `${stopper.title} could hold this up` };
     if (tightPlotIds.size > 0) return { verdict: "warn", text: `${tightPlotIds.size} ${tightPlotIds.size === 1 ? "home is" : "homes are"} a bit tight` };
     if (wayInGapM !== null) return { verdict: "warn", text: wayInGapM > 200 ? "No road near the way in" : `The way in is ${Math.round(wayInGapM)} m short of a road` };
-    if (steep) return { verdict: "warn", text: "Steep site: check levels" };
     if (viewOut && viewOut.suitsMph === null) return { verdict: "warn", text: "Poor view out of the way in" };
     const unsure = ruleChecks.find((c: ComplianceCheck) => c.status === "warn");
     if (unsure) return { verdict: "warn", text: `Worth a look: ${getComplianceCopy(unsure).title.toLowerCase()}` };
@@ -420,7 +438,7 @@ export function useSite() {
   const asShown = useMemo((): SiteState => ({ ...site, entrance: entranceShown, ...roadsToShare(site, output?.plan) }), [site, entranceShown, output]);
   const question = useMemo(() => questionKey(boundary, entranceShown, inputs), [boundary, entranceShown, inputs]);
   // Mid-drag the figures are always a frame behind, and that's fine.
-  const isWorking = live.isComputing || suggested.isSuggesting || roadsNear.isWaiting || (near !== "" && !placeStands) || (output !== null && !isDragging && live.answers !== question && !live.error);
+  const isWorking = live.isComputing || suggested.isSuggesting || roadsNear.isWaiting || isWaitingForGround || (near !== "" && !placeStands) || (output !== null && !isDragging && live.answers !== question && !live.error);
   /** The site as saved text, once there's a settled design to save. */
   const packed = useMemo(() => (ready && hasSite && !isWorking && !isDragging ? encodeSiteStateToHash(asShown) : null), [ready, hasSite, isWorking, isDragging, asShown]);
 
@@ -460,6 +478,13 @@ export function useSite() {
     /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
+    nation,
+    /** The real ground, how it falls, and the layout fitted to it. */
+    heights,
+    slope,
+    ground,
+    levels,
+    groundPicture,
     /** What the open maps say: found, clear, or not answered. */
     landChecks: checks,
     found,
@@ -498,7 +523,6 @@ export function useSite() {
     checks: ruleChecks,
     rules,
     crossed,
-    steep,
     tightPlotIds,
     noHomesReason,
     isWorking,

@@ -8,6 +8,7 @@ import { drawSite } from "../drawing/siteDrawing";
 import { styleFor } from "../drawing/styles";
 import type { ClearLand } from "../drawing/land";
 import { chance, type Role } from "../drawing/shapes";
+import { mapPalette } from "../palette";
 import { polygonExtent } from "./coords";
 
 /** Stands up in 3D, so it isn't painted on the ground as well. */
@@ -41,6 +42,12 @@ export function groundPicture(boundary: BNGPolygon, layout: LayoutResult | null,
   ctx.closePath();
   ctx.clip();
   paintCanvas(ctx, prepare(drawSite({ boundary, layout, zones }), styleFor("colour", theme), [e.minX, e.maxY]), mPerPx, onGround);
+  // Land kept clear, washed over so what's under it still shows.
+  ctx.fillStyle = mapPalette(theme).keepClear;
+  ctx.globalAlpha = 0.4;
+  ctx.beginPath();
+  for (const { polygon } of zones) polygon.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](x - e.minX, e.maxY - y));
+  ctx.fill();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 12;

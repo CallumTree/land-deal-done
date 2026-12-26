@@ -25,6 +25,7 @@ export const keepOffLand = (hits: Hit[]): Restriction[] =>
   );
 
 export const TITLES: Record<CheckId, string> = {
+  "flooding": "Flooding",
   "nitrogen": "Nitrogen limits",
   "phosphorus": "Phosphorus limits",
   "water-source": "Drinking water source",
@@ -47,7 +48,7 @@ export const TITLES: Record<CheckId, string> = {
 
 /** Worst first, which is also the order they're shown in. */
 const ORDER: CheckId[] = [
-  "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
+  "flooding", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
   "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "radon",
 ];
 
@@ -63,6 +64,15 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
   const named = h.names.length > 0 ? listed(h.names) : null;
   const near = `within ${h.withinM} m`;
   switch (h.id) {
+    case "flooding": {
+      const high = h.grade === "3";
+      return {
+        couldStop: high,
+        means: `Some of the site is in flood zone ${h.grade}, the ${high ? "high" : "medium"} risk from rivers or the sea. ${high ? "New homes are only allowed there when nowhere safer will do." : "The council has to be satisfied there’s nowhere safer nearby."} The map doesn’t count flood defences. Mark the land as “No homes here” to design round it.`,
+        needs: "A flood risk assessment, and a search showing no safer site is available.",
+        source: { name: "Environment Agency flood zones, on Planning Data, gov.uk", url: "https://www.planning.data.gov.uk" },
+      };
+    }
     case "nitrogen":
     case "phosphorus": {
       const what = h.id === "nitrogen" ? (n === "W" ? "nitrogen" : "nitrogen or phosphorus") : "phosphorus";

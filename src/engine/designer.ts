@@ -55,7 +55,7 @@ export interface DesignerInput {
   onGround?: {
     /** From the roads alone, quickly. */
     guess: (paths: BNGPoint[][]) => number;
-    cost: (paths: BNGPoint[][], homes: Placement["homes"]) => number;
+    cost: (paths: BNGPoint[][], placed: Placement) => number;
   };
 }
 
@@ -137,7 +137,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite);
     if (fault) return null;
     const placed = placeHomes(paths, headChoices, how);
-    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed.homes) ?? 0, placed };
+    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed) ?? 0, placed };
   };
 
   interface Entry {

@@ -25,14 +25,16 @@ export const setClock = (clock: Clock, at: number) => {
   clock.value = Math.min(STOOD_MS, at);
 };
 
-/** When something rises and when its light comes on, both 0 (first) to 1 (last). */
-export type When = [rise: number, light: number];
+/** When something rises and when its light comes on, both 0 (first) to 1 (last), and the height of the ground it stands on. */
+export type When = [rise: number, light: number, ground: number];
+/** The land itself starts flat like the plan, and takes its shape as the view tilts. */
+const LAND = `(1.0 - pow(1.0 - clamp(uClock / ${TILT_MS.toFixed(1)}, 0.0, 1.0), 3.0))`;
 
 const ms = (n: number) => n.toFixed(1);
 const share = (when: string, { from, spread, each }: typeof HOMES) => `clamp((uClock - ${ms(from)} - ${when} * ${ms(spread)}) / ${ms(each)}, 0.0, 1.0)`;
 
-/** `solid` things only grow. `light` ones are dark until their time comes. `pool` is light on the ground, so there's nothing there before it. */
-export type Kind = "solid" | "light" | "pool";
+/** `ground` only takes its shape. `solid` things grow. `light` ones are dark until their time comes. `pool` is light on the ground, so there's nothing there before it. */
+export type Kind = "ground" | "solid" | "light" | "pool";
 
 /** What a material needs to follow the clock. */
 export function rising(clock: Clock, kind: Kind) {
@@ -40,16 +42,16 @@ export function rising(clock: Clock, kind: Kind) {
     customProgramCacheKey: () => `rising ${kind}`,
     onBeforeCompile: (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.uClock = clock;
-      const lit = kind !== "solid";
+      const lit = kind === "light" || kind === "pool";
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\nattribute vec2 when;\nuniform float uClock;\n${lit ? "varying float vLit;" : ""}`)
+        .replace("#include <common>", `#include <common>\nattribute vec3 when;\nuniform float uClock;\n${lit ? "varying float vLit;" : ""}`)
         .replace(
           "#include <project_vertex>",
           `vec4 mvPosition = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
             mvPosition = instanceMatrix * mvPosition;
           #endif
-          mvPosition.y *= mix(${FLAT}, 1.0, 1.0 - pow(1.0 - ${share("when.x", HOMES)}, 3.0));
+          mvPosition.y = when.z * ${LAND} + (mvPosition.y - when.z)${kind === "ground" ? "" : ` * mix(${FLAT}, 1.0, 1.0 - pow(1.0 - ${share("when.x", HOMES)}, 3.0))`};
           ${lit ? `vLit = ${share("when.y", LIGHTS)};` : ""}
           mvPosition = modelViewMatrix * mvPosition;
           gl_Position = projectionMatrix * mvPosition;`

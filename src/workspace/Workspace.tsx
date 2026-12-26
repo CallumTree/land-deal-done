@@ -56,7 +56,7 @@ function Tool() {
   const theme = useTheme();
   const [tab, setTab] = useState<Tab>("site");
   const [sheet, setSheet] = useState<SheetAt>("half");
-  const [view, setView] = useState<"plan" | "outline" | "3D">("plan");
+  const [view, setView] = useState<"plan" | "outline" | "levels" | "3D">("plan");
   const in3D = view === "3D";
   const [map, setMap] = useState<import("ol/Map").default | null>(null);
   /** What the plan was showing when 3D was opened, and whether 3D is up over it yet. */
@@ -110,6 +110,7 @@ function Tool() {
               floodZones={s.mapFloodZones}
               pipes={s.site.pipes}
               viewOut={s.viewOut}
+              ground={view === "levels" ? s.groundPicture : null}
               onBoundaryChange={s.moveBoundary}
               onEntranceChange={s.moveEntrance}
               roads={s.roads}
@@ -128,7 +129,7 @@ function Tool() {
               padding={fitPadding()}
               tightPlotIds={s.tightPlotIds}
               theme={theme}
-              look={view === "outline" ? "lines" : "colour"}
+              look={view === "outline" || view === "levels" ? "lines" : "colour"}
               shape={tab === "site"}
               onMap={setMap}
               onTap={showMap}
@@ -142,7 +143,7 @@ function Tool() {
               </div>
             </>
           ) : (
-            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} theme={theme} from={from} onShown={cover} />
+            <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} ground={s.ground} levels={s.levels} theme={theme} from={from} onShown={cover} />
           )}
 
           <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
@@ -168,6 +169,7 @@ function Tool() {
                   options={[
                     { value: "plan", label: "Plan" },
                     { value: "outline", label: "Outline" },
+                    ...(s.groundPicture ? [{ value: "levels" as const, label: "Levels" }] : []),
                     { value: "3D", label: "3D" },
                   ]}
                 />
@@ -191,7 +193,16 @@ function Tool() {
 
         <Panel tab={tab} setTab={setTab} sheet={sheet} setSheet={setSheet} s={s}>
           {tab === "site" && <SitePanel s={s} onLeave={toMap} />}
-          {tab === "design" && <DesignPanel s={s} onLeave={toMap} />}
+          {tab === "design" && (
+            <DesignPanel
+              s={s}
+              onLeave={toMap}
+              onLevels={() => {
+                setView("levels");
+                showMap();
+              }}
+            />
+          )}
           {tab === "costs" && <CostsPanel s={s} />}
           {tab === "report" && <ReportPanel s={s} />}
         </Panel>

@@ -167,13 +167,13 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   }
   const onGround = heights && {
     guess: (paths: BNGPoint[][]) => guessGroundworks(paths, heights, GROUND_RATES) / HOME_WORTH,
-    cost: (paths: BNGPoint[][], homes: Placement["homes"]) => roughGroundworks(paths, homes, heights, GROUND_RATES) / HOME_WORTH,
+    cost: (paths: BNGPoint[][], placed: Placement) => roughGroundworks(paths, placed.homes, placed.heads, heights, GROUND_RATES) / HOME_WORTH,
   };
   const designs = designRoads({ start, onGround, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
 
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
-  const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front.homes) ?? 0);
+  const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front) ?? 0);
   if (front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) return { ...finish(front, [], "frontage-ribbon"), score: frontScore };
 
   if (designs.length === 0) return noRoom();

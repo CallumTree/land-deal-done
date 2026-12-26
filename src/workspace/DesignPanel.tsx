@@ -9,7 +9,9 @@ import { fromPlan, handRoadPaths, MAX_SIDE_ROADS } from "@/lib/handRoads";
 import type { MixMode } from "@/lib/siteState";
 import { homeColour, mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
-import { Block, Button, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
+import { EASY_ROAD, type Levels } from "@/engine/levels";
+import { oneIn } from "@/lib/ground/slope";
+import { Block, Button, Line, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
 import { Icon } from "@/ui/icons";
 import { gbpShort, plural } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
@@ -22,7 +24,7 @@ const MIX_NOTE: Record<MixMode, string> = {
   picked: "Set how much of each you want.",
 };
 
-export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
+export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => void; onLevels: () => void }) {
   const palette = mapPalette(useTheme());
   const { mixMode, sizeMix, bungalows, garages } = s.site;
   const parts = SIZE_TIERS.reduce((sum, t) => sum + (sizeMix[t] ?? 0), 0) + bungalows;
@@ -116,6 +118,12 @@ export function DesignPanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
         </div>
       </Block>
 
+      {s.homes > 0 && s.levels && (
+        <Block title="On the real ground">
+          <OnTheGround levels={s.levels} onLook={onLevels} />
+        </Block>
+      )}
+
       {s.homes > 0 && (
         <Block title="Schedule of homes">
           <Schedule s={s} />
@@ -144,6 +152,31 @@ function FaceRoad({ s }: { s: Site }) {
           ? "None runs along the red line. Turn it on if one will, right along the side the entrance is on"
           : "Turn it on if one runs right along the side the entrance is on";
   return <Switch checked={faceRoad ?? streets > 0} onChange={(v) => s.edit({ faceRoad: v ? (streets > 0 ? null : true) : streets > 0 ? false : null })} label="Homes can face the road outside" note={note} />;
+}
+
+/** What the slope means for this design, in the few figures a builder would ask for first. */
+function OnTheGround({ levels, onLook }: { levels: Levels; onLook: () => void }) {
+  const floors = levels.homes.map((h) => h.floor);
+  const tallest = Math.max(0, ...levels.walls.map((w) => w.tallestM));
+  const spare = levels.cutM3 - levels.fillM3;
+  const n = (v: number) => (Math.round(v / 10) * 10).toLocaleString("en-GB");
+  return (
+    <>
+      <dl>
+        {levels.roads.length > 0 && <Line label="Steepest road">{levels.steepest < 0.01 ? "Level" : oneIn(levels.steepest)}</Line>}
+        <Line label="Floors step down by">{(Math.max(...floors) - Math.min(...floors)).toFixed(1)} m</Line>
+        <Line label="Retaining walls">{levels.wallM2 < 5 ? "None needed" : `${n(levels.wallM2)} m², up to ${tallest.toFixed(1)} m high`}</Line>
+        <Line label="Earth to move">{n(Math.min(levels.cutM3, levels.fillM3))} m³</Line>
+        <Line label={spare >= 0 ? "Earth to take away" : "Earth to bring in"}>{n(Math.abs(spare))} m³</Line>
+      </dl>
+      <p className="mt-2 text-ink-2">
+        Roads stay under 1 in 12, and so do drives and gardens. {levels.steepest > EASY_ROAD ? "Some councils want 1 in 20, so ask yours." : ""} Worked out from heights measured by air, so have the land surveyed before anyone prices it.
+      </p>
+      <div className="mt-3">
+        <Button onClick={onLook}>See the levels</Button>
+      </div>
+    </>
+  );
 }
 
 /** The count, set against what councils here have actually approved. */

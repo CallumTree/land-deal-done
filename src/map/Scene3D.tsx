@@ -9,6 +9,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { Ground } from "@/engine/ground";
+import type { Levels } from "@/engine/levels";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
 import { easeInOut, lessMotion } from "@/ui/motion";
 import type { ClearLand } from "./drawing/land";
@@ -16,6 +18,7 @@ import { buildScene, carShape, crownShape, type Copies } from "./scene3d/buildSc
 import { captureGroundTexture } from "./scene3d/captureGroundTexture";
 import { bngToScene, extentCenter, polygonExtent, type Extent, type SceneOrigin } from "./scene3d/coords";
 import { rising, setClock, SHADOWS, STOOD_MS, TILT_MS, type Clock } from "./scene3d/rise";
+import { LEVEL_LAND, sheet, terrainOf, type Terrain } from "./scene3d/terrain";
 import { boardPicture, brickPicture, DAY_HAZE, EVENING_HAZE, groundPicture, poolPicture, skyPicture, tilePicture } from "./scene3d/textures";
 import { SUN } from "./drawing/homes";
 import { mapPalette } from "./palette";
@@ -25,6 +28,9 @@ interface Site3D {
   layout: LayoutResult | null;
   zones: ClearLand[];
   theme: "light" | "dark";
+  /** The real ground and the layout's levels on it. null = drawn flat. */
+  ground: Ground | null;
+  levels: Levels | null;
 }
 
 /** What the plan was showing when 3D was opened. */
@@ -54,14 +60,14 @@ interface CameraFrame {
 
 const acrossOf = (e: Extent) => Math.max(e.maxX - e.minX, e.maxY - e.minY, 20);
 
-function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin): CameraFrame {
+function computeDefaultFrame(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin, land: Terrain): CameraFrame {
   const built: BNGPoint[] = [...(layout?.plots ?? []).flatMap((p) => p.plotBng), ...(layout?.roads ?? []).flatMap((r) => r.centerlineBng)];
   // The whole site, unless what's built is only a corner of it and would be a speck.
   const show = built.length > 0 && acrossOf(polygonExtent(boundary)) > 1.6 * acrossOf(polygonExtent(built)) ? built : boundary;
   const e = polygonExtent(show);
   const at = (p: BNGPoint) => {
     const [x, z] = bngToScene(p, origin);
-    return new THREE.Vector3(x, 0, z);
+    return new THREE.Vector3(x, land.built(p), z);
   };
   const target = at([(e.minX + e.maxX) / 2, (e.minY + e.maxY) / 2]);
   return { target, points: show.map((p) => at(p).sub(target)), isTall: e.maxY - e.minY > e.maxX - e.minX, span: acrossOf(e), minDistance: 12 };
@@ -239,7 +245,7 @@ async function mapPatch(boundary: BNGPolygon, dark: boolean, solid: number, span
   return { texture, size: got.halfWidth * 2 };
 }
 
-function Ground({ boundary, dark, onMap }: { boundary: BNGPolygon; dark: boolean; onMap: () => void }) {
+function Surroundings({ boundary, dark, land, origin, clock, onMap }: { boundary: BNGPolygon; dark: boolean; land: Terrain; origin: SceneOrigin; clock: Clock; onMap: () => void }) {
   const [patches, setPatches] = useState<{ near: MapPatch | null; far: MapPatch | null }>({ near: null, far: null });
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
@@ -262,16 +268,23 @@ function Ground({ boundary, dark, onMap }: { boundary: BNGPolygon; dark: boolean
   useEffect(() => () => patches.near?.texture.dispose(), [patches.near]);
   useEffect(() => () => patches.far?.texture.dispose(), [patches.far]);
 
+  const sheets = useMemo(
+    () => [patches.far, patches.near].map((p, i) => p && { ...p, shape: sheet(p.size, p.size, [origin.x, origin.y], origin, land.natural, i ? -0.05 : -0.8, 110) }),
+    [patches, land, origin]
+  );
+  useEffect(() => () => sheets.forEach((p) => p?.shape.dispose()), [sheets]);
+  // Nothing under the map may come up through it, however far the land falls away.
+  const deep = useMemo(() => Math.min(0, ...boundary.map(land.natural), ...boundary.map(land.built)) - 14, [boundary, land]);
+  const kind = useMemo(() => rising(clock, "ground"), [clock]);
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.6, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, land === LEVEL_LAND ? -1.6 : deep, 0]} renderOrder={-3}>
         <planeGeometry args={[20000, 20000]} />
-        <meshBasicMaterial color={dark ? "#141519" : "#e6ebec"} />
+        <meshBasicMaterial color={dark ? "#141519" : "#e6ebec"} depthWrite={false} />
       </mesh>
-      {[patches.far, patches.near].map((p, i) => p && (
-        <mesh key={p.texture.uuid} rotation={[-Math.PI / 2, 0, 0]} position={[0, i ? -0.05 : -0.8, 0]} renderOrder={i - 2}>
-          <planeGeometry args={[p.size, p.size]} />
-          <meshBasicMaterial map={p.texture} transparent depthWrite={false} toneMapped={false} />
+      {sheets.map((p, i) => p && (
+        <mesh key={p.texture.uuid} geometry={p.shape} renderOrder={i - 2}>
+          <meshBasicMaterial map={p.texture} transparent depthWrite={false} toneMapped={false} {...kind} />
         </mesh>
       ))}
     </>
@@ -281,15 +294,17 @@ function Ground({ boundary, dark, onMap }: { boundary: BNGPolygon; dark: boolean
 const MATTE = { vertexColors: true, side: THREE.DoubleSide } as const;
 
 /** The plan, laid on the ground. */
-function SitePlan({ boundary, layout, zones, theme }: Site3D) {
+function SitePlan({ boundary, layout, zones, theme, land, origin, clock }: Pick<Site3D, "boundary" | "layout" | "zones" | "theme"> & { land: Terrain; origin: SceneOrigin; clock: Clock }) {
   const max = useThree((s) => Math.min(s.gl.capabilities.maxTextureSize, window.innerWidth < 768 ? 2048 : 4096));
   const picture = useMemo(() => groundPicture(boundary, layout, zones, theme, max), [boundary, layout, zones, theme, max]);
   useEffect(() => () => picture?.texture.dispose(), [picture]);
-  if (!picture) return null;
+  const shape = useMemo(() => picture && sheet(picture.widthM, picture.heightM, [origin.x, origin.y], origin, land.built, 0.02, land === LEVEL_LAND ? 1 : 220), [picture, land, origin]);
+  useEffect(() => () => shape?.dispose(), [shape]);
+  const kind = useMemo(() => rising(clock, "ground"), [clock]);
+  if (!picture || !shape) return null;
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
-      <planeGeometry args={[picture.widthM, picture.heightM]} />
-      <meshLambertMaterial key={picture.texture.uuid} map={picture.texture} alphaTest={0.5} />
+    <mesh geometry={shape} receiveShadow>
+      <meshLambertMaterial key={picture.texture.uuid} map={picture.texture} alphaTest={0.5} {...kind} />
     </mesh>
   );
 }
@@ -307,7 +322,7 @@ function Many({ of, shape, casts = true, children }: { of: Copies; shape: THREE.
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.geometry.setAttribute("when", new THREE.InstancedBufferAttribute(new Float32Array(of.whens.flat()), 2));
+    mesh.geometry.setAttribute("when", new THREE.InstancedBufferAttribute(new Float32Array(of.whens.flat()), 3));
     mesh.computeBoundingSphere();
     invalidate();
   }, [of, invalidate]);
@@ -319,9 +334,9 @@ function Many({ of, shape, casts = true, children }: { of: Copies; shape: THREE.
   );
 }
 
-function Model({ boundary, layout, zones, theme, origin, clock, onMap }: Site3D & { origin: SceneOrigin; clock: Clock; onMap: () => void }) {
+function Model({ boundary, layout, zones, theme, land, origin, clock, onMap }: Omit<Site3D, "ground" | "levels"> & { land: Terrain; origin: SceneOrigin; clock: Clock; onMap: () => void }) {
   const dark = theme === "dark";
-  const parts = useMemo(() => buildScene(layout, boundary, origin, mapPalette(theme), zones, dark), [layout, boundary, zones, theme, origin, dark]);
+  const parts = useMemo(() => buildScene(layout, boundary, origin, mapPalette(theme), zones, dark, land), [layout, boundary, zones, theme, origin, dark, land]);
   useEffect(
     () => () => {
       for (const g of [parts.walls, parts.brick, parts.openings, parts.fences, parts.roofs, parts.extras, parts.siteLine, parts.lights]) g?.dispose();
@@ -343,7 +358,7 @@ function Model({ boundary, layout, zones, theme, origin, clock, onMap }: Site3D 
     gl.shadowMap.needsUpdate = true;
     invalidate();
   }, [gl, parts, invalidate]);
-  const { solid, light, pool } = useMemo(() => ({ solid: rising(clock, "solid"), light: rising(clock, "light"), pool: rising(clock, "pool") }), [clock]);
+  const { ground, solid, light, pool } = useMemo(() => ({ ground: rising(clock, "ground"), solid: rising(clock, "solid"), light: rising(clock, "light"), pool: rising(clock, "pool") }), [clock]);
   const reach = useMemo(() => {
     const e = polygonExtent(boundary);
     return Math.hypot(e.maxX - e.minX, e.maxY - e.minY) / 2 + 10;
@@ -368,8 +383,8 @@ function Model({ boundary, layout, zones, theme, origin, clock, onMap }: Site3D 
         shadow-normalBias={0.12}
         shadow-bias={-0.0004}
       />
-      <Ground boundary={boundary} dark={dark} onMap={onMap} />
-      <SitePlan boundary={boundary} layout={layout} zones={zones} theme={theme} />
+      <Surroundings boundary={boundary} dark={dark} land={land} origin={origin} clock={clock} onMap={onMap} />
+      <SitePlan boundary={boundary} layout={layout} zones={zones} theme={theme} land={land} origin={origin} clock={clock} />
       {[
         { g: parts.walls, map: null },
         { g: parts.extras, map: null },
@@ -406,12 +421,9 @@ function Model({ boundary, layout, zones, theme, origin, clock, onMap }: Site3D 
       </Many>
       {parts.siteLine && (
         <mesh geometry={parts.siteLine}>
-          <meshBasicMaterial {...MATTE} />
+          <meshBasicMaterial {...MATTE} {...ground} />
         </mesh>
       )}
-      {zones.map((z, i) => (
-        <KeptClear key={i} level={i} ring={z.polygon} origin={origin} colour={mapPalette(theme).keepClear} />
-      ))}
     </>
   );
 }
@@ -426,17 +438,6 @@ function Sky({ dark }: { dark: boolean }) {
     <mesh ref={ref} renderOrder={-10}>
       <sphereGeometry args={[7000, 48, 24]} />
       <meshBasicMaterial key={picture?.uuid} map={picture} side={THREE.BackSide} fog={false} depthWrite={false} toneMapped={false} />
-    </mesh>
-  );
-}
-
-/** Land kept clear, as a flat see-through patch. */
-function KeptClear({ ring, origin, colour, level }: { level: number; ring: BNGPolygon; origin: SceneOrigin; colour: string }) {
-  const shape = useMemo(() => new THREE.Shape(ring.map((p) => new THREE.Vector2(p[0] - origin.x, p[1] - origin.y))), [ring, origin]);
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08 + level * 0.015, 0]}>
-      <shapeGeometry args={[shape]} />
-      <meshBasicMaterial color={colour} transparent opacity={0.4} side={THREE.DoubleSide} />
     </mesh>
   );
 }
@@ -479,15 +480,18 @@ const MAP_WAIT_MS = 700;
 /** The last site to have made its full entrance. After that it's quicker: nobody wants to wait for the same show twice. */
 let lastStood = "";
 
-function View3D({ from, onShown, ...site }: Scene3DProps) {
+function View3D({ from, onShown, ground, levels, ...site }: Scene3DProps) {
   const { boundary, layout, theme } = site;
   const origin = useMemo<SceneOrigin>(() => extentCenter(polygonExtent(boundary)), [boundary]);
+  // Levels belong to one layout. For the moment it takes to work out new ones, the homes stand on the land as it is.
+  const fits = levels !== null && levels.homes.length === (layout?.plots.length ?? 0);
+  const land = useMemo(() => (ground ? terrainOf(ground, fits ? levels : null, origin) : LEVEL_LAND), [ground, levels, fits, origin]);
   // Where the view opens is settled once.
   const [opening] = useState(() => {
-    const land = JSON.stringify(origin);
-    const quick = lastStood === land;
+    const place = JSON.stringify(origin);
+    const quick = lastStood === place;
     const [x, z] = from ? bngToScene(from.center, origin) : [0, 0];
-    return { land, quick, frame: computeDefaultFrame(layout, boundary, origin), from: from && { target: new THREE.Vector3(x, 0, z), resolution: from.resolution } };
+    return { place, quick, frame: computeDefaultFrame(layout, boundary, origin, land), from: from && { target: new THREE.Vector3(x, 0, z), resolution: from.resolution } };
   });
   const haze = theme === "dark" ? EVENING_HAZE : DAY_HAZE;
   const [clock] = useState<Clock>(() => ({ value: 0 }));
@@ -499,7 +503,7 @@ function View3D({ from, onShown, ...site }: Scene3DProps) {
     return () => clearTimeout(t);
   }, [begin]);
   const show = useCallback(() => {
-    lastStood = opening.land;
+    lastStood = opening.place;
     setShown(true);
     onShown();
   }, [opening, onShown]);
@@ -508,7 +512,7 @@ function View3D({ from, onShown, ...site }: Scene3DProps) {
       <Canvas shadows="percentage" frameloop="demand" camera={{ fov: FOV, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
         <fog attach="fog" args={[haze, 500, 2200]} />
         <Controls frame={opening.frame} from={opening.from} clock={clock} ready={ready} quick={opening.quick} onShown={show} />
-        <Model {...site} origin={origin} clock={clock} onMap={begin} />
+        <Model {...site} land={land} origin={origin} clock={clock} onMap={begin} />
       </Canvas>
     </div>
   );

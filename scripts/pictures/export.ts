@@ -15,6 +15,7 @@ import type { Role } from "../../src/map/drawing/shapes";
 import { mapPalette } from "../../src/map/palette";
 import { buildScene, carShape } from "../../src/map/scene3d/buildScene";
 import { extentCenter, polygonExtent } from "../../src/map/scene3d/coords";
+import { LEVEL_LAND } from "../../src/map/scene3d/terrain";
 import plan from "../../src/front/plan.json";
 
 const out = process.argv[2] ?? "/tmp/scene.json";
@@ -22,7 +23,7 @@ const boundary = plan.boundary as BNGPolygon;
 const layout = plan.layout as unknown as LayoutResult;
 const zones = [{ polygon: plan.pond as BNGPolygon, bars: "everything" as const }];
 const origin = extentCenter(polygonExtent(boundary));
-const scene = buildScene(layout, boundary, origin, mapPalette("light"), zones, false);
+const scene = buildScene(layout, boundary, origin, mapPalette("light"), zones, false, LEVEL_LAND);
 const flat = drawSite({ boundary, layout, zones }).shapes;
 
 const round = (n: number) => Math.round(n * 1000) / 1000;

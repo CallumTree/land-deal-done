@@ -103,12 +103,13 @@ const ENGLISH: Partial<Record<CheckId, { sets: string[]; nearM: number }>> = {
 interface Entity {
   dataset: string;
   name: string;
+  "flood-risk-level"?: string;
 }
 
 async function planningData(sets: string[], shape: BNGPolygon): Promise<Entity[]> {
   const url = new URL(PLANNING_DATA);
   for (const s of sets) url.searchParams.append("dataset", s);
-  for (const f of ["name", "dataset"]) url.searchParams.append("field", f);
+  for (const f of ["name", "dataset", ...(sets.includes("flood-risk-zone") ? ["flood-risk-level"] : [])]) url.searchParams.append("field", f);
   const degrees = [...shape, shape[0]].map((p) => proj4(EPSG_27700_PROJ4, "WGS84", p).map((d) => d.toFixed(6)).join(" "));
   url.searchParams.set("geometry", `POLYGON((${degrees.join(",")}))`);
   url.searchParams.set("geometry_relation", "intersects");
@@ -138,6 +139,13 @@ const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [CheckId, { sets: string[
   },
 }));
 IN_ENGLAND.push(
+  {
+    id: "flooding",
+    ask: async (site) => {
+      const levels = (await planningData(["flood-risk-zone"], thinned(site))).map((e) => e["flood-risk-level"] ?? "");
+      return levels.length === 0 ? null : { onSite: true, withinM: 0, names: [], grade: levels.includes("3") ? "3" : "2" };
+    },
+  },
   onOrNear(
     "water-source",
     { url: "https://environment.data.gov.uk/spatialdata/source-protection-zones-merged/wfs", type: "dataset-6fd0120f-d465-11e4-abee-f0def148f590:Source_Protection_Zones_Merged", shape: "shape", fields: ["number"], asked: "in the address" },

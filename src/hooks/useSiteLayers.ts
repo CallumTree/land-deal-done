@@ -1,6 +1,6 @@
 "use client";
 
-// Fetches Site Layers (slope + flood) for the current boundary from
+// Fetches the flood zones for the current boundary from
 // /api/site-layers — once the boundary is finished and not mid-drag,
 // debounced so dragging a corner doesn't fire a request per frame.
 // Never throws: a network failure becomes the same calm "unavailable"

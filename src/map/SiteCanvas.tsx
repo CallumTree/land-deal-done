@@ -17,7 +17,8 @@ import { arrivalOf } from "./drawing/arrival";
 import { drawSite } from "./drawing/siteDrawing";
 import { styleFor, type Look } from "./drawing/styles";
 import { OsMapBasemap } from "./OsMapBasemap";
-import { mapPalette } from "./palette";
+import type { GroundPicture } from "./groundPicture";
+import { LEVELS_INK, mapPalette } from "./palette";
 import { createPlanLayer, type PlanLayer } from "./planLayer";
 
 type OlMap = import("ol/Map").default;
@@ -113,6 +114,8 @@ interface SiteCanvasProps {
   pipes: Pipe[];
   /** What a driver pulling out can see, while the site is being worked on. */
   viewOut: EntranceView | null;
+  /** Set to show the ground: contours, floors, slopes and walls. */
+  ground: GroundPicture | null;
   onBoundaryChange: (boundary: BNGPolygon) => void;
   /** The entrance was dragged; already on the edge of the site. */
   onEntranceChange: (entrance: BNGPoint) => void;
@@ -178,7 +181,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, view, padding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -216,6 +219,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
         { default: Feature },
         { default: Polygon },
         { default: LineString },
+        { default: MultiLineString },
+        { default: Text },
         { default: Point },
         { default: Style },
         { default: Fill },
@@ -229,6 +234,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
         import("ol/Feature"),
         import("ol/geom/Polygon"),
         import("ol/geom/LineString"),
+        import("ol/geom/MultiLineString"),
+        import("ol/style/Text"),
         import("ol/geom/Point"),
         import("ol/style/Style"),
         import("ol/style/Fill"),
@@ -459,7 +466,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, viewOut, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, viewOut, ground: picture, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape } = propsRef.current;
         const c = mapPalette(theme);
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
@@ -525,6 +532,24 @@ export function SiteCanvas(props: SiteCanvasProps) {
           for (const [to, m] of [[viewOut.left, viewOut.leftM], [viewOut.right, viewOut.rightM]] as const) {
             stroke([viewOut.eye, to], new Style({ stroke: new Stroke({ color: m < VIEW_NEEDED[0].m ? c.tight : c.keepClear, width: 1.5, lineDash: [3, 4] }) }));
           }
+        }
+
+        if (picture && !drawing && !isDraggingRef.current && !arriving) {
+          const words = (p: BNGPoint, text: string, strong: boolean, most = Infinity, rotation = 0) => {
+            const f = new Feature(new Point(p));
+            const style = new Style({ text: new Text({ text, rotation, font: `${strong ? 600 : 500} 10.5px "Mona Sans", sans-serif`, fill: new Fill({ color: strong ? LEVELS_INK.floor : LEVELS_INK.line }), stroke: new Stroke({ color: LEVELS_INK.paper, width: 3 }) }), zIndex: strong ? 5 : 4 });
+            f.setStyle((_, resolution) => (resolution <= most ? style : undefined));
+            source.addFeature(f);
+          };
+          for (const line of picture.contours) {
+            const f = new Feature(new MultiLineString(line.lines));
+            f.setStyle(new Style({ stroke: new Stroke({ color: LEVELS_INK.line, width: line.bold ? 1.5 : 0.7 }) }));
+            source.addFeature(f);
+            if (line.label) words(line.label, `${line.z} m`, false);
+          }
+          for (const w of picture.walls) stroke([w.a, w.b], new Style({ stroke: new Stroke({ color: LEVELS_INK.wall, width: Math.min(5, 1.5 + w.heightM * 1.2) }) }));
+          for (const { p, text, turn } of picture.floors) words(p, text, true, 0.3, turn);
+          for (const { p, text } of picture.slopes) words(p, text, true, 0.8);
         }
 
         const redLine = [new Style({ stroke: new Stroke({ color: c.handleRim, width: 5 }) }), new Style({ stroke: new Stroke({ color: c.siteLine, width: 2.5 }) })];
@@ -632,7 +657,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
+  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape]);
 
   useEffect(() => {
     if (!map || !view) return;

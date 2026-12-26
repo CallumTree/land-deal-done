@@ -22,7 +22,12 @@ const touches = (one: string, two: string) => {
   return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 };
 
-export function useGround(boundary: BNGPolygon, nation: Nation | null, enabled: boolean): GroundState {
+/** A design isn't held up longer than this. The ground joins in when it comes. */
+const WAIT_MS = 4000;
+
+/** `isLocating`: which nation this is hasn't been answered yet, so it's too early to say there's no ground. */
+export function useGround(boundary: BNGPolygon, nation: Nation | null, enabled: boolean, isLocating: boolean): { answer: GroundState; isWaiting: boolean } {
+  const [gaveUp, setGaveUp] = useState(false);
   const box = boundary.length >= 3 && nation ? groundBox(boundary) : null;
   const [got, setGot] = useState<{ box: string; answer: GroundState } | null>(null);
   const enough = box !== null && got !== null && got.answer.status === "ok" && covers(got.box, box);
@@ -44,6 +49,15 @@ export function useGround(boundary: BNGPolygon, nation: Nation | null, enabled: 
       });
     return () => stop.abort();
   }, [box, nation, enabled, enough]);
+  const answer = box && got && touches(got.box, box) ? got.answer : WAIT;
+  const isDue = answer === WAIT && (isLocating || (box !== null && nation !== "S"));
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setGaveUp(false);
+    if (!isDue) return;
+    const t = setTimeout(() => setGaveUp(true), WAIT_MS);
+    return () => clearTimeout(t);
+  }, [isDue]);
   // What we have stands while a bigger patch of the same place is on its way.
-  return box && got && touches(got.box, box) ? got.answer : WAIT;
+  return { answer, isWaiting: isDue && !gaveUp };
 }

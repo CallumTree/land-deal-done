@@ -4,6 +4,8 @@
 import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
 import { resolveJurisdiction, type ResolvedJurisdiction } from "../rules/jurisdictions";
+import { GROUND_RATES } from "../rules/groundRates";
+import { groundworksCost } from "./levels";
 import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
 import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
 import { formOf } from "../rules/soldPrices";
@@ -14,6 +16,13 @@ import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId
 type TopologyUsed = Metrics["topologyUsed"];
 type ZeroHomesInfo = { cause: Metrics["zeroHomesCause"]; reason: string } | null;
 type NonHousingReserve = { percent: number; source: string | null };
+
+/** "240 m² of wall, 1,900 m³ dug, 300 m³ taken away" */
+function groundBasis({ wallM2, cutM3, fillM3 }: NonNullable<EngineInputs["groundworks"]>): string {
+  const n = (v: number) => (Math.round(v / 10) * 10).toLocaleString("en-GB");
+  const spare = cutM3 - fillM3;
+  return [wallM2 >= 5 && `${n(wallM2)} m² of wall`, `${n(Math.min(cutM3, fillM3))} m³ moved`, Math.abs(spare) >= 5 && `${n(Math.abs(spare))} m³ ${spare > 0 ? "taken away" : "brought in"}`].filter(Boolean).join(", ");
+}
 
 /**
  * Pure appraisal: turns a finished layout into GDV/build-cost/affordable/
@@ -142,7 +151,11 @@ function appraise(
   const roadPerM = inputs.roadCostPerM ?? ROAD_PER_M;
   const roadWorks = road.asRoadM * roadPerM;
   const plotWorksEach = sizeRow ? plotWorksPerHome(sizeRow.externalWorksPerDwelling.value) : 0;
-  const externalWorks = roadWorks + totalUnits * plotWorksEach;
+  // Shaping the ground, measured off the levels. The council's figures are for sites that need little of it.
+  const groundRates = { ...GROUND_RATES, ...inputs.groundRates };
+  const { groundworks } = inputs;
+  const ground = groundworks && totalUnits > 0 ? groundworksCost(groundworks, groundRates) : 0;
+  const externalWorks = roadWorks + totalUnits * plotWorksEach + ground;
   const suds = totalUnits * (localAppraisal?.sudsPerDwelling.value ?? 0);
   const s106 = totalUnits * (sizeRow?.s106PerDwelling.value ?? 0);
   // Design fees are a % of construction (plot) costs alone, per FVR
@@ -194,6 +207,7 @@ function appraise(
       basis: roadWorks === 0 ? "None needed" : `${Math.round(road.roadM)} m at £${Math.round(roadPerM).toLocaleString("en-GB")}${road.heads > 0 ? `, and ${road.heads} turning ${road.heads === 1 ? "circle" : "circles"}` : ""}`,
     },
     { id: "externals", label: "Drives, gardens and connections", amount: totalUnits * plotWorksEach, basis: each(plotWorksEach) },
+    ...(groundworks && ground >= 500 ? [{ id: "ground" as const, label: "Walls and earth for the slope", amount: ground, basis: groundBasis(groundworks) }] : []),
     ...(extra > 0 ? [{ id: "extra" as const, label: "Anything else you’ve added", amount: extra, basis: each(inputs.extraPerHome ?? 0) }] : []),
     { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
     { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
@@ -227,7 +241,7 @@ function appraise(
     affordableValue: affordableRevenue,
     costLines,
     priceEach,
-    assumptions: { salesPerSqm: totalGiaM2 > 0 ? Math.round(valueBeforePremiums / totalGiaM2) : areaPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM },
+    assumptions: { salesPerSqm: totalGiaM2 > 0 ? Math.round(valueBeforePremiums / totalGiaM2) : areaPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM, ...groundRates },
     landValueNeeded,
     viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,

@@ -17,6 +17,7 @@ import { Button, IconButton, VerdictMark } from "@/ui/controls";
 import { acres, gbpShort, hectares } from "@/ui/format";
 import { Mark } from "@/ui/icons";
 import { SOURCE_KEY, Statement, useSources } from "@/workspace/CostsPanel";
+import { oneIn } from "@/lib/ground/slope";
 import { scheduleOf, Swatch } from "@/workspace/DesignPanel";
 import type { Site } from "@/workspace/useSite";
 
@@ -278,13 +279,8 @@ function Land({ s }: { s: Site }) {
     ["Size", `${hectares(s.areaM2)} ha (${acres(s.areaM2)} acres)`],
     ...(s.place ? [["Council", s.place.council] as [string, string]] : []),
     ...(s.openPercent !== null ? [["Left open", `${Math.round(s.openPercent)}% of the site`] as [string, string]] : []),
-    ...(l.status === "ok"
-      ? ([
-          ["Fall across the site", `${Math.round(l.elevation.maxM - l.elevation.minM)} m`],
-          ["Steeper than 1 in 15", `${Math.round(l.slope.steeperThan1in15Pct)}% of the site`],
-          ["In a flood zone", l.flood.anyPct < 0.5 ? "None mapped" : `${Math.round(l.flood.anyPct)}% of the site`],
-        ] as [string, string][])
-      : [["Slope and flooding", "Not checked"] as [string, string]]),
+    ...(s.slope ? [["Fall across the site", `${(s.slope.high.z - s.slope.low.z).toFixed(1)} m`] as [string, string], ["Typical slope", oneIn(s.slope.typical)] as [string, string]] : [["Ground heights", "Not measured"] as [string, string]]),
+    ["In a flood zone", l.status !== "ok" ? "Not checked" : l.flood.anyPct < 0.5 ? "None mapped" : `${Math.round(l.flood.anyPct)}% of the site`],
     ["Kept clear by hand", s.site.restrictions.length + s.site.pipes.length === 0 ? "Nothing marked" : `${s.site.restrictions.length + s.site.pipes.length} marked`],
   ];
   return (

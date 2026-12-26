@@ -5,6 +5,7 @@
 // and later from a Web Worker, unchanged.
 
 import type { Ground } from "./ground";
+import type { GroundRates } from "./levels";
 import type { MarketBand } from "../rules/jurisdictions/types";
 import type { SizeTier } from "./sizeTiers";
 
@@ -171,6 +172,10 @@ export interface EngineInputs {
   roadCostPerM?: number;
   /** The real ground. The search prefers roads that suit it, and puts the green low where that costs nothing. Omit for a flat site. */
   ground?: Ground;
+  /** What the levels need (levels.ts), to be priced with the rest. Omit for none. */
+  groundworks?: { wallM2: number; cutM3: number; fillM3: number };
+  /** £ rates for them. Omit any for ours (rules/groundRates.ts). */
+  groundRates?: Partial<GroundRates>;
   /** £ a home for anything the user knows of that the sums don’t cover. Omit for none. */
   extraPerHome?: number;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
@@ -313,7 +318,7 @@ export interface LayoutResult {
 
 /** One line of the appraisal, from sales value down to land. */
 export interface CostLine {
-  id: "build" | "roads" | "externals" | "extra" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
+  id: "build" | "roads" | "externals" | "ground" | "extra" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
   label: string;
   amount: number;
   /** How it was worked out, e.g. "£1,650/m² x 8,420 m²". */
@@ -340,7 +345,7 @@ export interface Metrics {
   /** The sales price, build cost, affordable share and profit this appraisal really used. */
   /** What one home of each type on the layout sells for. */
   priceEach: Partial<Record<HouseTypeId, number>>;
-  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number };
+  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number } & GroundRates;
   /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
   landValueNeeded: number | null;
   /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */
