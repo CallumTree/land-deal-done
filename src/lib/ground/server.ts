@@ -1,14 +1,20 @@
 // Real ground heights, measured from the air at 1m: the Welsh Government's
 // for Wales, the Environment Agency's for England. Both are the bare ground,
 // with trees and buildings taken off, under the Open Government Licence.
+//
+// England's own service answers even one slow request with "too many"
+// (26 Dec 2026), so its survey is read from a copy that Rebalance Earth
+// publishes for anyone to use, on Source Cooperative. Same heights, in files
+// that give up just the patch that's asked for, as Wales's does. Along the
+// border it agrees with Wales's survey to 5cm, typically.
 
-import { fromArrayBuffer, fromUrl, type GeoTIFFImage } from "geotiff";
+import { fromUrl, type GeoTIFFImage } from "geotiff";
 import type { Nation } from "@/lib/siteChecks/types";
+import { tilesOver } from "./englandTiles";
 import { packHeights, type GroundResponse } from "./types";
 
 const WALES = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif";
-const ENGLAND = "https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs";
-const ENGLAND_LAYER = "13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevation_DTM_1m";
+const england = (tile: string) => `https://data.source.coop/rebalance-earth/ea-dem/DTM/DEFLATE/${tile}_DTM_1m.tif`;
 
 const MOST_M = 1600;
 /** Each height is the middle of 5m of ground, so a hedge bank or a ditch doesn't read as a hill. */
@@ -40,18 +46,27 @@ async function measured(nation: Nation, w: number, s: number, e: number, n: numb
     return { z, west: x0 + window[0], north: y0 - window[1], wide: window[2] - window[0], tall: window[3] - window[1], empty: image.getGDALNoData() };
   }
   if (nation !== "E") return null;
-  const url = `${ENGLAND}?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${ENGLAND_LAYER}&format=image/tiff&subset=E(${w},${e})&subset=N(${s},${n})`;
-  let res = await fetch(url, { signal: AbortSignal.timeout(25000) });
-  // It asks callers to slow down when it's busy, so do, once.
-  if (res.status === 429) {
-    await new Promise((r) => setTimeout(r, Math.min(8, Number(res.headers.get("retry-after")) || 4) * 1000));
-    res = await fetch(url, { signal: AbortSignal.timeout(25000) });
-  }
-  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("tiff")) throw new Error(`England's heights: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const image = await (await fromArrayBuffer(await res.arrayBuffer())).getImage(0);
-  const [x0, y0] = image.getOrigin();
-  const [z] = (await image.readRasters({ interleave: false })) as unknown as ArrayLike<number>[];
-  return { z, west: x0, north: y0, wide: image.getWidth(), tall: image.getHeight(), empty: image.getGDALNoData() };
+  const [wide, tall] = [e - w, n - s];
+  const z = new Float32Array(wide * tall).fill(NaN);
+  const read = await Promise.all(
+    tilesOver(w, s, e, n).map(async (part) => {
+      const url = england(part.tile.name);
+      const file = await fromUrl(url, { allowFullFile: false }).catch(async (err) => {
+        // No file: sea, or land the survey left out. Anything else is a failure, and mustn't pass for one.
+        if ((await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) })).status === 404) return null;
+        throw err;
+      });
+      if (!file) return false;
+      const image = await file.getImage(0);
+      const [x0, y0] = image.getOrigin();
+      const [heights] = (await image.readRasters({ window: [part.w - x0, y0 - part.n, part.e - x0, y0 - part.s], interleave: false })) as unknown as Float32Array[];
+      const across = part.e - part.w;
+      for (let row = 0; row < part.n - part.s; row++) z.set(heights.subarray(row * across, (row + 1) * across), (n - part.n + row) * wide + part.w - w);
+      return true;
+    })
+  );
+  // What isn't measured is a huge negative number in these files, which groundIn leaves out.
+  return read.some(Boolean) ? { z, west: w, north: n, wide, tall, empty: null } : null;
 }
 
 export async function groundIn(nation: Nation, [w, s, e, n]: number[]): Promise<GroundResponse> {
@@ -104,6 +119,6 @@ export async function groundIn(nation: Nation, [w, s, e, n]: number[]): Promise<
     cols,
     rows,
     ...packHeights(z),
-    source: nation === "W" ? { name: "Welsh Government aerial survey of ground heights, 1 m", date: "2020 to 2023" } : { name: "Environment Agency aerial survey of ground heights, 1 m", date: "2022" },
+    source: nation === "W" ? { name: "Welsh Government aerial survey of ground heights, 1 m", date: "2020 to 2023" } : { name: "Environment Agency aerial survey of ground heights, 1 m, republished by Rebalance Earth", date: "2022" },
   };
 }

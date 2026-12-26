@@ -12,6 +12,7 @@ import { heightAt, type Ground } from "../src/engine/ground";
 import { guessGroundworks, levelsOf, roughGroundworks, groundworksCost, type Heights, type Levels } from "../src/engine/levels";
 import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "../src/engine/types";
+import { tileAt, tilesOver } from "../src/lib/ground/englandTiles";
 import { packHeights, unpackGround, type PackedGround } from "../src/lib/ground/types";
 
 let passed = 0;
@@ -132,6 +133,15 @@ test("flat land needs nothing doing to it", () => {
   assert.ok(l.wallM2 === 0 && l.walls.length === 0 && l.steepest < 1e-9);
   assert.ok(l.cutM3 + l.fillM3 < 1e-6);
   assert.equal(roughGroundworks(built.roads.map((r) => r.centerlineBng), built.plots.map((p) => ({ plot: p.plotBng, footprint: p.footprintBng })), [], flat, RATES) < 1e-6, true);
+});
+
+test("England's survey tiles are named and split the way Ordnance Survey does it", () => {
+  // From the publisher's own list: SE01nw covers 400000 to 405000, 415000 to 420000.
+  for (const [e, n, name] of [[400000, 415000, "SE01nw"], [404999, 419999, "SE01nw"], [405000, 415000, "SE01ne"], [400000, 414999, "SE01sw"], [292500, 92500, "SX99sw"], [623000, 308500, "TG20nw"], [424900, 564500, "NZ26sw"], [349500, 312500, "SJ41se"]] as const) assert.equal(tileAt(e, n).name, name);
+  const four = tilesOver(404900, 414800, 405100, 415200);
+  assert.deepEqual(four.map((t) => t.tile.name).sort(), ["SE01ne", "SE01nw", "SE01se", "SE01sw"]);
+  assert.equal(four.reduce((sum, t) => sum + (t.e - t.w) * (t.n - t.s), 0), 200 * 400, "the parts don't make up the box");
+  assert.equal(tilesOver(400000, 415000, 405000, 420000).length, 1);
 });
 
 test("the steeper the ground, the more it costs, whichever way it's worked out", () => {

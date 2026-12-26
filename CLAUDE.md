@@ -133,7 +133,7 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - Government heights measured from a plane, good to about 15cm on open ground. A level for every road, floor and garden, then the retaining walls and earth that takes. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
 - New roads never steeper than 8% (1 in 12). Councils differ, and none is in a council pack yet.
 - Rates are published averages (`groundRates.ts`). Callum's own job costs would beat them.
-- **England's heights don't work live.** The Environment Agency's service refuses us (429), one slow request at a time included, from London too. Don't work round it: ask Defra for access. Until then England is drawn flat, and says so.
+- **England's heights come from a copy** (`england()` in `ground/server.ts`). The Environment Agency's own service refuses even one slow request (429). Rebalance Earth republishes the same survey on Source Cooperative under the same open licence, in files we can read a patch from. Checked against Wales's separate survey at nine places on the border: 5cm out typically, 9 in 10 within 19cm. No key and no cost, but no promises either: **before launch keep our own copy**, about 120 GB in the smaller version. RAF Fylingdales isn't covered. Never go back to hammering the government service.
 - **Heights are the day the plane flew over.** On Beaconing Fields it caught heaps of soil 3.5m high from the building work, so some walls there are too tall. The app can't tell a heap from a hill.
 - Only level floors: no split-level homes, which steep sites like Meads really used.
 
@@ -186,7 +186,7 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - No lorry's path is drawn at turning places. The pack says an engineer has to.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Councils other than Pembrokeshire fall back to the space standard. Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
-- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights only work in Wales so far. The map is Great Britain only: Northern Ireland has its own grid.
+- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights cover Wales and England, not Scotland. The map is Great Britain only: Northern Ireland has its own grid.
 - The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users
