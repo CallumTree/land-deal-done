@@ -119,10 +119,11 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - BCIS figures can't go in the app on an ordinary subscription.
 
 ### What could stop it
-`src/lib/siteChecks/`. Nineteen kinds of thing looked up on open maps the moment there's a red line, in Wales and England (Scotland has radon only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
+`src/lib/siteChecks/`. Twenty kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
 - **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear.
 - Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
 - **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
+- **Buildings already on the land** come with the roads (`/api/roads`, same Ordnance Survey service). The app counts them, says the layout is drawn over them and that knocking them down isn't costed. It doesn't design round them. On Fern Rise the map shows 9 homes, exactly what was approved. **Gibbas Way's outline is wrong:** it takes in four real houses along the road.
 - Garages are 3.6m wide inside in Pembrokeshire, because its highways officer asked for that in July 2026.
 - Wales gives names in two languages in either order. `inEnglish` picks.
 - **Does it work?** `test-sites/OBJECTIONS-TEST.md` counts it against every officer's letter we hold. On two schemes nobody had opened: 10 of 14 points said, 3 partly, 1 missed. Neither was a hard case. Next is thirty that were refused, England included.
@@ -175,7 +176,7 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
 - **Slade Lane's entrance is 39m from any road** in our tracing, so the site or its entrance is in the wrong place. Its counts stand (they don't depend on where it sits), but don't use it to test roads.
-- Ordnance Survey also holds roads built on the land since. The app doesn't yet say "there's already a road on this land".
+- The app says when buildings stand on the land, but not yet when there's already a road on it.
 - When a drag cuts off the roads altogether, that frame falls back to a rough design and the count dips until you let go.
 - A semi can end up standing alone when its other half doesn't fit.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
@@ -184,7 +185,7 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - No lorry's path is drawn at turning places. The pack says an engineer has to.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Councils other than Pembrokeshire fall back to the space standard. Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
-- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights only work in Wales so far.  The map is Great Britain only: Northern Ireland has its own grid.
+- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights only work in Wales so far. The map is Great Britain only: Northern Ireland has its own grid.
 - The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users

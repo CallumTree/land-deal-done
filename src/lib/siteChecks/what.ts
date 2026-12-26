@@ -79,11 +79,13 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "buildings": {
       const [all, homes = 0] = (h.grade ?? "").split(",").map(Number);
       const one = all === 1;
+      const source = { name: "Ordnance Survey, National Geographic Database", url: "https://www.ordnancesurvey.co.uk" };
+      if (h.names[0] === BUILT_SINCE) return { couldStop: false, means: `This is a real scheme that’s already been approved, and today’s map shows ${homes === 1 ? "a home" : `${homes} homes`} on it. The layout is what we’d have drawn on the bare land.`, source };
       return {
         couldStop: homes > 0,
         means: `${one ? "A building already stands" : `${all} buildings already stand`} on this land${homes === 0 ? "" : homes === all ? (one ? ", and it’s a home" : ", all homes") : `, ${homes} of them ${homes === 1 ? "a home" : "homes"}`}. The layout is drawn over ${one ? "it" : "them"}, and knocking ${one ? "it" : "them"} down isn’t in the costs. If ${one ? "it isn’t" : "they aren’t"} part of the deal, move the red line round ${one ? "it" : "them"}.`,
         needs: `The right to clear ${one ? "it" : "them"}, and a bat survey first.`,
-        source: { name: "Ordnance Survey, National Geographic Database", url: "https://www.ordnancesurvey.co.uk" },
+        source,
       };
     }
     case "flooding": {
@@ -237,10 +239,13 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
   }
 }
 
+/** Marks one of our own examples: of course there are homes on it. */
+const BUILT_SINCE = "built since";
+
 /** What stands on the site, from the map. Most of its corners have to be inside, so a neighbour's house clipped by a roughly drawn line doesn't count. */
-export function standingOn(site: BNGPolygon, buildings: Building[]): Hit | null {
+export function standingOn(site: BNGPolygon, buildings: Building[], isExample = false): Hit | null {
   const here = buildings.filter((b) => b.outline.filter((p) => geo.pointInPolygon(p, site)).length > b.outline.length / 2);
-  return here.length === 0 ? null : { id: "buildings", onSite: true, withinM: 0, names: [], grade: `${here.length},${here.filter((b) => b.home).length}` };
+  return here.length === 0 ? null : { id: "buildings", onSite: true, withinM: 0, names: isExample ? [BUILT_SINCE] : [], grade: `${here.length},${here.filter((b) => b.home).length}` };
 }
 
 export function findings(checks: SiteChecks): Finding[] {

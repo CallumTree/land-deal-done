@@ -20,7 +20,7 @@ import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
 import { useRoads } from "@/hooks/useRoads";
 import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
-import type { ExampleSite } from "@/lib/examples";
+import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
 import { addSideRoad, fromPlan, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
@@ -303,7 +303,7 @@ export function useSite() {
   const checks = useMemo(() => {
     if (withFlooding.status !== "ok" || roadsNear.buildings === undefined) return withFlooding;
     if (roadsNear.buildings === null) return { ...withFlooding, failed: [...withFlooding.failed, "buildings" as const] };
-    const standing = standingOn(boundary, roadsNear.buildings);
+    const standing = standingOn(boundary, roadsNear.buildings, EXAMPLE_SITES.some((e) => sameLand(e.boundary, boundary)));
     return standing ? { ...withFlooding, hits: [standing, ...withFlooding.hits] } : { ...withFlooding, clear: ["buildings" as const, ...withFlooding.clear] };
   }, [withFlooding, roadsNear.buildings, boundary]);
   // Only what the open maps found shapes the design, so a building turning up later never redraws it.
