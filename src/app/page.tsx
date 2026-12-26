@@ -77,12 +77,12 @@ export default function FrontPage() {
           <Photo of={PICTURES.street} />
           <Shade side />
           <div className="relative mx-auto w-full max-w-[100rem] px-5 pt-[50svh] pb-10 md:px-12 md:pb-14">
-            <Words title="Know what the land is worth">The homes and roads are measured off the design and costed, right down to what’s left for the land. Swap any figure for your own.</Words>
+            <Words title="Know what the land is worth">The homes and roads are measured off the design and costed, right down to the land value. Swap any figure for your own.</Words>
             <dl className="mt-8 grid grid-cols-2 gap-x-6 md:mt-12 md:grid-cols-4">
               <Figure label="Homes">{plan.homes}</Figure>
               <Figure label="Site">{plan.areaHa.toFixed(2)} ha</Figure>
               <Figure label="New road">{plan.roadM} m</Figure>
-              <Figure label="Left for the land">{gbpShort(plan.landValue)}</Figure>
+              <Figure label="Land value">{gbpShort(plan.landValue)}</Figure>
             </dl>
             <p className="mt-2 text-sm text-white/70">The field in these pictures, at Pembrokeshire prices.</p>
           </div>

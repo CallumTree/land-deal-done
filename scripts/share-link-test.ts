@@ -241,7 +241,7 @@ test("the mix, garages and money assumptions survive the link and the auto-save"
     bungalows: 2,
     garages: true,
     faceRoad: false,
-    money: { ...DEFAULT_MONEY, salesPerSqm: 3150, affordablePercent: 0, profitPercent: 17.5, roadPerM: 1650, band: 3, extraPerHome: 2500, awayPerM3: 40 },
+    money: { ...DEFAULT_MONEY, salesPerSqm: 3150, affordablePercent: 0, profitPercent: 17.5, roadPerM: 1650, band: 3, extraPerHome: 2500, awayPerM3: 40, plotWorksPerHome: 11000, contingencyPercent: 7.5, landFeesPercent: 0 },
   };
   assert.deepStrictEqual(decodeHashToSiteState(encodeSiteStateToHash(sender)), sender);
   assert.deepStrictEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
@@ -250,10 +250,18 @@ test("the mix, garages and money assumptions survive the link and the auto-save"
 
 test("a link from before pipes still opens, and a damaged pipe is refused", () => {
   const packed = JSON.parse(Buffer.from(encodeSiteStateToHash(senderState({})), "base64url").toString()) as number[];
-  // The pipe and four "not given" flags are the last 3 + 6 + 4 numbers.
-  const [before, pipe] = [packed.slice(2, -13), packed.slice(-13)];
+  // The pipe and thirteen "not given" flags are the last 3 + 6 + 13 numbers. The last nine flags came in v13.
+  const [before, pipe] = [packed.slice(2, -22), packed.slice(-22, -9)];
   assert.deepEqual(decodeHashToSiteState(b64url(JSON.stringify([-1, 11, ...before])))?.pipes, []);
   for (const bad of [pipe.slice(0, 5), [1, 9, ...pipe.slice(2)], [1, 0, 1, ...pipe.slice(3)], [99]]) assert.equal(decodeHashToSiteState(b64url(JSON.stringify([-1, 12, ...before, ...bad]))), null);
+});
+
+test("a link from before every rate could be changed still opens, on our rates", () => {
+  const sent = { ...senderState({}), money: { ...DEFAULT_MONEY, awayPerM3: 40, financePercent: 9.5, s106PerHome: 0 } };
+  const packed = JSON.parse(Buffer.from(encodeSiteStateToHash(sent), "base64url").toString()) as number[];
+  assert.deepEqual(decodeHashToSiteState(encodeSiteStateToHash(sent))?.money, sent.money);
+  // Seven "not given" flags and two figures.
+  assert.deepEqual(decodeHashToSiteState(b64url(JSON.stringify([-1, 12, ...packed.slice(2, -11)])))?.money, { ...DEFAULT_MONEY, awayPerM3: 40 });
 });
 
 test("a v7 link keeps its mix, with a quarter of its 3-beds as bungalows when the old switch was on", () => {

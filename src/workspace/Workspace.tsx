@@ -475,7 +475,7 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
     <dl className="select-none">
       <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
         <Figure label="Homes" value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
-        <Figure label="Left for the land" value={land} words={s.needs !== null} working={s.isWorking} />
+        <Figure label="Land value" value={land} words={s.needs !== null} working={s.isWorking} />
       </div>
       <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
         <dt className="sr-only">Rules</dt>

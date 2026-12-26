@@ -11,8 +11,9 @@ import { OS_CREDIT } from "@/map/osTiles";
 import { extentOf, PlanSvg } from "@/map/PlanSvg";
 import { useBaseMap } from "@/map/useBaseMap";
 import { VerdictMark } from "@/ui/controls";
-import { acres, gbpShort, hectares } from "@/ui/format";
-import { SOURCE_KEY, Statement, useSources } from "@/workspace/CostsPanel";
+import { acres, gbp, gbpShort, hectares, plural } from "@/ui/format";
+import { workedOut } from "@/workspace/costs";
+import { SOURCE_KEY, useSources } from "@/workspace/sources";
 import { oneIn } from "@/lib/ground/slope";
 import { TITLES } from "@/lib/siteChecks/what";
 import { viabilityOf } from "@/lib/viability";
@@ -57,7 +58,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <Cell label="Homes">{s.homes}</Cell>
           <Cell label="Site">{hectares(s.areaM2)} ha</Cell>
           <Cell label="Homes per hectare">{Math.round(s.homes / s.areaHa)}</Cell>
-          <Cell label="Left for the land">{s.needs ? "Not worked out" : gbpShort(m.residualLandValue)}</Cell>
+          <Cell label="Land value">{s.needs ? "Not worked out" : gbpShort(m.residualLandValue)}</Cell>
         </div>
         <div className="grid grid-cols-4 border-x border-b border-ink">
           <Cell small label="Drawing">Feasibility layout</Cell>
@@ -193,6 +194,42 @@ function Range({ s }: { s: Site }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Statement({ s }: { s: Site }) {
+  const m = s.metrics!;
+  const market = m.totalUnits - m.affordableUnits;
+  return (
+    <table className="w-full">
+      <tbody>
+        <Row label="Sales" note={plural(market, "home for sale", "homes for sale")} amount={m.gdv - m.affordableValue} />
+        {m.affordableUnits > 0 && <Row label="Affordable homes" note={plural(m.affordableUnits, "home")} amount={m.affordableValue} />}
+        <tr className="border-y border-edge font-semibold [&>td]:py-2">
+          <td colSpan={2}>Money in</td>
+          <td className="text-right">{gbp(m.gdv)}</td>
+        </tr>
+        {m.costLines
+          .filter((l) => l.amount !== 0)
+          .map((l) => (
+            <Row key={l.id} label={l.id === "extra" ? s.extras : l.label} note={workedOut(l)} amount={-l.amount} />
+          ))}
+        <tr className="border-t-2 border-ink font-semibold [&>td]:py-2">
+          <td colSpan={2}>Land value</td>
+          <td className="text-right">{gbp(m.residualLandValue)}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function Row({ label, note, amount }: { label: string; note: string; amount: number }) {
+  return (
+    <tr className="border-b border-rule align-top last:border-0 [&>td]:py-2">
+      <td className="pr-3 font-medium">{label}</td>
+      <td className="pr-3 text-ink-2">{note}</td>
+      <td className="text-right font-medium">{gbp(amount)}</td>
+    </tr>
   );
 }
 

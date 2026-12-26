@@ -38,5 +38,5 @@ export function roadToBuild(roads: RoadSegment[], heads: number): { roadM: numbe
  */
 export const USUAL_ROAD_M_PER_HOME = 6.8;
 
-/** What's left of the council's 2024 figure for everything outside the house once the usual road is taken off, at today's prices. */
-export const plotWorksPerHome = (externalWorksIn2024: number): number => Math.max(0, externalWorksIn2024 - USUAL_ROAD_M_PER_HOME * IN_2024) * BUILD_COST_RISE;
+/** What's left of the council's 2024 figure for everything outside the house once the usual road is taken off, at today's prices to £10. */
+export const plotWorksPerHome = (externalWorksIn2024: number): number => Math.round((Math.max(0, externalWorksIn2024 - USUAL_ROAD_M_PER_HOME * IN_2024) * BUILD_COST_RISE) / 10) * 10;

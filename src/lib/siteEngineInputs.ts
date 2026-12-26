@@ -8,7 +8,7 @@ import type { SiteCouncil } from "@/lib/places";
 import { pipeRestrictions } from "@/lib/pipes";
 import { keepOffLand } from "@/lib/siteChecks/what";
 import type { Hit } from "@/lib/siteChecks/types";
-import type { SiteState } from "@/lib/siteState";
+import { OTHER_RATES, type SiteState } from "@/lib/siteState";
 import { priceAreaOf } from "@/rules/jurisdictions/priceAreas";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import { soldPricesIn, type SoldPrices } from "@/rules/soldPrices";
@@ -96,6 +96,8 @@ export function moneyInputs(
   /** £ a home the land itself calls for, unless the user has put in a figure of their own. */
   allowance = 0
 ): EngineInputs {
+  /** The ones the user has put in. */
+  const own = (keys: readonly (keyof typeof money)[]) => Object.fromEntries(keys.flatMap((k) => (money[k] === null ? [] : [[k, money[k]]])));
   return {
     localAuthority: COUNCIL_PACK,
     marketBand: money.band ?? here.band,
@@ -107,6 +109,7 @@ export function moneyInputs(
     profitPercent: money.profitPercent ?? undefined,
     roadCostPerM: money.roadPerM ?? undefined,
     extraPerHome: money.extraPerHome ?? allowance,
-    groundRates: Object.fromEntries((["wallPerSqm", "earthPerM3", "awayPerM3"] as const).flatMap((k) => (money[k] === null ? [] : [[k, money[k]]]))),
+    groundRates: own(["wallPerSqm", "earthPerM3", "awayPerM3"]),
+    otherRates: own(OTHER_RATES),
   };
 }

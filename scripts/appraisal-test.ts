@@ -11,6 +11,7 @@ import { MISS_PEMBROKESHIRE } from "../src/rules/wherePrices";
 import { moneyInputs, pricesAt } from "../src/lib/siteEngineInputs";
 import { DEFAULT_MONEY } from "../src/lib/siteState";
 import { viabilityOf } from "../src/lib/viability";
+import { costGroups, RATES, toThousands } from "../src/workspace/costs";
 
 let failed = 0;
 const check = (label: string, ok: boolean, detail = "") => {
@@ -51,6 +52,16 @@ check("no homes, no verdict", money({}, 0.5).viable === null);
 // Every line shown to the user has to add up to the land value.
 const offAll = houses.costLines.reduce((sum, l) => sum + l.amount, 0);
 check("sales value less every cost line is the land value", near(houses.gdv - offAll, houses.residualLandValue), `${houses.gdv - offAll}, not ${houses.residualLandValue}`);
+check("every line is its quantity times its rate", houses.costLines.every((l) => near(l.amount, (l.quantity * l.rate) / (l.per === "%" ? 100 : 1))));
+const groups = costGroups(houses);
+check("the few titles on the Costs tab hold every line, once", groups.flatMap((g) => g.lines).length === houses.costLines.length && near(groups.reduce((t, g) => t + g.amount, 0), offAll));
+const rounded = toThousands([houses.gdv, ...groups.map((g) => -g.amount)]);
+check("...and still add up once rounded, each within £1,000", rounded.reduce((t, v) => t + v, 0) === Math.round(houses.residualLandValue / 1000) * 1000 && rounded.every((v, i) => v % 1000 === 0 && Math.abs(v - [houses.gdv, ...groups.map((g) => -g.amount)][i]) < 1000), rounded.join());
+check("every line's rate can be the user's own", houses.costLines.every((l) => {
+  const { key, max } = RATES[l.id];
+  const theirs = money({ "3-bed-semi": 12 }, 0.5, moneyInputs({ money: { ...DEFAULT_MONEY, [key]: max } }, pricesAt({ council: "Pembrokeshire", code: "W06000009", parish: null, ward: null, country: "", nationalPark: null, sector: null })));
+  return theirs.assumptions[key] === max && theirs.costLines.find((x) => x.id === l.id)!.rate === max;
+}));
 const own = money({ "3-bed-semi": 12 }, 0.5, { affordablePercent: 25, profitPercent: 10, buildCostPerSqm: 2000 });
 check("the user's own assumptions are the ones used", own.affordableUnits === 3 && near(own.developerProfit, own.gdv * 0.1) && near(own.buildCost, 1200 * 2000));
 check("...and are reported back", own.assumptions.affordablePercent === 25 && own.assumptions.profitPercent === 10 && own.assumptions.salesPerSqm === Math.round(each / 100));
@@ -126,6 +137,9 @@ check("...and is on the line when both figures read the same", test(1_408_885).v
 
 const small = money({ "3-bed-semi": 8 }, 0.4);
 const smallOwnPrice = money({ "3-bed-semi": 8 }, 0.4, { gdvPerSqm: 2600 });
+const theirs = money({ "3-bed-semi": 6, "3-bed-bungalow": 6 }, 0.5, { gdvPerSqm: 3000, affordablePercent: 0 });
+check("the user's price is the average per m², whatever the mix, and bungalows are still dearer", near(theirs.gdv, 1200 * 3000) && near(theirs.priceEach["3-bed-bungalow"]! / theirs.priceEach["3-bed-semi"]!, 1.2) && theirs.assumptions.salesPerSqm === 3000);
+check("...so our own price typed in changes nothing", Math.abs(money({ "3-bed-semi": 6, "3-bed-bungalow": 6 }, 0.5, { gdvPerSqm: mixed.assumptions.salesPerSqm }).gdv - mixed.gdv) < 1200);
 check("small sites get the council's 10% premium", near(small.gdv, 8 * each * 1.1), String(small.gdv));
 check("...but never on top of the user's own price", near(smallOwnPrice.gdv, 800 * 2600), String(smallOwnPrice.gdv));
 

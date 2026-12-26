@@ -369,8 +369,8 @@ export function useSite() {
   const metrics = useMemo(() => (output ? reprice(output, areaM2, priced) : null), [output, areaM2, priced]);
   /** What each money figure would be if the user hadn't changed it. */
   const defaults = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }, local) }).assumptions : null),
-    [output, areaM2, inputs, money.band, local]
+    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }, local, allowance) }).assumptions : null),
+    [output, areaM2, inputs, money.band, local, allowance]
   );
   const homes = metrics?.totalUnits ?? 0;
   /** What the land could be worth at the worst and best our figures are likely to be. Not mid-drag: it's a dozen sums. */
@@ -551,8 +551,8 @@ export function useSite() {
     moneyDefaults: defaults,
     /** Land value at the ends of what’s likely, and what moves it. */
     range,
-    /** £ a home allowed for something found on the land. */
-    allowance,
+    /** What the £ a home for extras is called: what we allowed for, until the user puts in their own. */
+    extras: allowance > 0 && money.extraPerHome === null ? "Nitrogen credits" : "Extras",
     homes,
     /** Homes this site would have at the density of approved schemes nearby. */
     approvedRange: hasSite ? { ...density, homesLow: Math.round(areaHa * density.low), homesHigh: Math.round(areaHa * density.high) } : null,

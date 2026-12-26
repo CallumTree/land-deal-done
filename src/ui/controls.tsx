@@ -80,40 +80,27 @@ export function Stepper({ label, value, onChange, max = 20 }: { label: string; v
   );
 }
 
-/**
- * A number with our own figure as its default. Empty it, or press Reset, to
- * go back to ours. Commits on Enter or when you leave the field.
- */
-export function NumberField({
-  label,
-  note,
-  value,
-  fallback,
-  prefix,
-  suffix,
-  min,
-  max,
-  onCommit,
-}: {
-  label: string;
-  note?: ReactNode;
+interface OwnNumber {
   /** null = using `fallback`. */
   value: number | null;
-  /** null = we have no figure of our own. */
+  /** Our own figure. null = we have none. */
   fallback: number | null;
   prefix?: string;
   suffix?: string;
-  min: number;
-  max: number;
   onCommit: (v: number | null) => void;
-}) {
-  const id = useId();
+}
+const inWords = (n: number | null) => (n === null ? "" : n.toLocaleString("en-GB"));
+
+/**
+ * A number with our own figure as its default. Empty it to go back to ours.
+ * Commits on Enter or when you leave it.
+ */
+export function NumberInput({ id, label, value, fallback, prefix, suffix, min, max, onCommit }: OwnNumber & { id?: string; label?: string; min: number; max: number }) {
   const shown = value ?? fallback;
-  const inWords = (n: number | null) => (n === null ? "" : n.toLocaleString("en-GB"));
   const [text, setText] = useState(inWords(shown));
   // Follow changes made elsewhere: undo, a new default, another site.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setText(shown === null ? "" : shown.toLocaleString("en-GB")), [shown]);
+  useEffect(() => setText(inWords(shown)), [shown]);
   const commit = () => {
     const n = Number(text.replace(/[£,%\s]/g, ""));
     if (text.trim() === "" || !Number.isFinite(n)) {
@@ -125,36 +112,47 @@ export function NumberField({
     onCommit(kept === fallback ? null : kept);
   };
   return (
+    <span className="flex h-9 w-36 shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
+      {prefix && <span className="text-ink-2">{prefix}</span>}
+      <input
+        id={id}
+        aria-label={label}
+        inputMode="decimal"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+        className="w-full min-w-0 bg-transparent text-right font-medium outline-none"
+      />
+      {suffix && <span className="text-ink-2">{suffix}</span>}
+    </span>
+  );
+}
+
+/** One press back to our figure, there only once it's been changed. */
+export function BackToOurs({ value, fallback, prefix, suffix, onCommit }: OwnNumber) {
+  if (value === null || fallback === null) return null;
+  return (
+    <button type="button" onClick={() => onCommit(null)} className="font-medium text-blue">
+      Back to {prefix}
+      {inWords(fallback)}
+      {suffix}
+    </button>
+  );
+}
+
+export function NumberField({ label, note, ...field }: OwnNumber & { label: string; note?: ReactNode; min: number; max: number }) {
+  const id = useId();
+  const changed = field.value !== null && field.fallback !== null;
+  return (
     <div className="flex items-center justify-between gap-3 py-2">
-      <label htmlFor={id}>
-        <span className="block font-medium">{label}</span>
-        {(note || value !== null) && (
-          <span className="block text-ink-2">
-            {value !== null && fallback !== null ? (
-              <button type="button" onClick={() => onCommit(null)} className="font-medium text-blue">
-                Back to {prefix}
-                {fallback.toLocaleString("en-GB")}
-                {suffix}
-              </button>
-            ) : (
-              note
-            )}
-          </span>
-        )}
-      </label>
-      <span className="flex h-9 w-32 shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
-        {prefix && <span className="text-ink-2">{prefix}</span>}
-        <input
-          id={id}
-          inputMode="decimal"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === "Enter" && commit()}
-          className="w-full min-w-0 bg-transparent text-right font-medium outline-none"
-        />
-        {suffix && <span className="text-ink-2">{suffix}</span>}
+      <span>
+        <label htmlFor={id} className="block font-medium">
+          {label}
+        </label>
+        {changed ? <BackToOurs {...field} /> : note && <span className="block text-ink-2">{note}</span>}
       </span>
+      <NumberInput id={id} {...field} />
     </div>
   );
 }

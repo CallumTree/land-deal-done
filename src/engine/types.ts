@@ -158,11 +158,11 @@ export interface EngineInputs {
    * warning rather than silently skipping the rule or guessing a tier.
    */
   settlementTier?: string;
-  /** £ per m² used to estimate open-market GDV, overriding the resolved jurisdiction's own sourced default for this market band. */
+  /** What homes sell for per m², as an average over all of them, in place of ours. */
   gdvPerSqm?: number;
-  /** What each kind of new home sells for per m² in this council (rules/soldPrices.ts), used in place of the price area unless gdvPerSqm is given. */
+  /** What each kind of new home sells for per m² in this council (rules/soldPrices.ts), used in place of the price area. */
   soldPerSqm?: Record<"detached" | "semi" | "terrace", number>;
-  /** How prices right where the site is compare with the council's, as a multiplier (rules/wherePrices.ts). Never applied to gdvPerSqm. */
+  /** How prices right where the site is compare with the council's, as a multiplier (rules/wherePrices.ts). Makes no difference to gdvPerSqm. */
   priceHere?: number;
   /** Share of homes sold as affordable, 0 to 100, overriding the council's own figure. */
   affordablePercent?: number;
@@ -180,6 +180,8 @@ export interface EngineInputs {
   groundRates?: Partial<GroundRates>;
   /** £ a home for anything the user knows of that the sums don’t cover. Omit for none. */
   extraPerHome?: number;
+  /** The user's own rates for the smaller lines. Omit any for the council's. */
+  otherRates?: Partial<OtherRates>;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
   effort?: {
     tries: number;
@@ -318,13 +320,37 @@ export interface LayoutResult {
   greensBng?: BNGPolygon[];
 }
 
+/** The rates behind the smaller lines of the appraisal. A share is a %, the rest are £ a home. */
+export interface OtherRates {
+  /** Drives, gardens, fences and connections. */
+  plotWorksPerHome: number;
+  drainagePerHome: number;
+  s106PerHome: number;
+  /** Of building costs. */
+  designFeesPercent: number;
+  /** Of building, roads and outside works. */
+  contingencyPercent: number;
+  /** Of open-market sales. */
+  marketingPercent: number;
+  legalPerHome: number;
+  /** A year's interest on the costs. */
+  financePercent: number;
+  /** Of the land price. */
+  landFeesPercent: number;
+}
+
 /** One line of the appraisal, from sales value down to land. */
 export interface CostLine {
-  id: "build" | "roads" | "externals" | "ground" | "extra" | "drainage" | "s106" | "fees" | "contingency" | "marketing" | "legal" | "finance" | "profit" | "land-fees";
+  id: "build" | "roads" | "externals" | "walls" | "earth" | "away" | "drainage" | "s106" | "extra" | "fees" | "marketing" | "legal" | "land-fees" | "contingency" | "finance" | "profit";
   label: string;
+  /** Always quantity × rate, or that many % of it. */
   amount: number;
-  /** How it was worked out, e.g. "£1,650/m² x 8,420 m²". */
-  basis: string;
+  /** For a share, the £ it's a share of. */
+  quantity: number;
+  per: "m²" | "m" | "m³" | "home" | "%";
+  rate: number;
+  /** What a share is a share of, in words. */
+  of?: string;
 }
 
 export interface Metrics {
@@ -344,10 +370,10 @@ export interface Metrics {
   residualLandValue: number;
   /** Everything taken off the sales value to get to residualLandValue. They add up exactly. */
   costLines: CostLine[];
-  /** The sales price, build cost, affordable share and profit this appraisal really used. */
   /** What one home of each type on the layout sells for. */
   priceEach: Partial<Record<HouseTypeId, number>>;
-  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number } & GroundRates;
+  /** Every price, rate and share this appraisal really used. */
+  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number; extraPerHome: number } & GroundRates & OtherRates;
   /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
   landValueNeeded: number | null;
   /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */

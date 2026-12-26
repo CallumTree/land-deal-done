@@ -5,25 +5,17 @@ import { resolveEffectiveHouseMix } from "./mixPlan";
 import * as geo from "./geometry";
 import { resolveJurisdiction, type ResolvedJurisdiction } from "../rules/jurisdictions";
 import { GROUND_RATES } from "../rules/groundRates";
-import { groundworksCost } from "./levels";
 import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
 import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
 import { forItsSize, USUAL_NEW_HOME_M2 } from "../rules/homeSize";
 import { formOf, TYPICAL_SIZE_M2 } from "../rules/soldPrices";
 import { BUILD_COST_RISE } from "../rules/today";
 import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
-import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics } from "./types";
+import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics, OtherRates } from "./types";
 
 type TopologyUsed = Metrics["topologyUsed"];
 type ZeroHomesInfo = { cause: Metrics["zeroHomesCause"]; reason: string } | null;
 type NonHousingReserve = { percent: number; source: string | null };
-
-/** "240 m² of wall, 1,900 m³ dug, 300 m³ taken away" */
-function groundBasis({ wallM2, cutM3, fillM3 }: NonNullable<EngineInputs["groundworks"]>): string {
-  const n = (v: number) => (Math.round(v / 10) * 10).toLocaleString("en-GB");
-  const spare = cutM3 - fillM3;
-  return [wallM2 >= 5 && `${n(wallM2)} m² of wall`, `${n(Math.min(cutM3, fillM3))} m³ moved`, Math.abs(spare) >= 5 && `${n(Math.abs(spare))} m³ ${spare > 0 ? "taken away" : "brought in"}`].filter(Boolean).join(", ");
-}
 
 /**
  * Pure appraisal: turns a finished layout into GDV/build-cost/affordable/
@@ -85,8 +77,8 @@ function appraise(
   // placeholders when no local pack is resolved at all — see
   // src/rules/jurisdictions/national.ts for why these are never
   // presented as "real" figures.
-  const areaPerSqm = inputs.gdvPerSqm ?? (bandRow ? areaSalesPerSqm(bandRow) : jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value);
-  const sold = inputs.gdvPerSqm === undefined ? inputs.soldPerSqm : undefined;
+  const areaPerSqm = bandRow ? areaSalesPerSqm(bandRow) : jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value;
+  const sold = inputs.soldPerSqm;
   // The council's costs are from 2024: see rules/today.ts.
   const resolvedBuildCostPerSqm =
     inputs.buildCostPerSqm ?? (sizeRow ? Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10 : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
@@ -110,24 +102,28 @@ function appraise(
   // pembrokeshire.ts): bungalows sell for more per m² than two-storey homes,
   // and so do sites of 10 or fewer. The source doesn't say how the two
   // combine; adding both on is our own choice. Neither goes on top of sold
-  // prices by kind, which hold bungalows and small sites already, and the
-  // small-site one doesn't go on a price the user gave.
+  // prices by kind, which hold bungalows and small sites already.
   const bungalowPremium = localAppraisal && !sold ? localAppraisal.bungalowSalesPremiumPercent.value / 100 : 0;
-  const smallSitePremium =
-    totalUnits > 0 && totalUnits <= 10 && localAppraisal && !sold && inputs.gdvPerSqm === undefined ? localAppraisal.smallSitePremiumPercent.value / 100 : 0;
+  const smallSitePremium = totalUnits > 0 && totalUnits <= 10 && localAppraisal && !sold ? localAppraisal.smallSitePremiumPercent.value / 100 : 0;
   const priceEach: Metrics["priceEach"] = {};
   let valueBeforePremiums = 0;
   let openMarketValue = 0;
   for (const p of layout.plots) {
     const form = formOf(p.houseType);
-    // One price per m² is for a home of the usual size, in the usual part of the council. The user's own price is taken as it is.
-    const fits = inputs.gdvPerSqm !== undefined ? 1 : (inputs.priceHere ?? 1) * forItsSize(p.giaM2, sold ? (TYPICAL_SIZE_M2[form] ?? USUAL_NEW_HOME_M2) : USUAL_NEW_HOME_M2);
+    // One price per m² is for a home of the usual size, in the usual part of the council.
+    const fits = (inputs.priceHere ?? 1) * forItsSize(p.giaM2, sold ? (TYPICAL_SIZE_M2[form] ?? USUAL_NEW_HOME_M2) : USUAL_NEW_HOME_M2);
     const value = p.giaM2 * (sold ? sold[form] : areaPerSqm) * fits;
     const price = value * (1 + (p.houseType === "3-bed-bungalow" ? bungalowPremium : 0)) * (1 + smallSitePremium);
     priceEach[p.houseType] = price;
     valueBeforePremiums += value;
     openMarketValue += price;
   }
+  // The user's own price is the average over every m² sold, so the area times
+  // the price is always the sales. Which homes are dearer stays as it was.
+  const toTheirs = inputs.gdvPerSqm !== undefined && openMarketValue > 0 ? (inputs.gdvPerSqm * totalGiaM2) / openMarketValue : 1;
+  for (const type of Object.keys(priceEach) as HouseTypeId[]) priceEach[type]! *= toTheirs;
+  valueBeforePremiums *= toTheirs;
+  openMarketValue *= toTheirs;
   const openMarketGdv = openMarketValue * marketShare;
 
   // Affordable transfer value: social-rent/intermediate tenure split
@@ -147,82 +143,65 @@ function appraise(
 
   const gdv = openMarketGdv + affordableRevenue;
 
-  const buildCost = totalGiaM2 * resolvedBuildCostPerSqm;
-  // The council's one figure covers roads and everything outside the house.
-  // The roads are measured off this layout instead; what's left of the
-  // figure pays for drives, gardens, fences and connections.
-  const road = roadToBuild(layout.roads, layout.turningHeadsBng?.length ?? 0);
+  // The council's own rates, unless the user has put in theirs.
+  const rates: OtherRates = {
+    // The council's one figure covers roads and everything outside the house.
+    // The roads are measured off this layout instead; what's left of the
+    // figure pays for drives, gardens, fences and connections.
+    plotWorksPerHome: sizeRow ? plotWorksPerHome(sizeRow.externalWorksPerDwelling.value) : 0,
+    drainagePerHome: localAppraisal?.sudsPerDwelling.value ?? 0,
+    s106PerHome: sizeRow?.s106PerDwelling.value ?? 0,
+    designFeesPercent: sizeRow?.designFeesPercent.value ?? 0,
+    contingencyPercent: localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value,
+    marketingPercent: (totalUnits >= 20 ? localAppraisal?.marketingPercent20PlusUnits.value : localAppraisal?.marketingPercentUnder20Units.value) ?? 0,
+    legalPerHome: localAppraisal?.legalCostPerDwelling.value ?? jurisdiction.nationalAppraisal.legalCostPerDwelling.value,
+    financePercent: sizeRow?.financeRatePercentPA.value ?? 0,
+    landFeesPercent: localAppraisal?.landAcquisitionFeesPercent.value ?? jurisdiction.nationalAppraisal.landAcquisitionFeesPercent.value,
+    ...inputs.otherRates,
+  };
   const roadPerM = inputs.roadCostPerM ?? ROAD_PER_M;
-  const roadWorks = road.asRoadM * roadPerM;
-  const plotWorksEach = sizeRow ? plotWorksPerHome(sizeRow.externalWorksPerDwelling.value) : 0;
-  // Shaping the ground, measured off the levels. The council's figures are for sites that need little of it.
+  const extraPerHome = inputs.extraPerHome ?? 0;
   const groundRates = { ...GROUND_RATES, ...inputs.groundRates };
-  const { groundworks } = inputs;
-  const ground = groundworks && totalUnits > 0 ? groundworksCost(groundworks, groundRates) : 0;
-  const externalWorks = roadWorks + totalUnits * plotWorksEach + ground;
-  const suds = totalUnits * (localAppraisal?.sudsPerDwelling.value ?? 0);
-  const s106 = totalUnits * (sizeRow?.s106PerDwelling.value ?? 0);
-  // Design fees are a % of construction (plot) costs alone, per FVR
-  // §5.31 — not of external works, which is a separate line.
-  const designFees = buildCost * ((sizeRow?.designFeesPercent.value ?? 0) / 100);
-  // Contingency is applied to construction + external/physical
-  // infrastructure costs together, matching the worked Appendix E model.
-  const contingency = (buildCost + externalWorks) * ((localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value) / 100);
-  const marketingPercent =
-    totalUnits >= 20
-      ? localAppraisal?.marketingPercent20PlusUnits.value
-      : localAppraisal?.marketingPercentUnder20Units.value;
-  const marketing = openMarketGdv * ((marketingPercent ?? 0) / 100);
-  const legal = totalUnits * (localAppraisal?.legalCostPerDwelling.value ?? jurisdiction.nationalAppraisal.legalCostPerDwelling.value);
-  const landAcqFeesPercent =
-    (localAppraisal?.landAcquisitionFeesPercent.value ?? jurisdiction.nationalAppraisal.landAcquisitionFeesPercent.value) / 100;
+  const profitPercent = inputs.profitPercent ?? sizeRow?.developerProfitPercentGDV.value ?? 0;
 
-  // Finance: a simplified one-off charge at the resolved "all-in" annual
-  // rate against the costs incurred before land, rather than a real
-  // month-by-month cash-flow model (the source documents' own DVM/RVM
-  // models do run a full cash flow — v0 does not). Flagged as a
-  // simplification, consistent with the "crude residual" honesty this
-  // engine already applies elsewhere.
-  const financeRatePercent = sizeRow?.financeRatePercentPA.value ?? 0;
-  const extra = totalUnits * (inputs.extraPerHome ?? 0);
-  const costsBeforeFinance = buildCost + externalWorks + extra + suds + s106 + designFees + contingency;
-  const finance = costsBeforeFinance * (financeRatePercent / 100);
+  const line = (id: CostLine["id"], label: string, quantity: number, per: Exclude<CostLine["per"], "%">, rate: number): CostLine => ({ id, label, quantity, per, rate, amount: quantity * rate });
+  const share = (id: CostLine["id"], label: string, quantity: number, of: string, rate: number): CostLine => ({ id, label, quantity, per: "%", rate, of, amount: (quantity * rate) / 100 });
+  const sum = (lines: CostLine[]) => lines.reduce((t, l) => t + l.amount, 0);
 
-  const totalCostsExclProfitAndLand = costsBeforeFinance + marketing + legal + finance;
-
-  const developerProfitPercent = inputs.profitPercent ?? sizeRow?.developerProfitPercentGDV.value ?? 0;
-  const developerProfit = gdv * (developerProfitPercent / 100);
-
-  // Residual land value: GDV minus every cost above minus target profit,
-  // then adjusted so that landAcquisitionFeesPercent (a % of the land
-  // price actually paid) comes out of the land value itself rather than
-  // being double-counted — i.e. rawResidual = landValue × (1 + fee%), so
-  // landValue = rawResidual / (1 + fee%).
-  const rawResidual = gdv - totalCostsExclProfitAndLand - developerProfit;
-  const residualLandValue = rawResidual / (1 + landAcqFeesPercent);
-
-  const each = (n: number) => `£${Math.round(n).toLocaleString("en-GB")} a home`;
-  const costLines: CostLine[] = [
-    { id: "build", label: "Building the homes", amount: buildCost, basis: `£${Math.round(resolvedBuildCostPerSqm).toLocaleString("en-GB")}/m² on ${Math.round(totalGiaM2).toLocaleString("en-GB")} m²` },
-    {
-      id: "roads",
-      label: "New roads",
-      amount: roadWorks,
-      basis: roadWorks === 0 ? "None needed" : `${Math.round(road.roadM)} m at £${Math.round(roadPerM).toLocaleString("en-GB")}${road.heads > 0 ? `, and ${road.heads} turning ${road.heads === 1 ? "circle" : "circles"}` : ""}`,
-    },
-    { id: "externals", label: "Drives, gardens and connections", amount: totalUnits * plotWorksEach, basis: each(plotWorksEach) },
-    ...(groundworks && ground >= 500 ? [{ id: "ground" as const, label: "Walls and earth for the slope", amount: ground, basis: groundBasis(groundworks) }] : []),
-    ...(extra > 0 ? [{ id: "extra" as const, label: "Anything else", amount: extra, basis: each(inputs.extraPerHome ?? 0) }] : []),
-    { id: "drainage", label: "Sustainable drainage", amount: suds, basis: each(localAppraisal?.sudsPerDwelling.value ?? 0) },
-    { id: "s106", label: "Section 106 contributions", amount: s106, basis: each(sizeRow?.s106PerDwelling.value ?? 0) },
-    { id: "fees", label: "Design and professional fees", amount: designFees, basis: `${sizeRow?.designFeesPercent.value ?? 0}% of build` },
-    { id: "contingency", label: "Contingency", amount: contingency, basis: `${localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value}% of build, roads and drives` },
-    { id: "marketing", label: "Marketing and selling", amount: marketing, basis: `${marketingPercent ?? 0}% of open-market sales` },
-    { id: "legal", label: "Legal costs", amount: legal, basis: each(localAppraisal?.legalCostPerDwelling.value ?? jurisdiction.nationalAppraisal.legalCostPerDwelling.value) },
-    { id: "finance", label: "Finance", amount: finance, basis: `${financeRatePercent}% on costs, one year` },
-    { id: "profit", label: "Your profit", amount: developerProfit, basis: `${developerProfitPercent}% of sales value` },
-    { id: "land-fees", label: "Fees on buying the land", amount: rawResidual - residualLandValue, basis: `${Math.round(landAcqFeesPercent * 1000) / 10}% of land price` },
+  const build = line("build", "Building the homes", totalGiaM2, "m²", resolvedBuildCostPerSqm);
+  const road = roadToBuild(layout.roads, layout.turningHeadsBng?.length ?? 0);
+  // Shaping the ground, measured off the levels. The council's figures are for sites that need little of it.
+  const { wallM2, cutM3, fillM3 } = (totalUnits > 0 && inputs.groundworks) || { wallM2: 0, cutM3: 0, fillM3: 0 };
+  const spare = cutM3 - fillM3;
+  const outside = [
+    line("roads", road.heads > 0 ? "New roads and turning circles" : "New roads", road.asRoadM, "m", roadPerM),
+    line("externals", "Drives, gardens and connections", totalUnits, "home", rates.plotWorksPerHome),
+    line("walls", "Retaining walls", wallM2, "m²", groundRates.wallPerSqm),
+    line("earth", "Earth moved on site", Math.min(cutM3, fillM3), "m³", groundRates.earthPerM3),
+    line("away", spare >= 0 ? "Earth taken away" : "Earth brought in", Math.abs(spare), "m³", groundRates.awayPerM3),
   ];
+  const drainage = line("drainage", "Sustainable drainage", totalUnits, "home", rates.drainagePerHome);
+  const s106 = line("s106", "Council contributions", totalUnits, "home", rates.s106PerHome);
+  const extra = line("extra", "Extras", totalUnits, "home", extraPerHome);
+  // Design fees are a % of building the homes alone, per FVR §5.31, and
+  // contingency of that and everything outside, matching its Appendix E model.
+  const fees = share("fees", "Design and professional fees", build.amount, "building", rates.designFeesPercent);
+  const contingency = share("contingency", "Contingency", build.amount + sum(outside), "building, roads and outside", rates.contingencyPercent);
+  const marketing = share("marketing", "Marketing and selling", openMarketGdv, "open-market sales", rates.marketingPercent);
+  const legal = line("legal", "Legal costs", totalUnits, "home", rates.legalPerHome);
+  // One year's interest on the costs before land, not a month-by-month cash
+  // flow (the source documents' own models do run one).
+  const beforeFinance = [build, ...outside, drainage, s106, extra, fees, contingency];
+  const finance = share("finance", "Finance for a year", sum(beforeFinance), "costs", rates.financePercent);
+  const profit = share("profit", "Profit", gdv, "sales", profitPercent);
+
+  // Land value: sales minus every cost above minus target profit. The fees on
+  // buying the land are a % of the price really paid, so they come out of it:
+  // what's left = land value × (1 + fee%).
+  const left = gdv - sum([...beforeFinance, marketing, legal, finance, profit]);
+  const residualLandValue = left / (1 + rates.landFeesPercent / 100);
+  const landFees = share("land-fees", "Fees on buying the land", residualLandValue, "land value", rates.landFeesPercent);
+  const costLines = [build, ...outside, drainage, s106, extra, fees, marketing, legal, landFees, contingency, finance, profit].filter((l) => l.quantity !== 0 || !["walls", "earth", "away"].includes(l.id));
 
   // "Sufficient to encourage a land owner to sell" (FVR §5.38), per net acre of the site.
   const landValueNeeded =
@@ -239,13 +218,13 @@ function appraise(
     grossDensityDph,
     totalGiaM2,
     gdv,
-    buildCost,
-    developerProfit,
+    buildCost: build.amount,
+    developerProfit: profit.amount,
     residualLandValue,
     affordableValue: affordableRevenue,
     costLines,
     priceEach,
-    assumptions: { salesPerSqm: totalGiaM2 > 0 ? Math.round(valueBeforePremiums / totalGiaM2) : areaPerSqm, buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent: developerProfitPercent, roadPerM, ...groundRates },
+    assumptions: { salesPerSqm: inputs.gdvPerSqm ?? (totalGiaM2 > 0 ? Math.round(openMarketValue / totalGiaM2) : areaPerSqm), buildPerSqm: resolvedBuildCostPerSqm, affordablePercent: affordablePercentOnSite, profitPercent, roadPerM, extraPerHome, ...groundRates, ...rates },
     landValueNeeded,
     viable: landValueNeeded === null ? null : residualLandValue >= landValueNeeded,
     affordableUnits,

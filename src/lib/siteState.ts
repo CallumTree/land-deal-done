@@ -8,7 +8,7 @@
 // 0.1m, stored as whole numbers and each as the difference from the point
 // before, which keeps links short.
 
-import type { BNGPoint, BNGPolygon, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, OtherRates, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
 import { MAX_SIDE_ROADS } from "@/lib/handRoads";
 import { PIPE_KINDS, type Pipe } from "@/lib/pipes";
 import { SIZE_TIERS, type SizeTier } from "@/engine/sizeTiers";
@@ -51,7 +51,8 @@ export interface SiteState {
   sideRoads: SideRoad[];
 }
 
-export interface Money {
+/** null = our own figure. The other rates were added in v13. */
+export interface Money extends Record<keyof OtherRates, number | null> {
   salesPerSqm: number | null;
   buildPerSqm: number | null;
   affordablePercent: number | null;
@@ -80,9 +81,20 @@ export const DEFAULT_MONEY: Money = {
   wallPerSqm: null,
   earthPerM3: null,
   awayPerM3: null,
+  plotWorksPerHome: null,
+  drainagePerHome: null,
+  s106PerHome: null,
+  designFeesPercent: null,
+  contingencyPercent: null,
+  marketingPercent: null,
+  legalPerHome: null,
+  financePercent: null,
+  landFeesPercent: null,
 };
 /** The money figures added in v12, in the order they're packed. */
 const V12_MONEY = ["extraPerHome", "wallPerSqm", "earthPerM3", "awayPerM3"] as const;
+/** And in v13. Packed by position: append only. */
+export const OTHER_RATES = ["plotWorksPerHome", "drainagePerHome", "s106PerHome", "designFeesPercent", "contingencyPercent", "marketingPercent", "legalPerHome", "financePercent", "landFeesPercent"] as const satisfies readonly (keyof OtherRates)[];
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
 const COORD_SCALE = 10; // 0.1m precision
@@ -206,7 +218,8 @@ function packSiteState(state: SiteState): number[] {
     out.push(PIPE_KINDS.indexOf(kind), line.length);
     line.forEach((p, i) => out.push(...[0, 1].map((k) => round10(p[k]) - (i === 0 ? 0 : round10(line[i - 1][k])))));
   }
-  for (const k of V12_MONEY) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
+  // v13: the rest of the rates, packed the same way.
+  for (const k of [...V12_MONEY, ...OTHER_RATES]) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
 
   return out;
 }
@@ -390,7 +403,8 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
       if (!Number.isFinite(n)) return null;
       pipes.push({ kind, line });
     }
-    for (const k of V12_MONEY) {
+    // Nothing left = an older auto-save: our own figure.
+    for (const k of [...V12_MONEY, ...(formatVersion >= 13 ? OTHER_RATES : [])]) {
       const value = next() === 1 ? next() : null;
       if (value === undefined || (value !== null && value < 0)) return null;
       money = { ...money, [k]: value };
@@ -455,8 +469,9 @@ function base64UrlDecode(s: string): string {
 // always a number, so an older link keeps the area it was sent with.
 // 11 = homes facing the road outside can be left to where real roads are.
 // 12 = pipes, and what walls, earth and anything else cost, appended last.
+// 13 = every other rate in the appraisal, appended last.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 12;
+export const HASH_FORMAT_VERSION = 13;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {
