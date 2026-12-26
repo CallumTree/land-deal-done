@@ -454,7 +454,7 @@ function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp,
 /** A retaining wall, from the lower ground to just above the higher. */
 function retain(m: Mesh, w: { a: BNGPoint; b: BNGPoint }, level: (p: BNGPoint) => number, origin: SceneOrigin, hex: string) {
   const long = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
-  if (long < 0.2) return;
+  if (long < 0.05) return;
   const [ux, uy] = [(w.b[0] - w.a[0]) / long, (w.b[1] - w.a[1]) / long];
   const pieces = Math.max(1, Math.round(long / 2.5));
   const t = 0.14;

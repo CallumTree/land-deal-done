@@ -29,6 +29,8 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 
 - **Planner-ready, in four stages (Callum, 26 Dec):** what could stop it, real ground levels, land value as a range, the planner's pack. Why: "the more we can do for the planner, the quicker the process will be". Refusals and delays in the real papers were nitrogen, pipes and missing information, never the layout. All four are built. See "What could stop it" and what follows.
 
+- **Costs is titles and figures (Callum, 26 Dec):** the main sums at first glance and the detail somewhere else. Why, in his words: "if we need to explain something it's probably not the right title". The detail is the full appraisal. See "The money".
+
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
@@ -106,6 +108,9 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - `npm run report:speed` times the engine and fingerprints each layout, to prove a speed-up changed nothing. Time it bundled, not through `tsx`, which is several times slower.
 
 ### The money
+- **Two depths, one set of sums.** The Costs tab (`CostsPanel.tsx`) shows about ten titles, the range and four key figures. The full appraisal (`Appraisal.tsx`) is the same titles with every line under them: quantity, rate, total, and **every rate can be changed**. `costs.ts` holds which lines sit under which title.
+- **No explaining sentences on the Costs tab.** If a title needs one, change the title. Why each figure could be out is in the report.
+- **Every total is its quantity times its rate** (`CostLine`), so anybody can check it with a calculator. A sale price is the average over every m² sold; bungalows and small homes are still dearer within it.
 - **Sale prices.** In Pembrokeshire: the council's price per m² for the area the site is in, picked from its community (`priceAreas.ts`), moved from 2024 to today by new-home prices in Wales. In the rest of England and Wales: the middle price of a new detached, semi and terraced house in that council (`salePrices.ts`, 318 councils, from `scripts/sale-prices.py`), turned into £ per m² in `soldPrices.ts`. Against councils' own evidence for all houses that comes out level in Newcastle-under-Lyme, 3% under in Pembrokeshire and 4% under in York. Scotland asks for a price.
 - **Never use the latest year alone.** New homes reach the Land Registry months late: Pembrokeshire's last year held 12 detached sales and a £98,000 jump.
 - **Costs** are the council's 2024 figures moved to today by the official index of building costs (`today.ts`): up 7.5% for homes, 6.7% for roads. Since 2024 sales are up only 3.1%, so leaving both alone made land look worth more than it is.
@@ -130,7 +135,7 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 
 ### Real ground
 `src/engine/levels.ts`, heights through `/api/ground` (`src/lib/ground/`).
-- Government heights measured from a plane. **Checked against a surveyor's 163 levels at Nant y Dderwen: 1cm out typically, 9 in 10 within 4cm** (`test-sites/GROUND-HEIGHT-TEST.md`). Worse under trees and hedges. A level for every road, floor and garden, then the retaining walls and earth that takes. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
+- Government heights measured from a plane. **Checked against a surveyor's 163 levels at Nant y Dderwen: 1cm out typically, 9 in 10 within 4cm** (`test-sites/GROUND-HEIGHT-TEST.md`). Worse under trees and hedges. A level for every road, floor and garden, then the retaining walls and earth that takes. Where open land is beside, a 1 in 3 grass bank, unless it would be more than 14m wide: then a wall is cheaper. It moves nothing on the plan, but the search weighs what the ground will cost, so a cheaper layout wins.
 - New roads never steeper than 8% (1 in 12). Councils differ, and none is in a council pack yet.
 - Rates are published averages (`groundRates.ts`). Callum's own job costs would beat them.
 - **England's heights come from a copy** (`england()` in `ground/server.ts`). The Environment Agency's own service refuses even one slow request (429). Rebalance Earth republishes the same survey on Source Cooperative under the same open licence, in files we can read a patch from. Checked against Wales's separate survey at nine places on the border: 5cm out typically, 9 in 10 within 19cm. No key and no cost, but no promises either: **before launch keep our own copy**, about 120 GB in the smaller version. RAF Fylingdales isn't covered. Never go back to hammering the government service.
@@ -179,6 +184,7 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - **Slade Lane's entrance is 39m from any road** in our tracing, so the site or its entrance is in the wrong place. Its counts stand (they don't depend on where it sits), but don't use it to test roads.
 - The app says when buildings stand on the land, but not yet when there's already a road on it.
 - When a drag cuts off the roads altogether, that frame falls back to a rough design and the count dips until you let go.
+- **On very steep land "homes fit" is the best value, not what fits.** On a 1 in 6 field it said 4 where 70 fit, because the walls and earth cost more than most of the homes would make. Most homes is one tap away, but the words are wrong there. A slow phone also stops looking sooner.
 - A semi can end up standing alone when its other half doesn't fit.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
 - Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.

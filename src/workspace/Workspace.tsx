@@ -230,7 +230,9 @@ function useKeys(s: Site) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { draw, undo, redo, addingSideRoad, setAddingSideRoad, selectedRoad, removeSelectedRoad, selectRoad } = latest.current;
-      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, dialog, [role=dialog]")) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, [role=dialog]")) return;
+      // Whatever is open over the site has the keys, wherever in it the last press was.
+      if (document.querySelector("dialog[open]")) return;
       const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z";
       const act = draw.kind
         ? e.key === "Enter"
@@ -427,7 +429,7 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
         </button>
         <TitleBlock s={s} low={sheet === "low"} />
       </div>
-      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule">
+      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule max-md:transition-[visibility] max-md:duration-300 ${sheet === "low" && pulledTo === null ? "max-md:invisible" : ""}`}>
         {children}
       </div>
       <div role="tablist" aria-label="Steps" className="grid shrink-0 grid-cols-4 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">

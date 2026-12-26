@@ -298,7 +298,7 @@ function SitePlan({ boundary, layout, zones, theme, land, origin, clock }: Pick<
   const max = useThree((s) => Math.min(s.gl.capabilities.maxTextureSize, window.innerWidth < 768 ? 2048 : 4096));
   const picture = useMemo(() => groundPicture(boundary, layout, zones, theme, max), [boundary, layout, zones, theme, max]);
   useEffect(() => () => picture?.texture.dispose(), [picture]);
-  const shape = useMemo(() => picture && sheet(picture.widthM, picture.heightM, [origin.x, origin.y], origin, land.built, 0.02, land === LEVEL_LAND ? 1 : 220), [picture, land, origin]);
+  const shape = useMemo(() => picture && sheet(picture.widthM, picture.heightM, [origin.x, origin.y], origin, land.built, 0.02, land === LEVEL_LAND ? 1 : 220, land.levels?.walls), [picture, land, origin]);
   useEffect(() => () => shape?.dispose(), [shape]);
   const kind = useMemo(() => rising(clock, "ground"), [clock]);
   if (!picture || !shape) return null;

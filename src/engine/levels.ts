@@ -34,6 +34,10 @@ const PATIO_M = 2;
 export const LEAST_WALL_M = 0.3;
 /** Where the land beside is open, a grass bank at this slope does instead of a wall. */
 const BANK = 1 / 3;
+/** Wider than this, the earth in a bank costs more than a wall: at our rates, half the width x £45 a m³ against £320 a m². */
+const MOST_BANK_M = 14;
+/** How far from its edge a bank is looked for. Round a corner on falling land it goes on past its foot, getting steeper. */
+const bankEnds = (footM: number) => footM * 1.7 + 1;
 
 const STATION_M = 2;
 const FRONT = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M;
@@ -252,6 +256,17 @@ function plotSurface(f: Frame, l: Omit<HomeLevels, "id">, t: number): number {
 
 // ---------------------------------------------------------------- everything
 
+/** An edge with open land beside it: its ends, its level at each, and whether it stands above that land or below. */
+interface Bank {
+  a: BNGPoint;
+  b: BNGPoint;
+  za: number;
+  zb: number;
+  up: boolean;
+  /** How far out it meets the ground, straight out from the edge. */
+  footM: number;
+}
+
 export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turningHeadsBng">, site: BNGPolygon, ground: Heights): Levels {
   const paths = layout.roads.map((r) => r.centerlineBng);
   const lengths = paths.map(pathLength);
@@ -296,7 +311,41 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
     if (road && (road.distanceM <= FRONT || heads.some((h) => geo.pointInPolygon(p, h)))) return { z: road.z, plot: -1 };
     return null;
   };
-  const surface: Heights = (p) => builtAt(p)?.z ?? ground(p);
+  /**
+   * Where open land is shaped to meet the edge of something built: the ground
+   * can't be more than a bank below or above it. Kept by 20m squares, in every
+   * square a bank could reach.
+   */
+  const banks = new Map<string, Bank[]>();
+  const shapedTo = (p: BNGPoint, was: number, near: Bank[]) => {
+    let least = -Infinity;
+    let most = Infinity;
+    for (const k of near) {
+      const vx = k.b[0] - k.a[0];
+      const vy = k.b[1] - k.a[1];
+      const px = p[0] - k.a[0];
+      const py = p[1] - k.a[1];
+      const t = Math.min(1, Math.max(0, (px * vx + py * vy) / (vx * vx + vy * vy)));
+      const off = (px - vx * t) ** 2 + (py - vy * t) ** 2;
+      if (off >= bankEnds(k.footM) ** 2) continue;
+      const d = Math.sqrt(off);
+      const z = k.za + (k.zb - k.za) * t;
+      const by = d * BANK + Math.max(0, d - k.footM) / 2;
+      if (k.up) least = Math.max(least, z - by);
+      else most = Math.min(most, z + by);
+    }
+    const z = Math.min(most, Math.max(least, was));
+    if (Math.abs(z - was) < 0.005) return was;
+    // Nothing next door is touched: round a corner by the red line the bank gets steeper instead.
+    const room = site.reduce((m, a, i) => Math.min(m, geo.distancePointToSegment(p, a, site[(i + 1) % site.length])), Infinity);
+    return Math.min(was + room, Math.max(was - room, z));
+  };
+  const surface: Heights = (p) => {
+    const built = builtAt(p);
+    if (built) return built.z;
+    const near = banks.get(square(p));
+    return near && geo.pointInPolygon(p, site) ? shapedTo(p, ground(p), near) : ground(p);
+  };
 
   // --- Earth: every bit of plot and road, new level against old.
   let cutM3 = 0;
@@ -337,16 +386,36 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
   // --- Walls: along every edge of a plot or road, the step to what's beside it.
   const walls: Wall[] = [];
   let wallM2 = 0;
+  /** How far out a bank from a level meets the ground. Null if the red line or the next thing built comes first. */
+  const footOf = (on: BNGPoint, out: BNGPoint, z: number, up: boolean): number | null => {
+    for (let d = 0.5; d <= MOST_BANK_M; d += 0.5) {
+      const p = geo.add(on, geo.scale(out, d));
+      if (!geo.pointInPolygon(p, site) || builtAt(p)) return null;
+      if (up ? z - d * BANK <= ground(p) : z + d * BANK >= ground(p)) return d;
+    }
+    return null;
+  };
+  const boxOf = ({ a, b, footM }: Bank) => [0, 1].flatMap((k) => [Math.min(a[k], b[k]) - bankEnds(footM), Math.max(a[k], b[k]) + bankEnds(footM)]);
+  const addBank = (bank: Bank) => {
+    const [w, e, s, n] = boxOf(bank).map((v) => Math.floor(v / 20));
+    for (let x = w; x <= e; x++) for (let y = s; y <= n; y++) (banks.get(`${x},${y}`) ?? banks.set(`${x},${y}`, []).get(`${x},${y}`)!).push(bank);
+  };
   /** `self` is the plot this edge belongs to, or -1 for a road. Points run along the edge; `out` points away from it. */
   const edge = (from: BNGPoint, to: BNGPoint, out: BNGPoint, inside: (share: number) => number, self: number) => {
     const long = geo.length(geo.sub(to, from));
     const n = Math.max(1, Math.round(long));
+    const along = (q: number) => geo.add(from, geo.scale(geo.sub(to, from), q / n));
     let run: { from: number; heights: number[] } | null = null;
+    /** The bank so far. It carries on for as long as the edge climbs or falls at the same rate. */
+    let banked: { from: number; to: number; up: boolean; footM: number } | null = null;
+    const endBank = () => {
+      if (banked) addBank({ a: along(banked.from), b: along(banked.to), za: inside(banked.from / n), zb: inside(banked.to / n), up: banked.up, footM: banked.footM });
+      banked = null;
+    };
     const close = (k: number) => {
       if (run && run.heights.length > 0) {
         const heightM = run.heights.reduce((s, h) => s + h, 0) / run.heights.length;
-        const at = (q: number) => geo.add(from, geo.scale(geo.sub(to, from), q / n));
-        walls.push({ a: at(run.from), b: at(k), heightM, tallestM: Math.max(...run.heights) });
+        walls.push({ a: along(run.from), b: along(k), heightM, tallestM: Math.max(...run.heights) });
         wallM2 += (heightM * run.heights.length * long) / n;
       }
       run = null;
@@ -356,20 +425,32 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
       const on = geo.add(from, geo.scale(geo.sub(to, from), share));
       const beside = geo.add(on, geo.scale(out, 0.4));
       const built = builtAt(beside);
-      const step = inside(share) - (built ? built.z : ground(beside));
+      const z = inside(share);
+      const step = z - (built ? built.z : ground(beside));
       const tall = Math.abs(step);
       let wall = tall >= LEAST_WALL_M;
       // Two plots share one wall: it belongs to the higher. A drive meets its pavement level.
       if (wall && built) wall = built.plot === -1 ? self !== -1 && step > 0 : step > 0 && built.plot !== self;
-      // Open land beside: a bank, where there's room for one before the red line or the next thing built.
-      if (wall && !built) {
-        const foot = geo.add(on, geo.scale(out, tall / BANK));
-        if (geo.pointInPolygon(foot, site) && !builtAt(foot)) wall = false;
-      }
+      // Open land beside: a bank, where there's room for one.
+      // A step too small for a wall is always smoothed off.
+      const footM = built || tall < 0.02 || !geo.pointInPolygon(beside, site) ? null : wall ? footOf(on, out, z, step > 0) : Math.max(1, (tall / BANK) * 1.5);
+      if (footM !== null) {
+        wall = false;
+        const up = step > 0;
+        const straight = banked && Math.abs((inside(banked.from / n) + inside((k + 1) / n)) / 2 - inside((banked.from + k + 1) / 2 / n)) < 0.03;
+        if (!banked || banked.up !== up || !straight) {
+          endBank();
+          banked = { from: k, to: k + 1, up, footM };
+        } else {
+          banked.to = k + 1;
+          banked.footM = Math.max(banked.footM, footM);
+        }
+      } else endBank();
       if (wall) (run ??= { from: k, heights: [] }).heights.push(tall);
       else close(k);
     }
     close(n);
+    endBank();
   };
   frames.forEach((f, i) => {
     const l = homes[i];
@@ -393,6 +474,50 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
       }
     }
   });
+
+  // Round the outside of a bend, and the end of a road that just stops.
+  roads.forEach(({ stations }, i) => {
+    const way = (a: BNGPoint, b: BNGPoint) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (let k = 1; k < stations.length; k++) {
+      const { p, z, at } = stations[k];
+      if (joined[i] && at <= FRONT + 1) continue;
+      const ends = k === stations.length - 1;
+      const came = way(stations[k - 1].p, p);
+      let turn = ends ? Math.PI : way(p, stations[k + 1].p) - came;
+      turn -= 2 * Math.PI * Math.round(turn / (2 * Math.PI) - (ends ? 0.01 : 0));
+      if (Math.abs(turn) < 0.02) continue;
+      // From square to the way it came, to square to the way it goes, on the outside.
+      const from = came - (Math.sign(turn) * Math.PI) / 2;
+      const steps = Math.ceil((Math.abs(turn) * FRONT) / 1.5);
+      const round = (q: number): BNGPoint => [Math.cos(from + (turn * q) / steps), Math.sin(from + (turn * q) / steps)];
+      for (let q = 0; q < steps; q++) edge(geo.add(p, geo.scale(round(q), FRONT)), geo.add(p, geo.scale(round(q + 1), FRONT)), round(q + 0.5), () => z, -1);
+    }
+  });
+  for (const h of heads) {
+    const middle = geo.scale(geo.add(h[0], h[2]), 0.5);
+    h.forEach((a, k) => {
+      const b = h[(k + 1) % h.length];
+      const out = geo.normalize(geo.sub(geo.scale(geo.add(a, b), 0.5), middle));
+      edge(a, b, out, (share) => roadBy(geo.add(a, geo.scale(geo.sub(b, a), share)), paths, lengths, roads)!.z, -1);
+    });
+  }
+
+  // --- The earth in the banks: a metre square at a time, each once.
+  for (const [key, near] of banks) {
+    const [x0, y0] = key.split(",").map((v) => Number(v) * 20);
+    const touched = new Uint8Array(400);
+    for (const b of near) {
+      const [w, e, s, n] = boxOf(b);
+      for (let x = Math.max(0, Math.floor(w - x0)); x <= Math.min(19, e - x0); x++) for (let y = Math.max(0, Math.floor(s - y0)); y <= Math.min(19, n - y0); y++) touched[x * 20 + y] = 1;
+    }
+    touched.forEach((is, k) => {
+      if (!is) return;
+      const p: BNGPoint = [x0 + Math.floor(k / 20) + 0.5, y0 + (k % 20) + 0.5];
+      const was = ground(p);
+      const z = shapedTo(p, was, near);
+      if (z !== was && !builtAt(p) && geo.pointInPolygon(p, site)) move(z, was, 1);
+    });
+  }
 
   return { roads, homes, walls: joinedUp(walls), wallM2, cutM3, fillM3, steepest: Math.max(0, ...roads.map((r) => r.steepest)), surface };
 }

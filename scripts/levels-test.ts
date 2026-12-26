@@ -122,7 +122,16 @@ function check(l: Levels, layout: LayoutResult, ground: Heights, site: BNGPolygo
       }
     }
   }
-  for (const w of l.walls) assert.ok(w.heightM >= 0.3 - 1e-6 && w.tallestM >= w.heightM - 1e-6 && geo.length(geo.sub(w.b, w.a)) > 0.3);
+  // Open land: never a cliff. Away from any wall, nowhere is made steeper than 45 degrees.
+  const open = (p: BNGPoint) => geo.pointInPolygon(p, site) && plotAt(p) < 0;
+  for (let x = Math.min(...xs) + 0.7; x < Math.max(...xs); x += 1.7)
+    for (let y = Math.min(...ys) + 0.7; y < Math.max(...ys); y += 1.7) {
+      const [p, q]: BNGPoint[] = [[x, y], [x + 0.6, y + 0.6]];
+      if (!open(p) || !open(q) || l.walls.some((w) => geo.distancePointToSegment(p, w.a, w.b) < 13)) continue;
+      const [step, before] = [Math.abs(l.surface(p) - l.surface(q)), Math.abs(ground(p) - ground(q))];
+      assert.ok(step <= before + 0.9, `a ${step.toFixed(2)}m cliff on open land at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+    }
+  for (const w of l.walls) assert.ok(w.heightM >= 0.3 - 1e-6 && w.tallestM >= w.heightM - 1e-6 && geo.length(geo.sub(w.b, w.a)) > 0.09);
   const face = l.walls.reduce((s, w) => s + w.heightM * geo.length(geo.sub(w.b, w.a)), 0);
   assert.ok(Math.abs(face - l.wallM2) <= 1 + l.wallM2 * 0.02, `walls add up to ${face.toFixed(0)} m², not ${l.wallM2.toFixed(0)}`);
 }

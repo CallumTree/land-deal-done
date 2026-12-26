@@ -173,7 +173,7 @@ await test("money changes reprice the same layout, and can be put back", async (
   await page.getByRole("tab", { name: "Costs" }).click();
   const land = page.locator("dl dd").nth(1);
   const was = await land.innerText();
-  await page.getByLabel("Homes sell for").fill("3500");
+  await page.getByLabel("Sale price").fill("3500");
   await page.keyboard.press("Enter");
   await still(page);
   assert.notEqual(await land.innerText(), was);
@@ -181,6 +181,30 @@ await test("money changes reprice the same layout, and can be put back", async (
   await page.getByRole("button", { name: /^Back to £2,\d{3}/ }).click();
   await still(page);
   assert.equal(await land.innerText(), was);
+});
+
+await test("the full appraisal is the Costs tab with every line in it: it adds up, any rate can change, and Escape closes it", async (page) => {
+  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await designed(page);
+  await settled(page);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  const pounds = (t: string) => Number(t.replace("−", "-").replace(/[£,]/g, ""));
+  const short = await page.locator("#panel dl dd").allInnerTexts();
+  const figures = short.map(pounds).filter((n) => Number.isFinite(n));
+  const total = figures.pop()!;
+  assert.equal(figures.reduce((t, n) => t + n, 0), total);
+  await page.getByRole("button", { name: "Full appraisal" }).click();
+  const table = page.getByRole("dialog").getByRole("table");
+  const last = () => table.locator("tr").last().locator("td").innerText().then(pounds);
+  const all = await last();
+  assert.ok(Math.abs(all - total) <= 1000, `${all}, not ${total}`);
+  await page.getByLabel("Contingency").fill("10");
+  await page.keyboard.press("Enter");
+  assert.ok((await last()) < all);
+  await page.getByRole("button", { name: "Back to 5%" }).click();
+  assert.equal(await last(), all);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
 });
 
 await test("undo and redo", async (page) => {
@@ -371,12 +395,14 @@ await test("the design stands on the real ground: slope, walls and earth, a leve
   await page.waitForTimeout(500);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/levels.png` });
   await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByRole("button", { name: "Full appraisal" }).click();
   await page.getByLabel("Retaining walls").waitFor();
-  const before = await page.getByText("Walls and earth for the slope").count();
-  await page.getByLabel("Earth in or out").fill("400");
+  const land = page.getByRole("dialog").locator("dl dd").first();
+  const was = await land.innerText();
+  await page.getByLabel(/^Earth (taken away|brought in)$/).fill("400");
   await page.keyboard.press("Enter");
-  await settled(page);
-  assert.ok((await page.getByText("Walls and earth for the slope").count()) >= Math.max(1, before));
+  await still(page);
+  assert.notEqual(await land.innerText(), was);
 });
 
 await test("no ground heights: it says the layout is drawn as if flat, and offers no levels", async (page) => {
@@ -425,13 +451,15 @@ await test("in another council homes sell at its prices, and the land value wait
   await designed(page);
   await page.getByText("Needs one figure").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
-  await page.getByText("How many must be affordable in Leeds?").waitFor();
-  await page.getByText("£435,000").waitFor();
-  assert.equal(await page.getByText("From sales to land").count(), 0);
+  await page.getByText("Missing for Leeds").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Full appraisal" }).count(), 0);
   await page.getByLabel("Affordable homes").fill("0");
   await page.keyboard.press("Enter");
-  await page.getByText("What the land could be worth").waitFor();
+  await page.getByText("Likely range").waitFor();
   assert.equal(await page.getByText("viability test").count(), 0);
+  await page.getByRole("button", { name: "Full appraisal" }).click();
+  await page.getByText("Cost rates are Pembrokeshire’s").waitFor();
+  await page.getByText("£435,000").waitFor();
 }, { council: "Leeds" });
 
 await test("where we hold no prices, it asks for one too", async (page) => {
@@ -439,12 +467,12 @@ await test("where we hold no prices, it asks for one too", async (page) => {
   await designed(page);
   await page.getByText("Needs a sale price").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
-  await page.getByText("What do new homes sell for in Highland?").waitFor();
-  await page.getByLabel("Homes sell for").fill("3400");
+  await page.getByText("Missing for Highland").waitFor();
+  await page.getByLabel("Sale price").fill("3400");
   await page.keyboard.press("Enter");
   await page.getByLabel("Affordable homes").fill("25");
   await page.keyboard.press("Enter");
-  await page.getByText("What the land could be worth").waitFor();
+  await page.getByText("Likely range").waitFor();
 }, { council: "Highland" });
 
 await test("the report opens with every page, and 3D opens", async (page) => {
