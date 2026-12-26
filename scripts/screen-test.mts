@@ -102,6 +102,30 @@ async function drawSite(page: Page) {
   return { corner: (i: number) => [cx + at[i][0], cy + at[i][1]] as const };
 }
 
+await test("the front page turns a field into homes, and its button opens the tool", async (page) => {
+  await page.goto(`${BASE}/`);
+  const now = (name: string) => page.locator("button[aria-pressed=true]", { hasText: name }).waitFor({ timeout: 20_000 });
+  await now("The field");
+  await now("The homes");
+  await page.getByRole("button", { name: "The field" }).click();
+  await now("The field");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  await page.getByRole("link", { name: "Design a site" }).first().click();
+  await page.waitForURL(`${BASE}/design`);
+  await page.getByText("Find your land", { exact: true }).waitFor();
+});
+
+await test("the app opens dark, and remembers when somebody would rather have it light", async (page) => {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  assert.equal(await theme(), "dark");
+  await page.getByRole("button", { name: "Use light colours" }).click();
+  await page.reload();
+  assert.equal(await theme(), "light");
+  await page.getByRole("button", { name: "Use dark colours" }).click();
+  await page.reload();
+  assert.equal(await theme(), "dark");
+});
+
 await test("search, draw a site, close it on the first point, get a design", async (page) => {
   const { corner } = await drawSite(page);
   await page.getByText(/ha\. Click the first point/).waitFor();
@@ -349,13 +373,13 @@ await test("the site is drawn on the map, in colour and in outline, and lines up
   await page.waitForTimeout(300);
   const outline = await look();
   assert.ok(outline.plain > 0.95, "the outline should be black and white");
-  // The red line is on its own canvas. If the two ever part company, the drawing is in the wrong place.
+  // The red line (#ff6b6b in the dark look) is on its own canvas. If the two ever part company, the drawing is in the wrong place.
   const red = await page.evaluate(() => {
     const xs: number[] = [];
     for (const c of document.querySelectorAll<HTMLCanvasElement>(".ol-layers canvas")) {
       if (c.closest(".site-drawing") || !c.width) continue;
       const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-      for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 45 && data[i + 2] < 60 && data[i + 3] > 250) xs.push((i / 4) % c.width);
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 250 && Math.abs(data[i + 1] - 107) < 12 && Math.abs(data[i + 2] - 107) < 12 && data[i + 3] > 250) xs.push((i / 4) % c.width);
     }
     return [Math.min(...xs.slice(0, 50000)), xs.reduce((m, x) => Math.max(m, x), 0)];
   });

@@ -1,7 +1,8 @@
 "use client";
 
-// Light by default, dark as an option. The choice sits on <html data-theme>
-// and is put there before first paint by THEME_SCRIPT (see app/layout.tsx).
+// Dark by default, to match the front page, with light one tap away. The
+// choice sits on <html data-theme> and is put there before first paint by
+// THEME_SCRIPT (see app/layout.tsx).
 
 import { useSyncExternalStore } from "react";
 import { THEME_KEY } from "./theme-script";
@@ -9,7 +10,7 @@ import { THEME_KEY } from "./theme-script";
 export type Theme = "light" | "dark";
 
 const listeners = new Set<() => void>();
-const read = (): Theme => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+const read = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 export function setTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
@@ -28,6 +29,6 @@ export function useTheme(): Theme {
       return () => listeners.delete(l);
     },
     read,
-    () => "light"
+    () => "dark"
   );
 }

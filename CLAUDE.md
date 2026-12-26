@@ -18,7 +18,7 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - Houses only. Commercial and industrial come later and need their own layout engine.
 - One project at two depths: a quick check before buying, a full pack before borrowing.
 - Launch without lending. Our cut is always disclosed and never changes a figure or the order of lenders.
-- **The look (24 Dec): light, with a dark option. Desktop first, and the phone works well.** Callum handed the redesign to Claude: see "The look" below.
+- **The look (26 Dec): dark, with light one tap away.** It was light with a dark option until Callum asked for a front page like SpaceX's ("clean and sleek") and for the app to be consistent with it. The two now read as one product. Desktop first, and the phone works well. See "The look" below.
 - **Must be in before launch (24 Dec):** accounts and saved projects, the PDF report, a public front page, taking payments.
 - **New work goes on a private link first (24 Dec).** The live app stays as it is until Callum says. The pages ask search engines to stay out until then.
 - **What's free (24 Dec):** one saved site, with the full design and costs. **About £99 a month** for as many sites as you like and the report. The number of sites is limited in the database, not just on screen. The report stays open to everyone until payments exist.
@@ -30,8 +30,9 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
-It comes from UK planning drawings: a red line round the site, a ruled title block, National Grid ticks down the edge. Tokens are in `src/app/globals.css`, map colours in `src/map/palette.ts`.
+A planning drawing lit up at night: black, hairlines, one white button for the main thing to do. The red line round the site, the ruled title block and the National Grid ticks come from UK planning drawings. Tokens are in `src/app/globals.css`, map colours in `src/map/palette.ts`. The report is always light: it's a sheet of paper.
 - **Blue is only for things you can press or drag.** Green, amber and red only mean met, check and not met, always with a shape as well as a colour.
+- In the dark look, 3D is the same evening as the front page: lit windows and street lamps (`buildScene.ts`). For show: the layout places neither.
 - Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
 - One typeface: Mona Sans, with its wide cut for headlines and headline figures. No capitals for labels, no arrows on buttons, no floating rounded cards.
 - Mid-drag the figures may be rough but never misleading: a first guess that will move a lot isn't shown as a number.
@@ -50,6 +51,15 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - The map layer sits in a box of its own (`planLayer.ts`). A bare canvas gets drawn on by OpenLayers' next layer, and the red line lands in the wrong place.
 - 3D shows the Ordnance Survey map too, so its credit line stays on screen there. The map fades out before its edge, and roads can't be picked up in 3D.
 - There's no aerial photo under it. The Ordnance Survey maps we use don't include one, so it needs another supplier and their terms checked.
+
+## The front page
+`src/app/page.tsx`. One full-screen picture, one line and one button at a time. Always dark, whatever the app is set to.
+- **Every picture is a site Arnor really designed, never a photo or a stock image.** No licences to pay, nothing pretended, and nobody else can use the same pictures. The page says they aren't photos.
+- They're all the one made-up field in `src/front/plan.json`, from the same spots: the field, its design in lines of light, then the homes. `Stage.tsx` turns one into the next.
+- To make them again after the engine or the example changes: `npx tsx scripts/front-page-plan.ts`, then `scripts/pictures/export.ts`, `render.py` (Blender, `pip install bpy`, about 4 minutes a picture) and `finish.py`. The countryside, the hour and the lamps are made up. The roads, plots, homes, parked cars and trees are the layout's.
+- Each picture comes in two shapes, wide and tall. The site sits above the middle, because the words go below it.
+- Figures on the page come from `plan.json` or a run of `scripts/own-mix.ts`. Keep what it can't do on the page.
+- The button opens the design tool. With accounts on, the top right says "Sign up or sign in".
 
 ## Accounts and saved sites
 - Supabase project `arnor` (`dzayjvflngzfnvujtvtb`, London). The two older projects aren't used.
@@ -90,6 +100,8 @@ It comes from UK planning drawings: a red line round the site, a ruled title blo
 - **Costs** are the council's 2024 figures moved to today by the official index of building costs (`today.ts`): up 7.5% for homes, 6.7% for roads. Since 2024 sales are up only 3.1%, so leaving both alone made land look worth more than it is.
 - **Outside Pembrokeshire the land value waits for the share of affordable homes.** We don't hold it and it moves the answer a long way.
 - To refresh: download the two Office for National Statistics files named in `sale-prices.py`, run it, then update `today.ts`.
+
+**What moves the land value (26 Dec).** It's what's left between two big numbers, so small errors grow. Change one thing in the app's own sums and the land moves by: sale prices 5% out, 50% on Beaconing Fields and 173% on Fern Rise; build cost 5% out, 36% and 144%; 5 points more affordable homes, 22% and 95%; an unexpected £5,000 a home, 29% and 95%; roads 20% dearer, 13% and 33%. So work on sale prices first, then build cost, then the affordable share. No figure for land can be exact: show a range and where each figure came from. Sources, licences and order of work are in the project's `claude/data-plan.md`, not agreed by Callum yet. BCIS figures can't go in the app on an ordinary subscription.
 
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 

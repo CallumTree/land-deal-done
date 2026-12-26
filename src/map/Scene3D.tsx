@@ -14,7 +14,7 @@ import type { ClearLand } from "./drawing/land";
 import { buildScene, carShape, crownShape, type Copies } from "./scene3d/buildScene";
 import { captureGroundTexture } from "./scene3d/captureGroundTexture";
 import { bngToScene, extentCenter, polygonExtent, type Extent, type SceneOrigin } from "./scene3d/coords";
-import { boardPicture, brickPicture, groundPicture, tilePicture } from "./scene3d/textures";
+import { boardPicture, brickPicture, EVENING_HAZE, eveningPicture, groundPicture, poolPicture, tilePicture } from "./scene3d/textures";
 import { SUN } from "./drawing/homes";
 import { mapPalette } from "./palette";
 
@@ -157,7 +157,7 @@ function Ground({ boundary, dark }: { boundary: BNGPolygon; dark: boolean }) {
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.6, 0]}>
         <planeGeometry args={[20000, 20000]} />
-        <meshBasicMaterial color={dark ? "#1c2a33" : "#e6ebec"} />
+        <meshBasicMaterial color={dark ? "#141519" : "#e6ebec"} />
       </mesh>
       {[patches.far, patches.near].map((p, i) => p && (
         <mesh key={p.texture.uuid} rotation={[-Math.PI / 2, 0, 0]} position={[0, i ? -0.05 : -0.8, 0]} renderOrder={i - 2}>
@@ -186,7 +186,7 @@ function SitePlan({ boundary, layout, zones, theme }: Scene3DProps) {
 }
 
 /** Many of the same thing, drawn in one go. */
-function Many({ of, shape, children }: { of: Copies; shape: THREE.BufferGeometry; children: ReactNode }) {
+function Many({ of, shape, casts = true, children }: { of: Copies; shape: THREE.BufferGeometry; casts?: boolean; children: ReactNode }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
@@ -203,7 +203,7 @@ function Many({ of, shape, children }: { of: Copies; shape: THREE.BufferGeometry
   }, [of, invalidate]);
   if (of.matrices.length === 0) return null;
   return (
-    <instancedMesh key={of.matrices.length} ref={ref} args={[shape, undefined, of.matrices.length]} castShadow receiveShadow>
+    <instancedMesh key={of.matrices.length} ref={ref} args={[shape, undefined, of.matrices.length]} castShadow={casts} receiveShadow={casts}>
       {children}
     </instancedMesh>
   );
@@ -214,11 +214,11 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
   const parts = useMemo(() => buildScene(layout, boundary, origin, mapPalette(theme), zones, dark), [layout, boundary, zones, theme, origin, dark]);
   useEffect(
     () => () => {
-      for (const g of [parts.walls, parts.brick, parts.openings, parts.fences, parts.roofs, parts.extras, parts.siteLine]) g?.dispose();
+      for (const g of [parts.walls, parts.brick, parts.openings, parts.fences, parts.roofs, parts.extras, parts.siteLine, parts.lights]) g?.dispose();
     },
     [parts]
   );
-  const kit = useMemo(() => ({ crown: crownShape(), trunk: new THREE.CylinderGeometry(0.7, 1, 1, 7), car: carShape(), tiles: tilePicture(), bricks: brickPicture(), boards: boardPicture() }), []);
+  const kit = useMemo(() => ({ crown: crownShape(), trunk: new THREE.CylinderGeometry(0.7, 1, 1, 7), car: carShape(), tiles: tilePicture(), bricks: brickPicture(), boards: boardPicture(), flat: new THREE.PlaneGeometry(1, 1), pool: poolPicture() }), []);
   useEffect(
     () => () => {
       for (const k of Object.values(kit)) k?.dispose();
@@ -240,12 +240,13 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
 
   return (
     <>
-      <hemisphereLight args={["#fdfdff", dark ? "#26343a" : "#b9c4b0", dark ? 1.1 : 1.45]} />
-      {/* The same afternoon sun as the plan, so its shadows fall the same way. */}
+      {dark && <EveningSky />}
+      <hemisphereLight args={[dark ? "#aebfec" : "#fdfdff", dark ? "#2a2830" : "#b9c4b0", dark ? 1.25 : 1.45]} />
+      {/* The same sun as the plan, so its shadows fall the same way. After dark it's only the last of the light. */}
       <directionalLight
         position={[SUN[0] * reach * 1.3, reach * 1.35, -SUN[1] * reach * 1.3]}
-        intensity={dark ? 1.6 : 2.3}
-        color={dark ? "#dfe8ff" : "#fff3e0"}
+        intensity={dark ? 0.75 : 2.3}
+        color={dark ? "#ffc9ae" : "#fff3e0"}
         castShadow
         shadow-mapSize={[4096, 4096]}
         shadow-camera-left={-reach}
@@ -284,6 +285,14 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
       <Many of={parts.cars} shape={kit.car}>
         <meshLambertMaterial {...MATTE} />
       </Many>
+      {parts.lights && (
+        <mesh geometry={parts.lights}>
+          <meshBasicMaterial {...MATTE} fog={false} />
+        </mesh>
+      )}
+      <Many of={parts.pools} shape={kit.flat} casts={false}>
+        <meshBasicMaterial map={kit.pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+      </Many>
       {parts.siteLine && (
         <mesh geometry={parts.siteLine}>
           <meshBasicMaterial {...MATTE} />
@@ -293,6 +302,20 @@ function Model({ boundary, layout, zones, theme, origin }: Scene3DProps & { orig
         <KeptClear key={i} level={i} ring={z.polygon} origin={origin} colour={mapPalette(theme).keepClear} />
       ))}
     </>
+  );
+}
+
+/** Stays the same distance off however far you go. The sun went down where the plan's sun is. */
+function EveningSky() {
+  const ref = useRef<THREE.Mesh>(null);
+  const picture = useMemo(() => eveningPicture((Math.atan2(-SUN[1], SUN[0]) / (2 * Math.PI) + 1.5) % 1), []);
+  useEffect(() => () => picture?.dispose(), [picture]);
+  useFrame(({ camera }) => ref.current?.position.copy(camera.position));
+  return (
+    <mesh ref={ref} renderOrder={-10}>
+      <sphereGeometry args={[7000, 48, 24]} />
+      <meshBasicMaterial map={picture} side={THREE.BackSide} fog={false} depthWrite={false} toneMapped={false} />
+    </mesh>
   );
 }
 
@@ -346,9 +369,9 @@ function View3D(props: Scene3DProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const frame = useMemo(() => computeDefaultFrame(layout, boundary, origin), []);
   return (
-    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? "linear-gradient(#0a1216, #16242b 45%)" : "linear-gradient(#8fb9d6, #e3ecef 45%)" }}>
+    <div className="absolute inset-0 touch-none" style={{ background: theme === "dark" ? EVENING_HAZE : "linear-gradient(#8fb9d6, #e3ecef 45%)" }}>
       <Canvas shadows="percentage" frameloop="demand" camera={{ fov: 40, near: 1, far: 8000 }} dpr={[1, 2]} gl={{ antialias: true }} flat>
-        <fog attach="fog" args={[theme === "dark" ? "#16242b" : "#e3ecef", 500, 2200]} />
+        <fog attach="fog" args={[theme === "dark" ? EVENING_HAZE : "#e3ecef", 500, 2200]} />
         <Controls frame={frame} />
         <Model {...props} origin={origin} />
       </Canvas>

@@ -65,7 +65,7 @@ export function SaveDialogs({ saving, opening }: { saving: Saving; opening: bool
             Free accounts keep {plural(FREE_SITES, "site")}. Keeping more will be £{MONTHLY_PRICE} a month, and that isn’t open yet.
           </p>
           <p className="mt-3 mb-5 text-base text-ink-2">This one is safe in this browser for now. To put it in your account, delete the saved one first.</p>
-          <Link href="/sites" className="inline-flex min-h-9 items-center rounded-md bg-blue px-3 font-medium text-on-blue hover:bg-blue-deep pointer-coarse:min-h-11">
+          <Link href="/sites" className="inline-flex min-h-9 items-center rounded-md bg-go px-3 font-medium text-on-go hover:bg-go-deep pointer-coarse:min-h-11">
             Go to my sites
           </Link>
         </Dialog>
@@ -86,7 +86,7 @@ export function SaveDialogs({ saving, opening }: { saving: Saving; opening: bool
       return (
         <Dialog title="That site isn’t in your account" onClose={close}>
           <p className="mb-5 text-base text-ink-2">It may have been deleted, or saved with a different email.</p>
-          <Link href="/sites" className="inline-flex min-h-9 items-center rounded-md bg-blue px-3 font-medium text-on-blue hover:bg-blue-deep pointer-coarse:min-h-11">
+          <Link href="/sites" className="inline-flex min-h-9 items-center rounded-md bg-go px-3 font-medium text-on-go hover:bg-go-deep pointer-coarse:min-h-11">
             Go to my sites
           </Link>
         </Dialog>

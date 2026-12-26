@@ -11,6 +11,7 @@ import { mix } from "../drawing/colour";
 import { furnish, homeKey, type Furniture } from "../drawing/homes";
 import { treesOn, type ClearLand } from "../drawing/land";
 import { garageRoof, type P3, type Roof } from "../drawing/roof";
+import { pathAt, pathLength, distanceToPath } from "@/engine/roadPath";
 import { chance } from "../drawing/shapes";
 import { spacesEach } from "../drawing/siteDrawing";
 import { homeRoof, type MapPalette } from "../palette";
@@ -86,6 +87,10 @@ export interface Scene {
   /** Hedges, sheds, porches, chimneys. */
   extras: THREE.BufferGeometry | null;
   siteLine: THREE.BufferGeometry | null;
+  /** After dark: windows with somebody home, and the heads of the street lamps. */
+  lights: THREE.BufferGeometry | null;
+  /** After dark: the pool of light under each lamp. */
+  pools: Copies;
   cars: Copies;
   crowns: Copies;
   trunks: Copies;
@@ -96,6 +101,9 @@ const WALLS = ["#f3eee4", "#efe6d6", "#f6f3ec", "#e0c3a0", "#cf8f74", "#bb7660"]
 const FIRST_BRICK = 3;
 const FRAME = "#fbfaf7";
 const GLASS = "#33444f";
+/** A lit window: lamps aren't all the same white. */
+const LIT = ["#ffc680", "#ffd59c", "#ffe3bb", "#ffb866"];
+const POOL_M = 8.5;
 const DOORS = ["#2f4a3f", "#3a3f45", "#7c2f2a", "#5a6b74", "#d8d3c6"];
 
 export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, origin: SceneOrigin, c: MapPalette, zones: ClearLand[], dark: boolean): Scene {
@@ -105,15 +113,17 @@ export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, or
   const brick = new Mesh();
   const openings = new Mesh();
   const fences = new Mesh();
-  const scene: Scene = { walls: null, brick: null, openings: null, fences: null, roofs: null, extras: null, siteLine: ribbon(boundary, origin, c.siteLine), cars: none(), crowns: none(), trunks: none() };
+  const lights = new Mesh();
+  const scene: Scene = { walls: null, brick: null, openings: null, fences: null, roofs: null, extras: null, siteLine: ribbon(boundary, origin, c.siteLine), lights: null, pools: none(), cars: none(), crowns: none(), trunks: none() };
   const dim = (hex: string) => (dark ? mix(hex, "#0e171c", 0.22) : hex);
   if (layout) {
     const spaces = spacesEach(layout);
-    for (const p of layout.plots) standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, scene, origin, c, dim });
+    for (const p of layout.plots) standUp(p, furnish(p, spaces), { walls, brick, openings, fences, roofs, extras, lights: dark ? lights : null, scene, origin, c, dim });
     const like = layout.roads[0];
     if (layout.plots.length > 0) {
       const roads = { lines: layout.roads.map((r) => r.centerlineBng), widthM: like?.widthM ?? rules.ROAD_WIDTH_M, pavementM: like?.pavementWidthM ?? rules.PAVEMENT_WIDTH_M };
       for (const t of treesOn(layout, roads, boundary, zones)) plant(scene, t.at, t.r, t.seed, origin, dim);
+      if (dark) for (const l of lampsOn(roads)) standLamp(scene, extras, lights, l, origin);
     }
   }
   scene.walls = walls.build();
@@ -122,6 +132,7 @@ export function buildScene(layout: LayoutResult | null, boundary: BNGPolygon, or
   scene.brick = brick.build();
   scene.openings = openings.build();
   scene.fences = fences.build();
+  scene.lights = lights.build();
   return scene;
 }
 
@@ -132,13 +143,15 @@ interface Kit {
   fences: Mesh;
   roofs: Mesh;
   extras: Mesh;
+  /** Null by day. */
+  lights: Mesh | null;
   scene: Scene;
   origin: SceneOrigin;
   c: MapPalette;
   dim: (hex: string) => string;
 }
 
-function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, scene, origin, c, dim }: Kit) {
+function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, roofs, extras, lights, scene, origin, c, dim }: Kit) {
   const { frame, roof } = f;
   const hf = frame.houseFrontM;
   /** The plot's own metres, and height, to the scene. */
@@ -197,16 +210,19 @@ function standUp(p: PlacedPlot, f: Furniture, { walls, brick, openings, fences, 
   cover(roof, 0, eaves, tile);
 
   // --- Windows and doors. `out` is just proud of the wall it's on.
-  const pane = (x0: number, x1: number, y: number, z0: number, z1: number, hex: string) => openings.face([to(x0, y, z0), to(x1, y, z0), to(x1, y, z1), to(x0, y, z1)], hex, middle(x0 >= frame.houseWidthM ? frame.houseWidthM : 0));
-  const windowAt = (mid: number, wide: number, z0: number, tall: number, back: boolean, lights = 2) => {
+  const pane = (x0: number, x1: number, y: number, z0: number, z1: number, hex: string, on: Mesh = openings) => on.face([to(x0, y, z0), to(x1, y, z0), to(x1, y, z1), to(x0, y, z1)], hex, middle(x0 >= frame.houseWidthM ? frame.houseWidthM : 0));
+  const windowAt = (mid: number, wide: number, z0: number, tall: number, back: boolean, panes = 2) => {
     const y = back ? hf + d + 0.03 : hf - 0.03;
     const step = back ? 0.02 : -0.02;
     pane(mid - wide / 2, mid + wide / 2, y, z0, z0 + tall, dim(FRAME));
     const bar = 0.07;
-    const each = (wide - bar * (lights + 1)) / lights;
-    for (let i = 0; i < lights; i++) {
+    const each = (wide - bar * (panes + 1)) / panes;
+    // More people are downstairs than up.
+    const home = lights !== null && chance(p.id, 200 + Math.round(mid * 7 + z0 * 31 + (back ? 500 : 0))) < (z0 < STOREY_M ? 0.62 : 0.4);
+    const glow = LIT[Math.floor(chance(p.id, 300 + Math.round(mid * 5 + z0 * 17)) * LIT.length)];
+    for (let i = 0; i < panes; i++) {
       const x0 = mid - wide / 2 + bar + i * (each + bar);
-      pane(x0, x0 + each, y + step, z0 + bar, z0 + tall - bar, dim(GLASS));
+      pane(x0, x0 + each, y + step, z0 + bar, z0 + tall - bar, home ? glow : dim(GLASS), home ? lights : openings);
     }
   };
   // The door is beside the path when there is one, else beside the wall the neighbour shares.
@@ -316,6 +332,50 @@ function plant(scene: Scene, at: BNGPoint, r: number, seed: number, origin: Scen
   });
   scene.trunks.matrices.push(new THREE.Matrix4().compose(new THREE.Vector3(x, tall * 0.25, z), turn, new THREE.Vector3(r * 0.09, tall * 0.5, r * 0.09)));
   scene.trunks.colours.push(new THREE.Color(dim("#6b543f")));
+}
+
+interface Lamp {
+  at: BNGPoint;
+  /** Which way it leans: over the road. */
+  over: BNGPoint;
+}
+
+/** Street lamps down alternate sides of each road, on the pavement. For show: the layout doesn't place any. */
+function lampsOn({ lines, widthM, pavementM }: { lines: BNGPoint[][]; widthM: number; pavementM: number }): Lamp[] {
+  const out: Lamp[] = [];
+  for (const line of lines) {
+    const long = pathLength(line);
+    let side = 1;
+    for (let m = 11; m < long - 3; m += 27) {
+      const { point, dir } = pathAt(line, m);
+      const over: BNGPoint = [dir[1] * side, -dir[0] * side];
+      const off = widthM / 2 + pavementM * 0.85;
+      const at: BNGPoint = [point[0] - over[0] * off, point[1] - over[1] * off];
+      side = -side;
+      if (lines.every((l) => distanceToPath(l, at) > widthM / 2 + 0.4)) out.push({ at, over });
+    }
+  }
+  return out;
+}
+
+function standLamp(scene: Scene, extras: Mesh, lights: Mesh, { at, over }: Lamp, origin: SceneOrigin) {
+  const up = 5.4;
+  const spot = (along: number, across: number, z: number): V3 => {
+    const [x, y] = bngToScene([at[0] + over[0] * along - over[1] * across, at[1] + over[1] * along + over[0] * across], origin);
+    return [x, z, y];
+  };
+  const inside = spot(0, 0, up / 2);
+  const t = 0.06;
+  const ring: [number, number][] = [[-t, -t], [t, -t], [t, t], [-t, t]];
+  ring.forEach(([a, b], i) => {
+    const [c, d] = ring[(i + 1) % 4];
+    extras.face([spot(a, b, 0), spot(c, d, 0), spot(c, d, up), spot(a, b, up)], "#20262a", inside);
+  });
+  extras.face([spot(-t, -t, up), spot(1, -t, up), spot(1, t, up), spot(-t, t, up)], "#20262a", inside);
+  lights.face([spot(0.5, -0.12, up - 0.04), spot(1, -0.12, up - 0.04), spot(1, 0.12, up - 0.04), spot(0.5, 0.12, up - 0.04)], "#ffe6c2", spot(0.7, 0, up + 1));
+  const [x, , z] = spot(0.8, 0, 0);
+  scene.pools.matrices.push(new THREE.Matrix4().makeRotationX(-Math.PI / 2).scale(new THREE.Vector3(POOL_M * 2, POOL_M * 2, 1)).setPosition(x, 0.16, z));
+  scene.pools.colours.push(new THREE.Color("#ffc98a"));
 }
 
 /** The red line round the site, as a flat ribbon on the ground. */

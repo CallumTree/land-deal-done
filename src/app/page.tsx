@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ACCOUNTS_ON } from "@/account/config";
-import type { BNGPolygon, LayoutResult } from "@/engine/types";
-import { HeroPlan } from "@/front/HeroPlan";
+import { PICTURES } from "@/front/pictures";
 import plan from "@/front/plan.json";
+import { Opening, Photo, Scrolled, Shade } from "@/front/Stage";
 import { gbpShort } from "@/ui/format";
 import { Mark } from "@/ui/icons";
 
@@ -26,139 +26,150 @@ const CHECKED = [
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
+const LIMITS = [
+  { what: "Places", now: "New-home prices for every council in England and Wales. Building costs and council rules for Pembrokeshire only, so everywhere else starts from those and asks you to check them." },
+  { what: "What’s on the land", now: "It can’t see trees, sewers or pumping stations. Mark them and it works round them." },
+  { what: "What it builds", now: "Houses and bungalows. No flats, shops or offices." },
+  { what: "What it’s for", now: "A first look. It doesn’t replace an architect, a survey or a valuation." },
+];
+
 export default function FrontPage() {
   return (
-    <>
+    <div className="night bg-black text-base text-white">
       <script dangerouslySetInnerHTML={{ __html: OLD_LINKS }} />
-      <header className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 md:px-8">
-        <span className="flex items-center gap-2">
-          <Mark className="size-7" />
-          <span className="wide text-lg font-bold">Arnor</span>
-        </span>
-        <nav className="flex items-center gap-2">
-          {ACCOUNTS_ON && (
-            <Link href="/sites" className="inline-flex h-10 items-center rounded-md px-4 font-medium text-blue hover:bg-blue-soft">
-              My sites
-            </Link>
-          )}
-          <Start kind="plain">Open the app</Start>
-        </nav>
+      <header className="absolute inset-x-0 top-0 z-20">
+        <div className="mx-auto flex h-20 max-w-[100rem] items-center justify-between px-5 md:px-12">
+          <span className="flex items-center gap-2.5">
+            <Mark className="size-7" />
+            <span className="wide text-xl font-bold">Arnor</span>
+          </span>
+          <Link href={ACCOUNTS_ON ? "/sites" : "/design"} className="inline-flex h-11 items-center px-1 font-medium underline-offset-8 hover:underline">
+            {ACCOUNTS_ON ? "Sign up or sign in" : "Open the app"}
+          </Link>
+        </div>
       </header>
 
       <main>
-        <section className="mx-auto max-w-7xl px-5 md:px-8">
-          <div className="overflow-hidden rounded-lg border border-ink/80 bg-sheet">
-            <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-              <div className="flex flex-col justify-center px-6 py-10 md:px-12 md:py-16">
-                <h1 className="wide text-[clamp(2.25rem,5vw,3.75rem)] leading-[1.02] font-bold tracking-[-0.02em] text-balance">Draw round a field. See what it’s worth.</h1>
-                <p className="mt-6 max-w-md text-lg leading-relaxed text-ink-2">Arnor lays out the roads and homes, checks them against the rules and costs that exact layout. You never have to draw a road.</p>
-                <div className="mt-8">
-                  <Start>Try it on a site</Start>
-                </div>
-              </div>
-              <div className="border-ink/80 bg-board p-4 max-lg:border-t md:p-8 lg:border-l">
-                <HeroPlan boundary={plan.boundary as BNGPolygon} pond={plan.pond as BNGPolygon} layout={plan.layout as unknown as LayoutResult} label={`An example layout of ${plan.homes} homes`} className="mx-auto h-full max-h-[34rem] w-full" />
-              </div>
-            </div>
-            <dl className="grid grid-cols-2 border-t border-ink/80 md:grid-cols-5">
-              <Cell label="Site">{plan.areaHa.toFixed(2)} ha</Cell>
-              <Cell label="Homes">{plan.homes}</Cell>
-              <Cell label="New road">{plan.roadM} m</Cell>
-              <Cell label="Rules met">{plan.rulesMet}</Cell>
-              <Cell label="Left for the land" last>
-                {gbpShort(plan.landValue)}
-              </Cell>
-            </dl>
+        <Opening
+          moments={[
+            { picture: PICTURES.field, label: "The field" },
+            { picture: PICTURES.plan, label: "The design" },
+            { picture: PICTURES.homes, label: "The homes" },
+          ]}
+        >
+          <h1 className="wide text-[clamp(1.75rem,8.4vw,2.75rem)] md:text-[clamp(2.75rem,4.8vw,4.5rem)] leading-none font-bold tracking-[-0.025em]">
+            <span className="block">Draw round a field.</span> <span className="block">See what it’s worth.</span>
+          </h1>
+          <p className="mt-5 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks them against the rules and costs that exact layout.</p>
+          <div className="mt-7">
+            <Start>Design a site</Start>
           </div>
-          <p className="mt-3 text-ink-2">A made-up field, designed by Arnor at Pembrokeshire prices. Nobody drew any of it.</p>
+        </Opening>
+
+        <Scrolled
+          scenes={[
+            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns and keeps the best. Drag a road or a corner afterwards and everything moves with it.</Words> },
+            { picture: PICTURES.above, words: <Words title="Every home gets checked">Garden lengths, the gap between facing homes, parking, and room for a bin lorry to turn. On every layout, every time you change it.</Words> },
+          ]}
+        />
+
+        <section className="relative flex min-h-svh flex-col justify-end overflow-hidden">
+          <Photo of={PICTURES.street} />
+          <Shade side />
+          <div className="relative mx-auto w-full max-w-[100rem] px-5 pt-[50svh] pb-10 md:px-12 md:pb-14">
+            <Words title="Know what the land is worth">The homes and roads are measured off the design and costed, right down to what’s left for the land. Swap any figure for your own.</Words>
+            <dl className="mt-8 grid grid-cols-2 gap-x-6 md:mt-12 md:grid-cols-4">
+              <Figure label="Homes">{plan.homes}</Figure>
+              <Figure label="Site">{plan.areaHa.toFixed(2)} ha</Figure>
+              <Figure label="New road">{plan.roadM} m</Figure>
+              <Figure label="Left for the land">{gbpShort(plan.landValue)}</Figure>
+            </dl>
+            <p className="mt-2 text-sm text-white/70">The field in these pictures, at Pembrokeshire prices.</p>
+          </div>
         </section>
 
-        <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8 md:pt-28">
-          <h2 className="wide max-w-2xl text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">Four answers from one red line</h2>
-          <dl className="mt-8 grid border-t border-ink md:grid-cols-2 md:gap-x-12">
-            <Answer q="How many homes fit?">Thousands of road patterns are tried and the best kept. Move a corner, bend a road or change the mix and it all updates.</Answer>
-            <Answer q="Would the council approve that many?">Your layout is set beside what’s been approved nearby, home for home, so a big number doesn’t fool you.</Answer>
-            <Answer q="Does it pay?">The homes and the roads are measured off the layout and costed, right down to what’s left for the land. Change any figure to your own.</Answer>
-            <Answer q="Can I show someone?">A report with the plan drawn to scale, the costs, the rules and where every figure came from.</Answer>
+        <section className="mx-auto max-w-[100rem] px-5 py-24 md:px-12 md:py-40">
+          <Words title="Tested against real schemes">Same land, same mix of homes, then we compared the count. About level on two, over on two. Real schemes also give way to things a map doesn’t show, so read a high count as the most to expect.</Words>
+          <table className="mt-12 w-full md:mt-16">
+            <thead className="text-left text-sm text-white/70">
+              <tr className="border-b border-white/40 [&>th]:pb-3 [&>th]:font-normal">
+                <th scope="col">Site</th>
+                <th scope="col" className="px-4 text-right">
+                  Real plan
+                </th>
+                <th scope="col" className="text-right">
+                  Arnor
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {CHECKED.map((r) => (
+                <tr key={r.site} className="border-b border-white/15 align-top [&>td]:py-5">
+                  <td className="pr-4 text-lg font-medium md:text-2xl">
+                    {r.site}
+                    {r.note && <span className="mt-1 block max-w-xl text-sm font-normal text-white/70">{r.note}</span>}
+                  </td>
+                  <td className="wide px-4 text-right text-2xl text-white/70 md:text-4xl">{r.approved}</td>
+                  <td className="wide text-right text-2xl font-bold md:text-4xl">{r.arnor}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="mx-auto max-w-[100rem] px-5 pb-24 md:px-12 md:pb-40">
+          <Words title="What it can’t do yet" />
+          <dl className="mt-10 md:mt-14">
+            {LIMITS.map((l) => (
+              <div key={l.what} className="grid gap-x-8 gap-y-1 border-t border-white/15 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                <dt className="text-lg font-medium">{l.what}</dt>
+                <dd className="max-w-2xl text-lg leading-snug text-white/70">{l.now}</dd>
+              </div>
+            ))}
           </dl>
         </section>
 
-        <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8 md:pt-28">
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-16">
-            <div>
-              <h2 className="wide text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">Tested against real schemes</h2>
-              <p className="mt-5 text-base leading-relaxed text-ink-2">
-                We gave Arnor the same land and the same mix of homes as real planning schemes, then compared the count. It’s about level on two and over on two. A real scheme also gives way to things a map doesn’t show, so read a high count as the most to expect.
-              </p>
+        <section className="relative flex min-h-svh flex-col justify-end overflow-hidden">
+          <Photo of={PICTURES.plan} />
+          <Shade />
+          <div className="relative mx-auto w-full max-w-[100rem] px-5 pb-16 md:px-12 md:pb-24">
+            <Words title="Got a field in mind?" />
+            <div className="mt-7">
+              <Start>Design a site</Start>
             </div>
-            <table className="w-full self-start text-base">
-              <thead className="text-left text-ink-2">
-                <tr className="border-b border-ink [&>th]:pb-2 [&>th]:font-normal">
-                  <th scope="col">Site</th>
-                  <th scope="col" className="px-4 text-right">Real plan</th>
-                  <th scope="col" className="text-right">Arnor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {CHECKED.map((r) => (
-                  <tr key={r.site} className="border-b border-rule align-top [&>td]:py-3">
-                    <td className="pr-4 font-medium">
-                      {r.site}
-                      {r.note && <span className="block text-sm font-normal text-ink-2">{r.note}</span>}
-                    </td>
-                    <td className="num px-4 text-right">{r.approved}</td>
-                    <td className="num text-right font-semibold">{r.arnor}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8 md:pt-28">
-          <h2 className="wide max-w-2xl text-3xl leading-tight font-bold tracking-[-0.01em] text-balance md:text-4xl">What it can’t do yet</h2>
-          <ul className="mt-6 grid max-w-5xl gap-x-12 gap-y-4 text-base leading-relaxed text-ink-2 md:grid-cols-2">
-            <li>It knows what new homes sell for in every council in England and Wales, but holds only one council’s own rules and building costs so far: Pembrokeshire’s. Elsewhere it starts from those and national standards, and asks how many homes must be affordable. In Scotland it asks for a sales price too.</li>
-            <li>It can’t see trees, sewers or pumping stations. You mark them and it works round them.</li>
-            <li>It does houses and bungalows. No flats, shops or offices.</li>
-            <li>It’s a first look. It doesn’t replace an architect, a survey or a valuation.</li>
-          </ul>
-        </section>
-
-        <section className="mx-auto max-w-7xl px-5 py-20 md:px-8 md:py-28">
-          <div className="flex flex-col items-start justify-between gap-6 border-t border-ink pt-8 md:flex-row md:items-center">
-            <p className="wide text-2xl font-bold md:text-3xl">Got a site in mind?</p>
-            <Start>Try it on a site</Start>
           </div>
         </section>
       </main>
-    </>
+
+      <footer className="mx-auto max-w-[100rem] px-5 pt-6 pb-10 text-sm text-white/70 md:px-12">
+        <p className="max-w-2xl">None of these pictures is a photo. They’re all one made-up field: Arnor designed the streets, plots and homes, and a computer drew the evening.</p>
+      </footer>
+    </div>
   );
 }
 
-function Start({ kind = "primary", children }: { kind?: "primary" | "plain"; children: ReactNode }) {
-  const look = kind === "primary" ? "h-12 bg-blue px-6 text-base text-on-blue hover:bg-blue-deep" : "h-10 border border-edge bg-sheet px-4 hover:border-ink";
+function Start({ children }: { children: ReactNode }) {
   return (
-    <Link href="/design" className={`inline-flex items-center rounded-md font-medium transition-colors ${look}`}>
+    <Link href="/design" className="inline-flex h-13 items-center rounded-md bg-white px-7 text-base font-semibold text-black transition-colors hover:bg-white/85">
       {children}
     </Link>
   );
 }
 
-function Cell({ label, last, children }: { label: string; last?: boolean; children: ReactNode }) {
+function Words({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className={`border-ink/80 px-6 py-4 max-md:border-b md:border-l md:first:border-l-0 max-md:[&:nth-child(even)]:border-l ${last ? "max-md:col-span-2 max-md:border-b-0" : ""}`}>
-      <dt className="text-ink-2">{label}</dt>
-      <dd className="wide text-2xl leading-tight font-bold">{children}</dd>
+    <div>
+      <h2 className="wide max-w-3xl text-[clamp(2.25rem,4.6vw,4.25rem)] leading-none font-bold tracking-[-0.025em] text-balance">{title}</h2>
+      {children && <p className="mt-5 max-w-xl text-lg leading-snug text-white/80">{children}</p>}
     </div>
   );
 }
 
-function Answer({ q, children }: { q: string; children: ReactNode }) {
+function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="border-b border-rule py-6">
-      <dt className="text-lg font-semibold">{q}</dt>
-      <dd className="mt-1.5 max-w-lg text-base leading-relaxed text-ink-2">{children}</dd>
+    <div className="border-t border-white/30 py-3">
+      <dt className="text-sm text-white/80">{label}</dt>
+      <dd className="wide text-2xl font-bold md:text-4xl">{children}</dd>
     </div>
   );
 }

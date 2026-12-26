@@ -23,7 +23,7 @@ import { SignIn } from "./SignIn";
 import { deleteAccount, deleteSite, isPaid, listSites, signOut, type SavedSite } from "./sites";
 import { clearSaved, readUnsaved } from "./thisBrowser";
 
-const PRIMARY = "inline-flex h-10 items-center rounded-md bg-blue px-4 font-medium text-on-blue transition-colors hover:bg-blue-deep pointer-coarse:h-11";
+const PRIMARY = "inline-flex h-10 items-center rounded-md bg-go px-4 font-medium text-on-go transition-colors hover:bg-go-deep pointer-coarse:h-11";
 
 export function MySites() {
   const account = useAccount();

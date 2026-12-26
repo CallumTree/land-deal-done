@@ -1,10 +1,13 @@
 @import "tailwindcss";
 
 /*
- * Arnor's look, taken from UK planning drawings: a red line round the
- * site, paper-white sheets, a ruled title block. Blue is only ever
- * something you can press. Green, amber and red only ever mean pass,
- * check and fail. Map colours live in src/map/palette.ts.
+ * Arnor's look: a planning drawing lit up at night. Black, with hairlines
+ * and one white button for the main thing to do. Light is one tap away.
+ * Blue is only ever something you can press. Green, amber and red only
+ * ever mean pass, check and fail. Map colours live in src/map/palette.ts.
+ *
+ * `.paper` is always light (the report). `.night` is always dark (the
+ * front page).
  */
 :root,
 .paper {
@@ -20,6 +23,9 @@
   --blue-deep: #0f42b8;
   --blue-soft: #e8effe;
   --on-blue: #ffffff;
+  --go: #1553e0;
+  --go-deep: #0f42b8;
+  --on-go: #ffffff;
   --red: #c91d2b;
   --red-soft: #fdecee;
   --pass: #12754b;
@@ -28,25 +34,32 @@
   --lift: 0 1px 2px rgb(19 33 42 / 0.12), 0 8px 24px -8px rgb(19 33 42 / 0.25);
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.night {
   color-scheme: dark;
-  --board: #0e171c;
-  --sheet: #16222a;
-  --well: #1c2a33;
-  --ink: #eaf0f2;
-  --ink-2: #a4b3ba;
-  --rule: #2b3b44;
-  --edge: #6d7f89;
+  --board: #000000;
+  --sheet: #000000;
+  --well: #161616;
+  --ink: #ffffff;
+  --ink-2: #a8a8a8;
+  --rule: #2c2c2c;
+  --edge: #757575;
   --blue: #7ba4ff;
   --blue-deep: #9dbbff;
-  --blue-soft: #1c2f55;
+  --blue-soft: #14213f;
   --on-blue: #0b1626;
-  --red: #ff7b80;
-  --red-soft: #3a1f26;
+  --go: #ffffff;
+  --go-deep: #d9d9d9;
+  --on-go: #000000;
+  --red: #ff6b6b;
+  --red-soft: #35181b;
   --pass: #4fc892;
   --warn: #e9a94b;
-  --warn-soft: #35291a;
-  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  --warn-soft: #2e2415;
+  --lift: 0 8px 24px -8px rgb(0 0 0 / 0.8);
+}
+html:has(.night) body {
+  background: #000;
 }
 
 @theme inline {
@@ -62,6 +75,9 @@
   --color-blue-deep: var(--blue-deep);
   --color-blue-soft: var(--blue-soft);
   --color-on-blue: var(--on-blue);
+  --color-go: var(--go);
+  --color-go-deep: var(--go-deep);
+  --color-on-go: var(--on-go);
   --color-red: var(--red);
   --color-red-soft: var(--red-soft);
   --color-pass: var(--pass);

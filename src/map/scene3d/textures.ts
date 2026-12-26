@@ -102,3 +102,56 @@ export const boardPicture = () =>
       ctx.fillRect(i * 16, 0, 2, 128);
     }
   });
+
+/** Light on the ground under a lamp, brightest in the middle. */
+export function poolPicture(): THREE.CanvasTexture | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // Falls away the way light does, rather than evenly.
+  for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, `rgba(255,255,255,${(0.62 * (1 - i / 8) ** 2.4).toFixed(3)})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** The sky after sunset, wrapped round everything: warm where the sun went down (`sunAt`, 0 to 1 round the picture). */
+export function eveningPicture(sunAt: number): THREE.CanvasTexture | null {
+  const [w, h] = [512, 256];
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  // The top half is sky; everything below the horizon is haze.
+  const sky = ctx.createLinearGradient(0, 0, 0, h / 2);
+  for (const [at, c] of [[0, "#070d1f"], [0.45, "#122349"], [0.78, "#33477a"], [0.93, "#5c5f86"], [1, EVENING_HAZE]] as const) sky.addColorStop(at, c);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = EVENING_HAZE;
+  ctx.fillRect(0, h / 2, w, h / 2);
+  // Drawn three times, so it joins up where the picture meets itself.
+  for (const x of [-1, 0, 1]) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h / 2);
+    ctx.clip();
+    ctx.translate((sunAt + x) * w, h / 2);
+    ctx.scale(1, 0.24);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.3);
+    glow.addColorStop(0, "rgba(255,164,112,0.95)");
+    glow.addColorStop(0.35, "rgba(240,138,112,0.55)");
+    glow.addColorStop(1, "rgba(200,110,120,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(-w, -h * 4, w * 2, h * 4);
+    ctx.restore();
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+export const EVENING_HAZE = "#4b4458";

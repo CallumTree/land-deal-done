@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
 const BUTTON = {
-  primary: "bg-blue text-on-blue hover:bg-blue-deep",
+  primary: "bg-go text-on-go hover:bg-go-deep",
   plain: "border border-rule bg-sheet text-ink hover:border-edge",
   quiet: "text-blue hover:bg-blue-soft",
 } as const;
