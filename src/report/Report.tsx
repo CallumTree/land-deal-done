@@ -40,7 +40,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   const pages = s.needs ? 4 : 6;
   const foot = (n: number) => ({ title, date, pages, n });
   // As many as the page holds, anything that could stop it first.
-  const worst = [...s.found].sort((a, b) => Number(b.couldStop) - Number(a.couldStop)).slice(0, 8);
+  const worst = [...s.found].sort((a, b) => Number(b.couldStop) - Number(a.couldStop)).slice(0, 7);
 
   return (
     <PaperView title={`Report: ${title}`} saveAs={`${title} feasibility`} onClose={onClose}>
