@@ -253,27 +253,39 @@ await test("a road dragged somewhere it can't go stops, says why, and never lose
   const box = (await page.locator("main").boundingBox())!;
   const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
   const perM = Math.min((box.width - 130) / 110, (box.height - 120) / 90);
-  let found: [number, number] | null = null;
-  for (let y = -45 * perM + 40; y <= 45 * perM - 40 && !found; y += 18) {
-    for (let x = -55 * perM + 40; x <= 55 * perM - 40 && !found; x += 18) {
-      await page.mouse.move(cx + x, cy + y);
-      if (await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main div")].some((d) => d.style.cursor === "grab"))) found = [cx + x, cy + y];
+  const tried: [number, number][] = [];
+  const nextHandle = async (): Promise<[number, number] | null> => {
+    for (let y = -45 * perM + 40; y <= 45 * perM - 40; y += 18) {
+      for (let x = -55 * perM + 40; x <= 55 * perM - 40; x += 18) {
+        const at: [number, number] = [cx + x, cy + y];
+        if (tried.some((t) => Math.hypot(t[0] - at[0], t[1] - at[1]) < 50)) continue;
+        await page.mouse.move(...at);
+        if (await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main div")].some((d) => d.style.cursor === "grab"))) return at;
+      }
     }
+    return null;
+  };
+  // Where a side road meets its parent it only slides along, and nothing stops that. So go on until a handle that can be stopped is.
+  let stopped = false;
+  while (!stopped && tried.length < 6) {
+    const found = await nextHandle();
+    assert.ok(found, `none of ${tried.length} road handles could be stopped`);
+    tried.push(found);
+    await page.mouse.down();
+    const counts: number[] = [];
+    for (let i = 1; i <= 30; i++) {
+      await page.mouse.move(found[0] + Math.sin(i / 4) * i * 12, found[1] - i * 14);
+      await page.waitForTimeout(40);
+      counts.push(await homes(page));
+    }
+    stopped = await page.getByText(/It can’t go there/).waitFor({ timeout: 3000 }).then(() => true, () => false);
+    await page.mouse.up();
+    assert.ok(Math.min(...counts) > 0, `the homes vanished mid-drag: ${counts}`);
+    await settled(page);
+    assert.ok((await homes(page)) > 0);
+    assert.equal(await page.locator("main").getByRole("alert").count(), 0);
   }
-  assert.ok(found, "no road handle to take hold of");
-  await page.mouse.down();
-  const counts: number[] = [];
-  for (let i = 1; i <= 30; i++) {
-    await page.mouse.move(found[0] + Math.sin(i / 4) * i * 12, found[1] - i * 14);
-    await page.waitForTimeout(40);
-    counts.push(await homes(page));
-  }
-  await page.getByText(/It can’t go there/).waitFor();
-  await page.mouse.up();
-  assert.ok(Math.min(...counts) > 0, `the homes vanished mid-drag: ${counts}`);
-  await settled(page);
-  assert.ok((await homes(page)) > 0);
-  assert.equal(await page.locator("main").getByRole("alert").count(), 0);
+  assert.ok(stopped, "no road was ever stopped");
 });
 
 await test("the engine fails to load: says so, and Try again works", async (page) => {
