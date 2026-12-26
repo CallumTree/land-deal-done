@@ -4,6 +4,7 @@
 // Must stay callable from a plain Node script (scripts/run-fixtures.ts)
 // and later from a Web Worker, unchanged.
 
+import type { Ground } from "./ground";
 import type { MarketBand } from "../rules/jurisdictions/types";
 import type { SizeTier } from "./sizeTiers";
 
@@ -168,6 +169,8 @@ export interface EngineInputs {
   buildCostPerSqm?: number;
   /** £ for each metre of new road with its pavements. Omit for ours (rules/roadRates.ts). */
   roadCostPerM?: number;
+  /** The real ground. The search prefers roads that suit it, and puts the green low where that costs nothing. Omit for a flat site. */
+  ground?: Ground;
   /** £ a home for anything the user knows of that the sums don’t cover. Omit for none. */
   extraPerHome?: number;
   /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */

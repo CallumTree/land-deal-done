@@ -51,6 +51,12 @@ export interface DesignerInput {
   seed?: number;
   /** Another place a road may come in. Only used where it helps. */
   secondEntrance?: BNGPoint;
+  /** What a layout costs in walls and earth on the real ground, in homes. None on a flat site. */
+  onGround?: {
+    /** From the roads alone, quickly. */
+    guess: (paths: BNGPoint[][]) => number;
+    cost: (paths: BNGPoint[][], homes: Placement["homes"]) => number;
+  };
 }
 
 /** Most side roads one site can have. Matches what dragging and share links allow. */
@@ -124,14 +130,14 @@ export function designRoads(input: DesignerInput): Designed[] {
   let tried = 0;
 
   const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, second);
-  const score = (homes: number, roadM: number, heads: number) => homes - ROAD_COST * roadM - HEAD_COST * heads;
+  const score = (homes: number, roadM: number, heads: number, ground: number) => homes - ROAD_COST * roadM - HEAD_COST * heads - ground;
 
-  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; placed: Placement } | null => {
+  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; ground: number; placed: Placement } | null => {
     const paths = lay(d);
     const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite);
     if (fault) return null;
     const placed = placeHomes(paths, headChoices, how);
-    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), placed };
+    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed.homes) ?? 0, placed };
   };
 
   interface Entry {
@@ -160,8 +166,10 @@ export function designRoads(input: DesignerInput): Designed[] {
     guessed.add(key);
     guesses++;
     const paths = lay(d);
-    const value = estimate.homes(paths, d.sideRoads);
-    if (value <= 0 || (pool.length >= POOL && value <= pool[pool.length - 1].value)) return;
+    let value = estimate.homes(paths, d.sideRoads);
+    if (value <= 0) return;
+    if (input.onGround && (pool.length < POOL || value > pool[pool.length - 1].value)) value -= input.onGround.guess(paths);
+    if ( (pool.length >= POOL && value <= pool[pool.length - 1].value)) return;
     // Checking the roads are legal takes longer than the guess, so it's left till last.
     if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite).fault === null) keep(pool, { design: d, value }, POOL);
   };
@@ -173,7 +181,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (known !== undefined) return known;
     tried++;
     const got = attempt(d, pool.length < POOL || fullest.length < 4 ? rough : { ...rough, mustBeat: Math.floor(Math.min(pool[POOL - 1].value, fullest[3].value)) });
-    const value = got ? score(got.homes - got.offMix, got.roadM, got.placed.heads.length) : -Infinity;
+    const value = got ? score(got.homes - got.offMix, got.roadM, got.placed.heads.length, got.ground) : -Infinity;
     seen.set(key, value);
     if (got && got.homes > 0 && !rule.draft) {
       keep(fullest, { design: d, value: got.homes - got.offMix - got.roadM * 0.01 }, 4);
@@ -390,7 +398,7 @@ export function designRoads(input: DesignerInput): Designed[] {
       if (!got || got.homes === 0) continue;
       const paved = got.roadM * 2 * front + got.placed.heads.length * rules.TURNING_HEAD_DIAMETER_M * (rules.TURNING_HEAD_DIAMETER_M - 2 * front);
       const plots = got.placed.homes.reduce((sum, h) => sum + geo.area(h.plot), 0);
-      out.push({ design, arrangement: got.placed.arrangement, homes: got.homes, offMix: got.offMix, roadM: got.roadM, score: score(got.homes - got.offMix, got.roadM, got.placed.heads.length), openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 });
+      out.push({ design, arrangement: got.placed.arrangement, homes: got.homes, offMix: got.offMix, roadM: got.roadM, score: score(got.homes - got.offMix, got.roadM, got.placed.heads.length, got.ground), openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 });
     }
     return out;
   };
@@ -398,7 +406,7 @@ export function designRoads(input: DesignerInput): Designed[] {
   const [stay] = input.start ? finish([{ design: input.start, value: 0 }], 1) : [];
   if (stay) {
     // Redrawing the whole site for one more home in fifty is a jolt, not an improvement.
-    if (done.length === 0 || done[0].score - stay.score < WORTH_MOVING * stay.score) done.unshift(stay);
+    if (done.length === 0 || done[0].score - stay.score < WORTH_MOVING * Math.abs(stay.score)) done.unshift(stay);
     else done.push(stay);
   }
   if (done.length === 0) return [];

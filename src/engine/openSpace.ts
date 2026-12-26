@@ -16,6 +16,8 @@ export interface OpenSpaceRule {
   leastOpenM2: number;
   /** Land already set aside that works as a green, m2. */
   alreadyGreenM2: number;
+  /** The real ground, when it's known: rain runs to the lowest green. */
+  heights?: (p: BNGPoint) => number;
 }
 
 /** Is this keep-clear zone a usable green, rather than a hedge or a thin strip? */
@@ -54,7 +56,7 @@ export function leaveOpenSpace(
   const at = homes.map((h) => ({ c: middle(h.plot), r: radius(h.plot) }));
   const needed = greenNeededM2(homes.length, rule);
   if (needed > 0) {
-    const green = cheapestGreen(homes, at, paved.shapes, barred, site, needed, stepM, stepM > 3 ? 4 : 40);
+    const green = cheapestGreen(homes, at, paved.shapes, barred, site, needed, stepM, stepM > 3 ? 4 : 40, stepM > 3 ? undefined : rule.heights);
     // One home short of needing a green beats losing more homes to one, or having nowhere to put it.
     const worthIt = green !== null && homes.length - green.costs.length >= rules.GREEN_FROM_HOMES - 1;
     if (worthIt) greens.push(green.square);
@@ -93,7 +95,8 @@ function cheapestGreen(
   needed: number,
   cell: number,
   /** How many promising spots to measure exactly. */
-  most: number
+  most: number,
+  heights?: (p: BNGPoint) => number
 ): { square: BNGPolygon; costs: number[] } | null {
   const blocked = [...paved, ...barred];
   const round = (shape: BNGPolygon) => {
@@ -110,7 +113,7 @@ function cheapestGreen(
     angles.set(key, (angles.get(key) ?? 0) + 1);
   }
   const near = Math.ceil(rules.GREEN_TO_STREET_M / cell);
-  const found: { cost: number; at: () => BNGPolygon }[] = [];
+  const found: { cost: number; middle: BNGPoint; at: () => BNGPolygon }[] = [];
   let least = Infinity;
   for (const [key] of [...angles].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
     const u: BNGPoint = [Math.cos(key / 10), Math.sin(key / 10)];
@@ -191,12 +194,14 @@ function cheapestGreen(
           least = Math.min(least, cost);
           const [x, y] = [x0 + (i + a / 2) * cell, y0 + (j + b / 2) * cell];
           const corner = (p: number, q: number): BNGPoint => geo.add(geo.scale(u, x + (p * sx) / 2), geo.scale(v, y + (q * sy) / 2));
-          found.push({ cost, at: () => [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] });
+          found.push({ cost, middle: geo.add(geo.scale(u, x), geo.scale(v, y)), at: () => [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] });
         }
       }
     }
   }
-  found.sort((a, b) => a.cost - b.cost);
+  // Rain runs downhill: of the spots that cost the same, the lowest makes the best pond.
+  const low = heights ? new Map(found.filter((f) => f.cost <= least + 2).map((f) => [f, heights(f.middle)])) : null;
+  found.sort((a, b) => a.cost - b.cost || (low ? (low.get(a) ?? 0) - (low.get(b) ?? 0) : 0));
   let best: { square: BNGPolygon; costs: number[] } | null = null;
   let measured = 0;
   for (const { cost, at: place } of found) {

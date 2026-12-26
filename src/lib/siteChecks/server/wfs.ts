@@ -18,27 +18,27 @@ export interface Layer {
   shape: string;
   /** The columns wanted back. */
   fields: string[];
+  /** The Environment Agency won't take a question any other way. */
+  asked?: "in the address";
 }
 
 /** What's within so many metres of the site, or on it at 0. */
 export async function near(layer: Layer, site: BNGPolygon, metres: number, withShapes = false, where?: string): Promise<Feature[]> {
   const place = metres > 0 ? `DWITHIN(${layer.shape},${wkt(site)},${metres},meters)` : `INTERSECTS(${layer.shape},${wkt(site)})`;
-  // Posted, because the outline of a site can be longer than an address may be.
-  const res = await fetch(layer.url, {
-    method: "POST",
-    body: new URLSearchParams({
-      service: "WFS",
-      version: "2.0.0",
-      request: "GetFeature",
-      outputFormat: "application/json",
-      typeNames: layer.type,
-      srsName: "EPSG:27700",
-      count: "50",
-      propertyName: [...layer.fields, ...(withShapes ? [layer.shape] : [])].join(","),
-      cql_filter: where ? `${place} AND ${where}` : place,
-    }),
-    signal: AbortSignal.timeout(15000),
+  // Posted where it can be, because the outline of a site can be longer than an address may be.
+  const question = new URLSearchParams({
+    service: "WFS",
+    version: "2.0.0",
+    request: "GetFeature",
+    outputFormat: "application/json",
+    typeNames: layer.type,
+    srsName: "EPSG:27700",
+    count: "50",
+    propertyName: [...layer.fields, ...(withShapes ? [layer.shape] : [])].join(","),
+    cql_filter: where ? `${place} AND ${where}` : place,
   });
+  const signal = AbortSignal.timeout(15000);
+  const res = await (layer.asked === "in the address" ? fetch(`${layer.url}?${question}`, { signal }) : fetch(layer.url, { method: "POST", body: question, signal }));
   const text = await res.text();
   // It answers a bad question with a page of XML and a 200.
   if (!res.ok || !text.startsWith("{")) throw new Error(`${layer.type}: ${res.status} ${text.slice(0, 300).replace(/\s+/g, " ")}`);
@@ -62,4 +62,15 @@ export function coverOf(features: Feature[], site: BNGPolygon, roundM: number): 
 
 /** Names worth showing: no blanks, no repeats, English first where a name is given in both languages. */
 export const namesIn = (features: Feature[], field: string) =>
-  [...new Set(features.map((f) => String(f.properties[field] ?? "").split(" / ")[0].trim()).filter(Boolean))].slice(0, 5);
+  tidyNames(features.map((f) => String(f.properties[field] ?? "").split(" / ")[0]));
+
+/** Registers can shout, and can run to a paragraph. */
+export const tidyNames = (names: string[]) => [
+  ...new Set(
+    names
+      .map((n) => n.trim())
+      .filter(Boolean)
+      .map((n) => (n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s(-])\p{L}/gu, (c) => c.toUpperCase()) : n))
+      .map((n) => (n.length <= 60 ? n : `${n.slice(0, 60).replace(/[\s,(]+\S*$/, "")} and more`))
+  ),
+].slice(0, 3);

@@ -6,7 +6,7 @@ import proj4 from "proj4";
 import type { BNGPolygon } from "@/engine/types";
 import { EPSG_27700_PROJ4 } from "@/map/osTiles";
 import type { CheckId, Hit, Nation, SiteChecks } from "../types";
-import { coverOf, namesIn, near, type Feature, type Layer } from "./wfs";
+import { coverOf, namesIn, near, tidyNames, type Feature, type Layer } from "./wfs";
 
 /** One question: what's found, or null for nothing there. */
 type Look = { id: CheckId; ask: (site: BNGPolygon) => Promise<Omit<Hit, "id"> | null> };
@@ -21,7 +21,8 @@ const welsh = (type: string, fields: string[], shape = "geom"): Layer => ({ url:
 function onOrNear(id: CheckId, layer: Layer, name: string | null, nearM = 0, more: { keepOffM?: number; grade?: (f: Feature[]) => string | undefined; where?: string } = {}): Look {
   return {
     id,
-    ask: async (site) => {
+    ask: async (whole) => {
+      const site = layer.asked ? thinned(whole) : whole;
       const keepOff = more.keepOffM !== undefined;
       const around = await near(layer, site, Math.max(nearM, more.keepOffM ?? 0), keepOff, more.where);
       if (around.length === 0) return null;
@@ -133,13 +134,13 @@ const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [CheckId, { sets: string[
     const [on, around] = await Promise.all([planningData(sets, thinned(site)), nearM > 0 ? planningData(sets, boxRound(site, nearM)) : []]);
     const which = on.length > 0 ? on : around;
     if (which.length === 0) return null;
-    return { onSite: on.length > 0, withinM: on.length > 0 ? 0 : nearM, names: [...new Set(which.map((e) => e.name).filter(Boolean))].slice(0, 5) };
+    return { onSite: on.length > 0, withinM: on.length > 0 ? 0 : nearM, names: tidyNames(which.map((e) => e.name)) };
   },
 }));
 IN_ENGLAND.push(
   onOrNear(
     "water-source",
-    { url: "https://environment.data.gov.uk/spatialdata/source-protection-zones-merged/wfs", type: "dataset-6fd0120f-d465-11e4-abee-f0def148f590:Source_Protection_Zones_Merged", shape: "shape", fields: ["number"] },
+    { url: "https://environment.data.gov.uk/spatialdata/source-protection-zones-merged/wfs", type: "dataset-6fd0120f-d465-11e4-abee-f0def148f590:Source_Protection_Zones_Merged", shape: "shape", fields: ["number"], asked: "in the address" },
     null,
     0,
     { grade: zoneNumber("number") }

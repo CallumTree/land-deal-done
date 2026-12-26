@@ -13,11 +13,14 @@ import { clearanceMap } from "./clearance";
 import { designRoads, type RoadDesign } from "./designer";
 import { followRoads } from "./followRoads";
 import * as geo from "./geometry";
+import { heightAt } from "./ground";
+import { guessGroundworks, roughGroundworks, type Heights } from "./levels";
 import { buildMixNote } from "./mixNote";
 import { buildMixPlan, dueTypes, homesOffMix, HOUSE_TYPES, resolveEffectiveHouseMix, sharesWithNone } from "./mixPlan";
 import { greenNeededM2, worksAsGreen, type OpenSpaceRule } from "./openSpace";
 import { layRoads } from "./roadPath";
 import * as rules from "./rules";
+import { GROUND_RATES } from "../rules/groundRates";
 import { resolveJurisdiction } from "../rules/jurisdictions";
 import { schemeSizeBandForUnits } from "../rules/jurisdictions/types";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, EngineInputs, EngineOutput, HouseTypeId, PlacedPlot, RoadPlan, RoadSegment } from "./types";
@@ -28,6 +31,14 @@ const EFFORT = {
   full: { tries: 1000, timeBudgetMs: 1500 },
   draft: { tries: 200, timeBudgetMs: 150 },
 };
+
+/**
+ * What walls and earth count for when designs are compared. Fixed, like the
+ * road cost beside them (designer.ts), so changing a price never redraws a
+ * site: our starting rates (rules/groundRates.ts), over the £34,000 a home
+ * leaves for land less contingency and interest on the work.
+ */
+const HOME_WORTH = 30000;
 
 export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs = {}): EngineOutput {
   boundary = geo.stripClosingDuplicate(boundary);
@@ -44,6 +55,8 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   const site = boundary.map(toLocal);
   const siteM2 = geo.area(site);
+  const ground = inputs.ground;
+  const heights: Heights | undefined = ground && ((p) => heightAt(ground, toWorld(p)));
   const hard = (inputs.restrictions ?? []).filter((r) => r.hardness === "hard");
   /** "Nothing here" land, and all land houses must keep off (which includes it). */
   const nothingHere = hard.filter((r) => (r.bars ?? "everything") === "everything").map((r) => r.polygon.map(toLocal));
@@ -54,6 +67,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     siteM2,
     leastOpenM2: (siteM2 * reserve.percent) / 100,
     alreadyGreenM2: nothingHere.filter(worksAsGreen).reduce((sum, z) => sum + geo.area(z), 0),
+    heights,
   };
 
   const buildable = geo.offsetPolygonInward(site, rules.BOUNDARY_OFFSET_M);
@@ -151,11 +165,16 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       compliance.length = 1; // Back to just the boundary check.
     }
   }
-  const designs = designRoads({ start, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
+  const onGround = heights && {
+    guess: (paths: BNGPoint[][]) => guessGroundworks(paths, heights, GROUND_RATES) / HOME_WORTH,
+    cost: (paths: BNGPoint[][], homes: Placement["homes"]) => roughGroundworks(paths, homes, heights, GROUND_RATES) / HOME_WORTH,
+  };
+  const designs = designRoads({ start, onGround, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
 
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
-  if (front.homes.length > 0 && front.homes.length - placing.offMix(front.homes) >= (designs[0]?.score ?? 0)) return { ...finish(front, [], "frontage-ribbon"), score: front.homes.length - placing.offMix(front.homes) };
+  const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front.homes) ?? 0);
+  if (front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) return { ...finish(front, [], "frontage-ribbon"), score: frontScore };
 
   if (designs.length === 0) return noRoom();
   const best = build(toPlan(designs[0].design), false, designs[0].arrangement);
