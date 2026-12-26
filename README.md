@@ -1,4 +1,4 @@
-# Arnor (codename, formerly Plot Line)
+# Arnor (formerly Plot Line)
 
 UK generative site-planning & feasibility. See `CLAUDE.md` for mission, stage, stack and operating rules.
 

@@ -1,6 +1,6 @@
-# Arnor (codename) — UK site design and feasibility for housing
+# Arnor — UK site design and feasibility for housing
 
-Formerly Plot Line. **Arnor is a codename only: nothing launches under it until a trademark solicitor clears it.**
+Formerly Plot Line.
 
 ## What it does
 Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, checks them against the rules, costs that exact layout and says what the land is worth. Then the user can drag any of it and everything updates.
@@ -10,6 +10,8 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
 
 ## Settled with Callum, 22 to 26 Dec 2026
+- **The name is Arnor (Callum, 26 Dec 2026).** It was a codename until a trademark solicitor cleared it. He's keeping it, knowing it's a place in Tolkien's books: "if they message I'll see it as an honour and then have discussions". So it no longer holds up launch.
+  - Still to check: the UK trademark register, for software and property. It wouldn't let us search it. And there's already an **Arnor Ltd** (16297278, London, software, since March 2025), so our company needs a different registered name. Look at both before paying for a domain, a logo or adverts.
 - **The user never has to draw a road.** The engine designs; dragging is optional.
 - **Show the likely scheme first (23 Dec):** the one most likely to get planning that is also viable. The most homes that fit is one tap away, never the headline. Why: on Beaconing Fields the most that fit was 38% over what was approved, and it wasn't the scheme worth most either.
   - *Viable* is the council's own test (`Metrics.viable`): the target profit is met **and** what's left for the land is enough for the owner to sell.
