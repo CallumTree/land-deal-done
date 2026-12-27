@@ -11,6 +11,7 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 
 ## Settled with Callum, 22 to 26 Dec 2026
 - **The name is Arnor (Callum, 26 Dec 2026).** It was a codename until a trademark solicitor cleared it. He's keeping it, knowing it's a place in Tolkien's books: "if they message I'll see it as an honour and then have discussions". So it no longer holds up launch.
+  - **Parked (27 Dec):** "let's just forget about the name for now, there's more important stuff". Arnor stays as the working name. Dain is in reserve.
   - Still to check: the UK trademark register, for software and property. It wouldn't let us search it. And there's already an **Arnor Ltd** (16297278, London, software, since March 2025), so our company needs a different registered name. Look at both before paying for a domain, a logo or adverts.
 - **The user never has to draw a road.** The engine designs; dragging is optional.
 - **Show the likely scheme first (23 Dec):** the one most likely to get planning that is also viable. The most homes that fit is one tap away, never the headline. Why: on Beaconing Fields the most that fit was 38% over what was approved, and it wasn't the scheme worth most either.
@@ -134,7 +135,7 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - **Buildings already on the land** come with the roads (`/api/roads`, same Ordnance Survey service). The app counts them, says the layout is drawn over them and that knocking them down isn't costed. It doesn't design round them. On Fern Rise the map shows 9 homes, exactly what was approved. **Gibbas Way's outline is wrong:** it takes in four real houses along the road.
 - Garages are 3.6m wide inside in Pembrokeshire, because its highways officer asked for that in July 2026.
 - Wales gives names in two languages in either order. `inEnglish` picks.
-- **Does it work?** `test-sites/OBJECTIONS-TEST.md` counts it against every officer's letter we hold. On two schemes nobody had opened: 10 of 14 points said, 3 partly, 1 missed. Neither was a hard case. Next is thirty that were refused, England included.
+- **Does it work?** `test-sites/OBJECTIONS-TEST.md` counts it against every officer's letter we hold. On two schemes nobody had opened: 10 of 14 points said, 3 partly, 1 missed. Neither was a hard case. **Next is `test-sites/REFUSALS-TEST.md`:** thirty refused schemes and ten that got through, picked by a rule and with the pass mark written down first. Council planning sites turn automated visitors away, so Callum fetches the papers. Read the location plans first and commit what the app says before opening any decision.
 
 ### Real ground
 `src/engine/levels.ts`, heights through `/api/ground` (`src/lib/ground/`).
