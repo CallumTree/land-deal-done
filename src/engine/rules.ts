@@ -17,7 +17,7 @@
 // into a footprint rectangle.
 
 import type { EngineInputs, HouseTypeId } from "./types";
-import { BUILT_NEARBY } from "../rules/jurisdictions/builtNearby";
+import { builtNearby } from "../rules/jurisdictions/builtNearby";
 import * as national from "../rules/jurisdictions/national";
 
 export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
@@ -42,7 +42,7 @@ export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
  *   figure for the usual number of people (NDSS_MIN_GIA_M2).
  */
 export function homeGiaM2(houseType: HouseTypeId, inputs: Pick<EngineInputs, "tenure" | "ndssMinGiaM2">, localAuthority: string): number {
-  const built = inputs.tenure === "social" ? undefined : BUILT_NEARBY[localAuthority]?.medianGiaM2[houseType];
+  const built = inputs.tenure === "social" ? undefined : builtNearby(localAuthority)?.medianGiaM2[houseType];
   return inputs.ndssMinGiaM2?.[houseType] ?? (built ? Math.max(built, national.NDSS_SMALLEST_GIA_M2[houseType]) : NDSS_MIN_GIA_M2[houseType]);
 }
 

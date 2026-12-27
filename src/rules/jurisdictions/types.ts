@@ -9,6 +9,7 @@
 
 import type { HouseTypeId } from "../../engine/types";
 import type { SizeTier } from "../../engine/sizeTiers";
+import type { PricedAt } from "../today";
 
 /** A value plus where it came from. `source` is literally the string "unsourced default" for anything invented rather than read off a document — the UI can key off that exact string. */
 export interface Sourced<T> {
@@ -52,13 +53,15 @@ export type MarketBand = 1 | 2 | 3 | 4;
 /** Per-scheme-size appraisal evidence: varies with scheme size, not with market band. */
 export interface SchemeSizeAppraisalRow {
   buildCostPerSqm: Sourced<number>;
+  /** When that cost is from. Omitted = May 2024. */
+  buildCostFrom?: PricedAt;
   designFeesPercent: Sourced<number>;
   financeRatePercentPA: Sourced<number>;
   developerProfitPercentGDV: Sourced<number>;
   externalWorksPerDwelling: Sourced<number>;
   s106PerDwelling: Sourced<number>;
   /** Typology evidence — a yield sense-check, not a target. Net dwellings/ha. */
-  netDph: Sourced<number>;
+  netDph?: Sourced<number>;
   /** Typology evidence — a yield sense-check, not a target. Net developable area ÷ gross site area. */
   netToGrossRatio: Sourced<number>;
 }
@@ -108,8 +111,16 @@ export interface LocalPlanningRules {
 export interface LocalAppraisalDefaults {
   councilName: string;
   bySchemeSize: Record<SchemeSizeBand, SchemeSizeAppraisalRow>;
-  byMarketBand: Record<MarketBand, MarketBandRow>;
-  affordableHousingPercent: AffordableHousingTable;
+  /** The council's own price areas. Null where new homes' sold prices are used instead. */
+  byMarketBand: Record<MarketBand, MarketBandRow> | null;
+  /** By price area and size of scheme, or, where there are no price areas, by how many homes there are. */
+  affordableHousingPercent: AffordableHousingTable | ((homes: number) => Sourced<number>);
+  /** What an owner needs for a field, £ a net acre, where it doesn't go by price area. Null = we don't know, so no verdict. */
+  landValuePerNetAcre?: Sourced<number> | null;
+  /** Community Infrastructure Levy, £ for each m² of home for sale. Omitted = the council doesn't charge one. */
+  cilPerSqm?: Sourced<number>;
+  /** Profit on affordable homes, which sell for certain. Omitted = the same as on the rest. */
+  affordableProfitPercent?: Sourced<number>;
   contingencyPercent: Sourced<number>;
   marketingPercentUnder20Units: Sourced<number>;
   marketingPercent20PlusUnits: Sourced<number>;

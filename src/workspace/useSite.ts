@@ -24,7 +24,7 @@ import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
 import { addSideRoad, fromPlan, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
-import { COUNCIL_PACK, moneyInputs, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
+import { moneyInputs, PEMBROKESHIRE, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import type { FloodZoneId } from "@/lib/siteLayers/types";
 import { sameLand } from "@/lib/land";
@@ -38,7 +38,10 @@ import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, rea
 import { groundPicture as drawGround } from "@/map/groundPicture";
 import { ARRIVAL_MS } from "@/map/drawing/arrival";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
+import { COUNCIL_ASKS, shareAskedFor, theAsk } from "@/rules/councilAsks";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
+import { regionOf } from "@/rules/jurisdictions/anywhere";
+import { localHomes, usualDensity } from "@/rules/localHomes";
 import type { Verdict } from "@/ui/controls";
 
 export const EMPTY_SITE: SiteState = {
@@ -313,22 +316,17 @@ export function useSite() {
     // Whatever could stop it comes first, everywhere the list is shown.
     return [...(flooding ? [flooding] : []), ...(checks.status === "ok" ? findings(checks) : [])].sort((a, b) => Number(b.couldStop) - Number(a.couldStop));
   }, [checks, nation, floodZones, site.floodOverrides]);
-  /** Local rules and costs are Pembrokeshire's. */
-  const elsewhere = place !== null && place.council.toLowerCase() !== COUNCIL_PACK;
-  /**
-   * What the land value is waiting for. Outside Pembrokeshire the share of
-   * affordable homes moves it a long way and we don't hold it,
-   * so a figure built on Pembrokeshire's would only mislead.
-   */
-  const needs = !elsewhere ? null : !local.sold && site.money.salesPerSqm === null ? "price" : site.money.affordablePercent === null ? "affordable" : null;
+  /** Whose figures and rules this land goes by. It follows the red line, always. */
+  const { localAuthority } = local;
+  const elsewhere = placeStands && localAuthority !== PEMBROKESHIRE;
 
   const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
 
   // --- The design ---
   const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads } = site;
   const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits, ground),
-    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits, ground]
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits, ground, localAuthority),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits, ground, localAuthority]
   );
   const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && !isWaitingForGround && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
@@ -368,11 +366,19 @@ export function useSite() {
   const priced = useMemo(() => ({ ...inputs, ...moneyInputs({ money }, local, allowance), groundworks: levels ?? undefined }), [inputs, money, local, allowance, levels]);
   const metrics = useMemo(() => (output ? reprice(output, areaM2, priced) : null), [output, areaM2, priced]);
   /** What each money figure would be if the user hadn't changed it. */
-  const defaults = useMemo(
-    () => (output ? reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band } }, local, allowance) }).assumptions : null),
-    [output, areaM2, inputs, money.band, local, allowance]
-  );
+  const defaults = useMemo(() => {
+    if (!output) return null;
+    const ours = (affordablePercent: number | null) => reprice(output, areaM2, { ...inputs, ...moneyInputs({ money: { ...DEFAULT_MONEY, band: money.band, affordablePercent } }, local, allowance) }).assumptions;
+    // Less profit is taken on affordable homes, so the usual profit goes by however many there are.
+    return { ...ours(null), profitPercent: ours(money.affordablePercent).profitPercent };
+  }, [output, areaM2, inputs, money.band, money.affordablePercent, local, allowance]);
   const homes = metrics?.totalUnits ?? 0;
+  /**
+   * What the land value is waiting for. The share of affordable homes moves it
+   * a long way, so where we don't hold the council's, or it depends on which
+   * part of the council this is, a guess would only mislead.
+   */
+  const needs = !elsewhere ? null : !local.sold && money.salesPerSqm === null ? "price" : money.affordablePercent === null && shareAskedFor(localAuthority, homes) === null ? "affordable" : null;
   /** What the land could be worth at the worst and best our figures are likely to be. Not mid-drag: it's a dozen sums. */
   const range = useMemo(
     () =>
@@ -383,10 +389,11 @@ export function useSite() {
             inputs: priced,
             own: { sales: money.salesPerSqm !== null, build: money.buildPerSqm !== null, roads: money.roadPerM !== null, ground: money.wallPerSqm !== null || money.awayPerM3 !== null },
             miss: local.miss,
+            contributions: elsewhere && homes >= 10 && COUNCIL_ASKS[localAuthority]?.study?.s106PerHome === undefined && money.s106PerHome === null,
             credits: allowance > 0 && money.extraPerHome === null ? CREDITS : null,
           })
         : null,
-    [output, metrics, homes, needs, isDragging, areaM2, priced, money, local, allowance]
+    [output, metrics, homes, needs, isDragging, areaM2, priced, money, local, localAuthority, elsewhere, allowance]
   );
 
   // --- Roads ---
@@ -463,8 +470,13 @@ export function useSite() {
     return { verdict: "pass", text: "Every rule we check is met" };
   })();
 
-  const density = APPROVED_DENSITY[COUNCIL_PACK];
   const areaHa = areaM2 / 10000;
+  /** How close together homes usually go here: schemes we know were approved, or what the government counts on. */
+  const density = useMemo(() => {
+    const usual = usualDensity(localAuthority);
+    const range = !elsewhere ? APPROVED_DENSITY[PEMBROKESHIRE] : usual && { low: usual[0], high: usual[2], schemes: null };
+    return range && { ...range, homesLow: Math.round(areaHa * range.low), homesHigh: Math.round(areaHa * range.high) };
+  }, [elsewhere, localAuthority, areaHa]);
 
   // The entrance and roads on screen go into links and saved sites. The search
   // has a time limit, so another device could otherwise design it differently.
@@ -506,7 +518,15 @@ export function useSite() {
     tooBigToTrust: areaHa > CHECKED_UP_TO_HA,
     place,
     elsewhere,
+    localAuthority,
+    councilName: place?.council ?? "this council",
     needs,
+    /** The share of affordable homes the app would use if left alone. Null where it can't say. */
+    ourShare: elsewhere ? shareAskedFor(localAuthority, homes) : (defaults?.affordablePercent ?? null),
+    /** Many councils charge a levy on new homes. True where we don't know this one's and nobody has said. */
+    levyMissing: elsewhere && nation !== "S" && money.cilPerSqm === null && COUNCIL_ASKS[localAuthority]?.study?.cilPerSqm === undefined,
+    /** What the council asks for in affordable homes, where we hold it, and the one that applies without being told more. */
+    asks: elsewhere && COUNCIL_ASKS[localAuthority] ? { ...COUNCIL_ASKS[localAuthority], ours: theAsk(COUNCIL_ASKS[localAuthority].asks) } : null,
     local,
     /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
@@ -554,8 +574,10 @@ export function useSite() {
     /** What the £ a home for extras is called: what we allowed for, until the user puts in their own. */
     extras: allowance > 0 && money.extraPerHome === null ? "Nitrogen credits" : "Extras",
     homes,
-    /** Homes this site would have at the density of approved schemes nearby. */
-    approvedRange: hasSite ? { ...density, homesLow: Math.round(areaHa * density.low), homesHigh: Math.round(areaHa * density.high) } : null,
+    /** What the mix of homes is counted from. Null in Scotland. */
+    builtHere: useMemo(() => localHomes(localAuthority, regionOf(localAuthority)), [localAuthority]),
+    /** The homes this site would have at the density usual here. Null where nobody says. */
+    usualRange: hasSite ? density : null,
     openPercent: useMemo(() => (output && output.metrics.totalUnits > 0 ? unusedLandPercent(output.layout, boundary) : null), [output, boundary]),
     checks: ruleChecks,
     rules,

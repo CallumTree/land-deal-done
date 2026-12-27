@@ -42,6 +42,8 @@ jobs:
       # A chosen mix is never silently swapped: fixed cases plus random
       # mixes on random shapes, all through the independent checker.
       - run: npm run test:appraisal
+      # Every council goes by its own figures, its region's or the country's. Never another council's.
+      - run: npm run test:places
       - run: npm run test:mix
       # Roads placed by hand: random positions on random sites, never
       # moved, always checked.

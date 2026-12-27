@@ -7,6 +7,7 @@ import { useState } from "react";
 import { viabilityOf } from "@/lib/viability";
 import { Block, Button, Note, NumberField, VerdictMark } from "@/ui/controls";
 import { gbp } from "@/ui/format";
+import { AffordableShare } from "./AffordableShare";
 import { Appraisal } from "./Appraisal";
 import { costGroups, RATES, toThousands } from "./costs";
 import { LikelyRange } from "./LikelyRange";
@@ -19,7 +20,8 @@ export function CostsPanel({ s }: { s: Site }) {
   const d = s.moneyDefaults;
   const { money } = s.site;
   const price = <NumberField label="Sale price" prefix="£" suffix="/m²" value={money.salesPerSqm} fallback={s.needs === "price" ? null : d.salesPerSqm} min={500} max={20000} onCommit={(salesPerSqm) => s.setMoney({ salesPerSqm })} />;
-  const affordable = <NumberField label="Affordable homes" note={s.needs ? "In the council’s local plan" : undefined} suffix="%" value={money.affordablePercent} fallback={s.elsewhere ? null : d.affordablePercent} min={0} max={100} onCommit={(affordablePercent) => s.setMoney({ affordablePercent })} />;
+  const shares = s.asks !== null && s.asks.asks.length > 1 && <AffordableShare s={s} />;
+  const affordable = !shares && <NumberField label="Affordable homes" note={s.ourShare === null ? "In the council’s local plan" : undefined} suffix="%" value={money.affordablePercent} fallback={s.ourShare} min={0} max={100} onCommit={(affordablePercent) => s.setMoney({ affordablePercent })} />;
   return (
     <>
       {s.needs === null ? (
@@ -30,21 +32,25 @@ export function CostsPanel({ s }: { s: Site }) {
           </Button>
         </Block>
       ) : (
-        <Block title={`Missing for ${s.place!.council}`}>
-          <div className="divide-y divide-rule">
-            {s.needs === "price" && price}
-            {affordable}
-          </div>
-        </Block>
+        (s.needs === "price" || affordable) && (
+          <Block title={`Missing for ${s.councilName}`}>
+            <div className="divide-y divide-rule">
+              {s.needs === "price" && price}
+              {affordable}
+            </div>
+          </Block>
+        )
       )}
+      {s.needs === "affordable" && shares}
       <Block title="Key figures">
         <div className="divide-y divide-rule">
           {s.needs !== "price" && price}
-          <NumberField label="Building cost" note={s.elsewhere ? "Pembrokeshire’s" : undefined} prefix="£" suffix="/m²" value={money.buildPerSqm} fallback={d.buildPerSqm} {...RATES.build} onCommit={(buildPerSqm) => s.setMoney({ buildPerSqm })} />
+          <NumberField label="Building cost" prefix="£" suffix="/m²" value={money.buildPerSqm} fallback={d.buildPerSqm} {...RATES.build} onCommit={(buildPerSqm) => s.setMoney({ buildPerSqm })} />
           {s.needs === null && affordable}
           <NumberField label="Profit" suffix="%" value={money.profitPercent} fallback={d.profitPercent} {...RATES.profit} onCommit={(profitPercent) => s.setMoney({ profitPercent })} />
         </div>
       </Block>
+      {s.needs !== "affordable" && shares}
       {full && s.needs === null && <Appraisal s={s} onClose={() => setFull(false)} />}
     </>
   );
@@ -54,7 +60,7 @@ function Sums({ s }: { s: Site }) {
   const m = s.metrics!;
   const groups = costGroups(m, s.extras).filter((g) => g.amount !== 0);
   const [sales, ...costs] = toThousands([m.gdv, ...groups.map((g) => -g.amount)]);
-  const viability = s.elsewhere ? null : viabilityOf(m);
+  const viability = viabilityOf(m);
   return (
     <>
       <dl>

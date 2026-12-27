@@ -34,6 +34,8 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 
 - **Costs is titles and figures (Callum, 26 Dec):** the main sums at first glance and the detail somewhere else. Why, in his words: "if we need to explain something it's probably not the right title". The detail is the full appraisal. See "The money".
 
+- **Where the site is decides every figure (Callum, 27 Dec):** "there's no point in having Pembrokeshire prices if they're looking in Lancashire". The council's own first, then its region's, then the country's. Never another council's. See "Local figures".
+
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
@@ -111,6 +113,17 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - **A dragged road never breaks** (`dragRoad.ts`). It follows the finger until a rule stops it, slides along whatever is in the way, and says why it won't go further. It checks roads in the engine's own frame (`geo.siteFrame`): worked out any other way, a road that just fits on screen can just fail in the engine. It goes square when it's nearly square, side roads shorten to make room, and pulling a road longer or shorter leaves the roads off it where they are. A side road is only added where one fits. `npm run test:hand-roads` drags roads about on random sites and checks every stop.
 - `npm run report:speed` times the engine and fingerprints each layout, to prove a speed-up changed nothing. Time it bundled, not through `tsx`, which is several times slower.
 
+### Local figures
+`packAt` (`siteEngineInputs.ts`) turns a place into a council code, and `resolveJurisdiction` turns that into a pack. Pembrokeshire has its own (`pembrokeshire.ts`). Every other council's is built by `anywhere.ts`. `npm run test:places` goes through all 317 and fails if a Pembrokeshire figure turns up in one.
+- **Homes built:** what each council gained on estates from 2014 to 2024, by type (`localHomes.ts`, from `scripts/local-homes.py`). 22 councils built too few and use their region's. England also has the homes per hectare the government counts on.
+- **Building cost:** one cost for the country moved by what building trades are paid in each region (`regionCosts.ts`). Four councils' own studies in three regions agree with it to within about 3%, but it was set from them. The blind test is written down in `test-sites/BUILD-COST-TEST.md`: Charnwood, prediction first.
+- **The published regional cost factors belong to BCIS,** even where the Valuation Office prints them. Never put them in the app or work them back out of the government's land values.
+- **Affordable homes:** `councilAsks.ts`, 27 councils read on 27 Dec 2026, each with a link. One share everywhere is used straight away. Greenfield or brownfield: greenfield is assumed, the other is a tap away. Where it goes by part of the council, the user taps which and the land value waits. Under 10 homes in England it's none, by national policy. Any other council: the user types it in.
+- **A council's own study** (Central Lancashire and Uttlesford so far, and the levy in South Worcestershire) beats everything else: building cost, contributions, levy, fees, profit and what an owner needs. Only with that last one is there a viability verdict.
+- **Percentages elsewhere** are the government's own, from its model of land values across England (March 2026).
+- **Council contributions elsewhere are a national average,** £9,000 a home, and real ones run from £4,000 to £20,000. The land value range allows for it.
+- Home sizes are the same everywhere, measured from Pembrokeshire's certificates. No open figures give size by type for a council.
+
 ### The money
 - **Two depths, one set of sums.** The Costs tab (`CostsPanel.tsx`) shows about ten titles, the range and four key figures. The full appraisal (`Appraisal.tsx`) is the same titles with every line under them: quantity, rate, total, and **every rate can be changed**. `costs.ts` holds which lines sit under which title.
 - **No explaining sentences on the Costs tab.** If a title needs one, change the title. Why each figure could be out is in the report.
@@ -118,7 +131,6 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show.
 - **Sale prices.** In Pembrokeshire: the council's price per m² for the area the site is in, picked from its community (`priceAreas.ts`), moved from 2024 to today by new-home prices in Wales. In the rest of England and Wales: the middle price of a new detached, semi and terraced house in that council (`salePrices.ts`, 318 councils, from `scripts/sale-prices.py`), turned into £ per m² in `soldPrices.ts`. Against councils' own evidence for all houses that comes out level in Newcastle-under-Lyme, 3% under in Pembrokeshire and 4% under in York. Scotland asks for a price.
 - **Never use the latest year alone.** New homes reach the Land Registry months late: Pembrokeshire's last year held 12 detached sales and a £98,000 jump.
 - **Costs** are the council's 2024 figures moved to today by the official index of building costs (`today.ts`): up 7.5% for homes, 6.7% for roads. Since 2024 sales are up only 3.1%, so leaving both alone made land look worth more than it is.
-- **Outside Pembrokeshire the land value waits for the share of affordable homes.** We don't hold it and it moves the answer a long way.
 - To refresh: download the two Office for National Statistics files named in `sale-prices.py`, run it, then update `today.ts`.
 
 - **Bigger homes sell for less per m²** (`homeSize.ts`): twice the size, about 14% less, from 71 groups of new homes in Pembrokeshire.
@@ -181,7 +193,9 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - The search weighs homes in the mix against road cost. It doesn't know that some homes make more than others, or look at the viability test.
 - **Road cost is one council's rate:** Devon's for new estate roads, about £1,450 a metre at today's prices with pavements and lights (`roadRates.ts`). Birmingham publishes about £1,970. The user can put in their own. The council's £18,000 a home for everything outside the house is split into roads, measured, and the rest.
 - Between kinds of home there's little in price per m²: across England and Wales new detached homes sell for about 6% more than semis, so Pembrokeshire keeps one price (bungalows +20%). Every type costs the same to build per m². Don't rank mixes on land value.
-- **Building costs are Pembrokeshire's everywhere,** and Costs says so. The usual regional factors (BCIS) need a licence. Council charges on new homes (CIL) aren't in the sums at all.
+- **The levy on new homes (CIL) is only known for six councils.** Anywhere else there's a line to put it in, and "Not included" says so.
+- **In central Lancashire we come out lower than the council's own study.** A 1.65 ha field in South Ribble comes to about nothing where the study expects around £200,000 an acre. Building costs have gone up since and we charge a full year's interest on every cost; a month-by-month cash flow would charge less.
+- **We can't tell which part of a council a site is in.** Cornwall and Durham go by parish, and we know the parish, so that could be automatic.
 - The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long search and several short ones come out equal for the same work.
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
@@ -197,8 +211,8 @@ Run 24 Dec 2026 after the turning circle change, 0 checker failures. "Council mi
 - The green isn't placed at the low point, where drainage needs it.
 - No lorry's path is drawn at turning places. The pack says an engineer has to.
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
-- **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Councils other than Pembrokeshire fall back to the space standard. Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
-- **The app isn't UK-wide yet.** It uses Pembrokeshire's rules, home sizes and build costs wherever the site is, and says so. Outside Pembrokeshire it never gives a viability verdict. Ground heights cover Wales and England, not Scotland. The map is Great Britain only: Northern Ireland has its own grid.
+- **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Every council uses them: see "Local figures". Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
+- **The app isn't UK-wide yet.** Parking, gardens and road rules are the usual national ones outside Pembrokeshire. Scotland has no sale prices and no count of what's built. Ground heights cover Wales and England, not Scotland. The map is Great Britain only: Northern Ireland has its own grid.
 - The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users

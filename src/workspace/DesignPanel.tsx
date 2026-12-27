@@ -18,15 +18,21 @@ import { useTheme } from "@/ui/theme";
 import { SiteFigure } from "./SiteFigure";
 import type { Site } from "./useSite";
 
-const MIX_NOTE: Record<MixMode, string> = {
-  nearby: "The types and sizes built on 2,532 estate homes in Pembrokeshire since 2013.",
-  council: "The mix the council’s own evidence says is needed: more 2-beds, no bungalows.",
-  picked: "Set how much of each you want.",
-};
+/** Where the mix of homes comes from. */
+function mixNote(s: Site, mode: MixMode): string {
+  if (mode === "council") return "The mix the council’s own evidence says is needed: more 2-beds, no bungalows.";
+  if (mode === "picked") return "Set how much of each you want.";
+  if (!s.elsewhere) return "The types and sizes built on 2,532 estate homes in Pembrokeshire since 2013.";
+  if (!s.builtHere) return `A usual mix. Nobody counts what’s built in ${s.councilName}.`;
+  const homes = `the ${s.builtHere.homes.toLocaleString("en-GB")} homes built on estates`;
+  return s.builtHere.regional ? `The types in ${homes} across the region from 2014 to 2024. ${s.councilName} has built too few to go by.` : `The types in ${homes} in ${s.councilName} from 2014 to 2024.`;
+}
 
 export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => void; onLevels: () => void }) {
   const palette = mapPalette(useTheme());
-  const { mixMode, sizeMix, bungalows, garages } = s.site;
+  const { sizeMix, bungalows, garages } = s.site;
+  // Only Pembrokeshire's own evidence says what mix is needed.
+  const mixMode = s.elsewhere && s.site.mixMode === "council" ? "nearby" : s.site.mixMode;
   const parts = SIZE_TIERS.reduce((sum, t) => sum + (sizeMix[t] ?? 0), 0) + bungalows;
   const share = (n: number) => (parts > 0 ? `${Math.round((n / parts) * 100)}%` : "0%");
 
@@ -90,11 +96,11 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           onChange={(mixMode) => s.edit({ mixMode })}
           options={[
             { value: "nearby", label: "Built locally" },
-            { value: "council", label: "Council’s mix" },
+            ...(s.elsewhere ? [] : [{ value: "council" as const, label: "Council’s mix" }]),
             { value: "picked", label: "My own" },
           ]}
         />
-        <p className="mt-2 text-ink-2">{MIX_NOTE[mixMode]}</p>
+        <p className="mt-2 text-ink-2">{mixNote(s, mixMode)}</p>
         {mixMode === "picked" && (
           <ul className="mt-2 divide-y divide-rule border-y border-rule">
             {SIZE_TIERS.map((tier) => {
@@ -111,7 +117,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
             </MixRow>
           </ul>
         )}
-        {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the council’s mix.</p>}
+        {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the usual mix.</p>}
         <div className="mt-2">
           <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages" note="One beside each detached house and bungalow" />
           <FaceRoad s={s} />
@@ -192,9 +198,9 @@ function HowMany({ s }: { s: Site }) {
       </>
     );
   if (s.homes === 0) return <Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note>;
-  const { low, high, schemes, homesLow, homesHigh } = s.approvedRange!;
+  const usual = s.usualRange;
   const dph = s.homes / s.areaHa;
-  const top = Math.max(45, dph * 1.12);
+  const top = Math.max(45, dph * 1.12, (usual?.high ?? 0) * 1.05);
   const pct = (v: number) => `${(v / top) * 100}%`;
   // On steep land far more can fit than are worth building, so "fit" would be the wrong word for this many.
   const most = s.optionsAreOld ? 0 : Math.max(0, ...s.options.filter((o) => !o.showing).map((o) => o.homes));
@@ -202,11 +208,13 @@ function HowMany({ s }: { s: Site }) {
   const compared =
     worthLess
       ? `${most} would fit, but the extra ones cost more than they’d make.`
-      : s.homes > homesHigh * 1.05
+      : !usual
+      ? null
+      : s.homes > usual.homesHigh * 1.05
       ? "Expect to lose some of these in planning."
-      : s.homes > homesHigh
+      : s.homes > usual.homesHigh
         ? "This is just over that."
-        : s.homes < homesLow
+        : s.homes < usual.homesLow
           ? "There may be room for more."
           : "This is in that range.";
   return (
@@ -217,27 +225,29 @@ function HowMany({ s }: { s: Site }) {
         </p>
         <p className="text-ink-2">{Math.round(dph)} per hectare</p>
       </div>
-      <div className="relative mt-5 mb-1.5 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
-        <span className="absolute inset-y-0 rounded-full bg-pass/45" style={{ left: pct(low), width: pct(high - low) }} />
-        <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: pct(dph) }} />
-      </div>
-      <div className="relative h-5 text-ink-2" aria-hidden>
-        <span className="absolute -translate-x-1/2" style={{ left: pct(low) }}>{low}</span>
-        <span className="absolute -translate-x-1/2" style={{ left: pct(high) }}>{high}</span>
-      </div>
-      <p className="mt-2">
-        {s.elsewhere ? (
-          <>In Pembrokeshire, similar schemes were approved at {low} to {high} homes per hectare. We don’t have {s.place!.council}’s yet.{worthLess && ` ${compared}`}</>
-        ) : (
-          <>
-            <strong className="font-semibold">
-              {homesLow} to {homesHigh} is what’s been approved
-            </strong>{" "}
-            on land this size, going by {schemes} schemes in Pembrokeshire.{" "}
-            {compared}
-          </>
-        )}
-      </p>
+      {usual && usual.low < usual.high && (
+        <>
+          <div className="relative mt-5 mb-1.5 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
+            <span className="absolute inset-y-0 rounded-full bg-pass/45" style={{ left: pct(usual.low), width: pct(usual.high - usual.low) }} />
+            <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: pct(dph) }} />
+          </div>
+          <div className="relative h-5 text-ink-2" aria-hidden>
+            <span className="absolute -translate-x-1/2" style={{ left: pct(usual.low) }}>{usual.low}</span>
+            <span className="absolute -translate-x-1/2" style={{ left: pct(usual.high) }}>{usual.high}</span>
+          </div>
+        </>
+      )}
+      {(usual || compared) && (
+        <p className="mt-2">
+          {usual && (
+            <>
+              <strong className="font-semibold">{usual.homesLow < usual.homesHigh ? `${usual.homesLow} to ${usual.homesHigh}` : `About ${usual.homesLow}`}</strong>{" "}
+              {usual.schemes === null ? `is usual on land this size in ${s.councilName}, going by what the government counts on.` : `is what’s been approved on land this size, going by ${usual.schemes} schemes in Pembrokeshire.`}{" "}
+            </>
+          )}
+          {compared}
+        </p>
+      )}
     </>
   );
 }

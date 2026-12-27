@@ -8,13 +8,13 @@ import type { CostLine } from "@/engine/types";
 import { viabilityOf } from "@/lib/viability";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import type { SoldPrices } from "@/rules/soldPrices";
-import { BackToOurs, IconButton, Line, Note, NumberInput, VerdictMark } from "@/ui/controls";
+import { BackToOurs, IconButton, Line, NumberInput, VerdictMark } from "@/ui/controls";
 import { gbp, gbpShort, plural } from "@/ui/format";
 import { Icon } from "@/ui/icons";
 import { costGroups, quantityOf, RATES, signed, type RateKey } from "./costs";
 import { LikelyRange } from "./LikelyRange";
 import { SiteFigure } from "./SiteFigure";
-import { SOURCE_KEY, useSources } from "./sources";
+import { sourceKey, useSources } from "./sources";
 import type { Site } from "./useSite";
 
 export function Appraisal({ s, onClose }: { s: Site; onClose: () => void }) {
@@ -41,11 +41,6 @@ export function Appraisal({ s, onClose }: { s: Site; onClose: () => void }) {
       </header>
       <div className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 px-5 py-6 md:px-8 md:py-8 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div>
-          {s.elsewhere && (
-            <div className="mb-4">
-              <Note kind="warn">Cost rates are Pembrokeshire’s</Note>
-            </div>
-          )}
           <Table s={s} />
         </div>
         <div className="space-y-8">
@@ -119,8 +114,8 @@ function Row({ title, label, quantity, rate, total }: { title?: string; label?: 
 
 function RateInput({ s, label, k, per, min, max }: { s: Site; label: string; k: RateKey; per: CostLine["per"]; min: number; max: number }) {
   const value = s.site.money[k];
-  // Elsewhere we don't hold the share of affordable homes, and in Scotland no price either.
-  const ours = (k === "affordablePercent" && s.elsewhere) || (k === "salesPerSqm" && s.elsewhere && !s.local.sold) ? null : s.moneyDefaults![k];
+  // Some councils' share of affordable homes we don't hold, and in Scotland no price either.
+  const ours = k === "affordablePercent" ? s.ourShare : k === "salesPerSqm" && s.elsewhere && !s.local.sold ? null : s.moneyDefaults![k];
   const field = { value, fallback: ours, prefix: per === "%" ? undefined : "£", suffix: per === "%" ? "%" : `/${per}`, onCommit: (v: number | null) => s.setMoney({ [k]: v }) };
   return (
     <>
@@ -150,12 +145,12 @@ function PriceArea({ s }: { s: Site }) {
 function Beside({ s }: { s: Site }) {
   const m = s.metrics!;
   const land = m.residualLandValue;
-  const viability = s.elsewhere ? null : viabilityOf(m);
+  const viability = viabilityOf(m);
   const left = [
     "Land tax",
     "Month-by-month cash flow",
-    ...(s.homes < 10 ? ["Payment for affordable homes elsewhere"] : []),
-    ...(s.elsewhere ? ["Community Infrastructure Levy"] : []),
+    ...(s.homes < 10 && s.nation === "W" ? ["Payment for affordable homes elsewhere"] : []),
+    ...(s.levyMissing ? ["Community Infrastructure Levy"] : []),
   ];
   return (
     <>
@@ -195,7 +190,7 @@ function Beside({ s }: { s: Site }) {
           </Lines>
         </Part>
       )}
-      {s.local.sold && <Sold council={s.place!.council} sold={s.local.sold} />}
+      {s.local.sold && <Sold council={s.councilName} sold={s.local.sold} />}
       <Part title="Not included">
         <ul className="divide-y divide-rule border-y border-rule text-ink-2">
           {left.map((l) => (
@@ -242,7 +237,7 @@ function Sources({ s }: { s: Site }) {
         <span className="flex-1">Where every figure comes from</span>
         <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
       </summary>
-      <p className="py-2 text-ink-2">{SOURCE_KEY}</p>
+      <p className="py-2 text-ink-2">{sourceKey(s)}</p>
       <dl className="divide-y divide-rule border-t border-rule">
         {entries.map((e) => (
           <div key={e.id} className="gap-x-6 py-2 md:grid md:grid-cols-[14rem_12rem_minmax(0,1fr)]">
@@ -250,7 +245,7 @@ function Sources({ s }: { s: Site }) {
             <dd>{e.valueDisplay}</dd>
             <dd className="text-ink-2">
               {e.classification !== "sourced" && <strong className="font-semibold text-warn">{e.classification === "approximated" ? "Approximate. " : "Our assumption. "}</strong>}
-              {e.source}
+              {e.classification !== "unsourced" && e.source}
               {e.updated && `. ${e.updated}`}
             </dd>
           </div>

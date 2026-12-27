@@ -1,7 +1,7 @@
 // Which house types the engine may place, and in what order it tries them.
 
 import type { ResolvedJurisdiction } from "../rules/jurisdictions";
-import { BUILT_NEARBY } from "../rules/jurisdictions/builtNearby";
+import { builtNearby } from "../rules/jurisdictions/builtNearby";
 import { BUNGALOW_HOUSE_TYPE, expandSizeMixToHouseMix, SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "./sizeTiers";
 import type { EngineInputs, HouseTypeId, Metrics } from "./types";
 
@@ -34,7 +34,7 @@ export function resolveEffectiveHouseMix(inputs: EngineInputs, jurisdiction: Res
   const bungalows = Math.max(0, inputs.bungalows ?? 0);
   if (some(inputs.sizeMix) || bungalows > 0) return { mix: { ...expandSizeMixToHouseMix(inputs.sizeMix ?? {}), ...(bungalows > 0 && { [BUNGALOW_HOUSE_TYPE]: bungalows }) }, from: "picked" };
   if (inputs.scheme === "likely" && inputs.tenure !== "social") {
-    const built = BUILT_NEARBY[jurisdiction.localAuthority];
+    const built = builtNearby(jurisdiction.localAuthority);
     if (built) return { mix: built.homes, from: "nearby" };
   }
   if (!jurisdiction.localAppraisal) return { mix: expandSizeMixToHouseMix({ Small: 1, Medium: 1, Large: 1, XL: 0 }), from: "none" };
@@ -73,6 +73,8 @@ function sharesOf(weights: Partial<Record<HouseTypeId, number>>, byType: boolean
     .filter((g) => g.share > 0);
 }
 
+const LONGEST_CYCLE = 3000;
+
 export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefined, byType: boolean): MixPlan {
   // EngineInputs.mix's own doc comment says "missing types default to 0"
   // — the code used to default them to 1 instead, which would have
@@ -92,9 +94,14 @@ export function buildMixPlan(mix: Partial<Record<HouseTypeId, number>> | undefin
   // what was actually asked for. Rounding up instead guarantees any
   // explicitly-requested nonzero tier/type is always represented by at
   // least one form, never discarded outright.
+  //
+  // The cycle has one entry per unit of weight, so a whole region's homes
+  // (over 100,000) are scaled down first. The shares below stay exact.
+  const total = HOUSE_TYPES.reduce((sum, t) => sum + Math.max(0, mix?.[t] ?? 0), 0);
+  const scale = Math.min(1, LONGEST_CYCLE / total);
   const ceiledWeights = HOUSE_TYPES.map((t) => {
     const w = mix?.[t] ?? 0;
-    return w > 0 ? Math.ceil(w) : 0;
+    return w > 0 ? Math.ceil(w * scale) : 0;
   });
   const cycle: HouseTypeId[] = [];
   for (let i = 0; i < HOUSE_TYPES.length; i++) {

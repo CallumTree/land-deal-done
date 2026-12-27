@@ -8,7 +8,7 @@ import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, HouseTypeId, Pla
 import { geo, rules, SIZE_TIER_DEFINITIONS, type SizeTier } from "../src/engine";
 import { checkOpenSpace, checkRoadLayout, garageWidthM } from "./invariants-roads";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
-import { BUILT_NEARBY } from "../src/rules/jurisdictions/builtNearby";
+import { builtNearby } from "../src/rules/jurisdictions/builtNearby";
 import { NDSS_MIN_GIA_M2, NDSS_SMALLEST_GIA_M2 } from "../src/rules/jurisdictions/national";
 import { schemeSizeBandForUnits } from "../src/rules/jurisdictions/types";
 
@@ -100,7 +100,7 @@ function typesAsked(inputs: EngineInputs): Partial<Record<HouseTypeId, number>> 
   const some = (mix: object | undefined) => Object.values(mix ?? {}).some((w) => (w ?? 0) > 0);
   if (some(inputs.mix)) return inputs.mix!;
   if (some(inputs.sizeMix) || (inputs.bungalows ?? 0) > 0 || inputs.scheme !== "likely" || inputs.tenure === "social") return null;
-  return BUILT_NEARBY[resolveJurisdiction(inputs.localAuthority).localAuthority]?.homes ?? null;
+  return builtNearby(resolveJurisdiction(inputs.localAuthority).localAuthority)?.homes ?? null;
 }
 
 /** Each part of the mix and the share of homes it should get, worked out from the inputs alone. Sizes picked as sizes are one part each, with bungalows apart. */
@@ -171,7 +171,7 @@ function checkChosenTypes(plots: PlacedPlot[], inputs: EngineInputs): InvariantR
 /** The floor area each type should be built at, worked out here rather than taken from the engine: the size built nearby, lifted to the smallest the standard allows, or the standard's own figure for social homes and councils with no evidence. */
 function expectedGiaM2(inputs: EngineInputs, houseType: HouseTypeId): number {
   if (inputs.ndssMinGiaM2?.[houseType]) return inputs.ndssMinGiaM2[houseType]!;
-  const nearby = BUILT_NEARBY[resolveJurisdiction(inputs.localAuthority).localAuthority];
+  const nearby = builtNearby(resolveJurisdiction(inputs.localAuthority).localAuthority);
   if (inputs.tenure === "social" || !nearby) return NDSS_MIN_GIA_M2[houseType].value;
   return Math.max(NDSS_SMALLEST_GIA_M2[houseType], nearby.medianGiaM2[houseType] ?? 0);
 }

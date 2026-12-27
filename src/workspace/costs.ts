@@ -20,6 +20,7 @@ export const RATES: Record<CostLine["id"], Rate> = {
   away: { key: "awayPerM3", min: 0, max: 500 },
   drainage: { key: "drainagePerHome", min: 0, max: 100000 },
   s106: { key: "s106PerHome", min: 0, max: 200000 },
+  cil: { key: "cilPerSqm", min: 0, max: 2000 },
   extra: { key: "extraPerHome", min: 0, max: 200000 },
   fees: { key: "designFeesPercent", min: 0, max: 50 },
   marketing: { key: "marketingPercent", min: 0, max: 50 },
@@ -33,7 +34,7 @@ export const RATES: Record<CostLine["id"], Rate> = {
 const GROUPS: { label: string; ids: CostLine["id"][] }[] = [
   { label: "Building", ids: ["build"] },
   { label: "Roads and outside works", ids: ["roads", "externals", "walls", "earth", "away", "drainage"] },
-  { label: "Council contributions", ids: ["s106"] },
+  { label: "Council contributions", ids: ["s106", "cil"] },
   { label: "Extras", ids: ["extra"] },
   { label: "Fees and selling", ids: ["fees", "marketing", "legal", "land-fees"] },
   { label: "Contingency", ids: ["contingency"] },

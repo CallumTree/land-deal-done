@@ -13,7 +13,7 @@ import { useBaseMap } from "@/map/useBaseMap";
 import { VerdictMark } from "@/ui/controls";
 import { acres, gbp, gbpShort, hectares, plural } from "@/ui/format";
 import { workedOut } from "@/workspace/costs";
-import { SOURCE_KEY, useSources } from "@/workspace/sources";
+import { sourceKey, useSources } from "@/workspace/sources";
 import { oneIn } from "@/lib/ground/slope";
 import { TITLES } from "@/lib/siteChecks/what";
 import { viabilityOf } from "@/lib/viability";
@@ -41,7 +41,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   const m = s.metrics!;
   const pages = s.needs ? 4 : 6;
   const foot = (n: number) => ({ title, date, pages, n });
-  const viability = s.elsewhere ? null : viabilityOf(m);
+  const viability = viabilityOf(m);
   // As many as the page holds. Anything that could stop it comes first.
   const worst = s.found.slice(0, 7);
 
@@ -77,9 +77,9 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
       <Sheet foot={foot(2)}>
         <H>The homes</H>
         <Homes s={s} />
-        {s.approvedRange && !s.elsewhere && (
+        {s.usualRange && s.usualRange.low < s.usualRange.high && (
           <p className="mt-3">
-            Approved schemes nearby run at {s.approvedRange.low} to {s.approvedRange.high} homes per hectare, which would be {s.approvedRange.homesLow} to {s.approvedRange.homesHigh} homes here. This layout shows {s.homes}.
+            {s.elsewhere ? `New homes in ${s.councilName} usually go in at` : "Approved schemes nearby run at"} {s.usualRange.low} to {s.usualRange.high} homes per hectare, which would be {s.usualRange.homesLow} to {s.usualRange.homesHigh} homes here. This layout shows {s.homes}.
           </p>
         )}
         <H>The land</H>
@@ -165,8 +165,9 @@ function Limits({ s }: { s: Site }) {
         <li>What the land is worth on the market. This is an estimate from general figures, not a valuation.</li>
         <li>What’s in the ground. Trees, sewers, soil and ecology all need surveys, and can cut the number of homes.</li>
         <li>The real cash flow. Finance is one year’s interest on the costs. Land tax isn’t included.</li>
-        {s.homes < 10 && <li>Any payment towards affordable homes elsewhere, which small sites are usually asked for.</li>}
-        {s.elsewhere && <li>{s.place!.council}’s own rules, building costs and charges on new homes. Unless changed, the figures here are Pembrokeshire’s.</li>}
+        {s.homes < 10 && s.nation === "W" && <li>Any payment towards affordable homes elsewhere, which small sites are usually asked for.</li>}
+        {s.elsewhere && <li>{s.councilName}’s own rules on parking, gardens and roads. The layout follows the usual ones.</li>}
+        {s.levyMissing && <li>The Community Infrastructure Levy, which many councils charge on new homes.</li>}
       </ul>
     </>
   );
@@ -303,7 +304,7 @@ function SourceTable({ s }: { s: Site }) {
   return (
     <>
       <p className="mb-2 text-[8.5pt] text-ink-2">
-        {SOURCE_KEY} A figure you changed yourself is shown on the money page as you set it.
+        {sourceKey(s)} A figure you changed yourself is shown on the money page as you set it.
       </p>
       <table className="w-full text-[7.5pt] leading-snug">
         <tbody>
@@ -311,7 +312,7 @@ function SourceTable({ s }: { s: Site }) {
             <tr key={e.id} className="border-b border-rule align-top [&>td]:py-[0.6mm]">
               <td className="w-[46mm] pr-2 font-medium">{e.label}</td>
               <td className="w-[36mm] pr-2">{e.valueDisplay}</td>
-              <td className="text-ink-2">{shortSource(e.source)}{e.updated && `. ${e.updated}`}</td>
+              <td className="text-ink-2">{e.classification === "unsourced" ? "Our assumption" : shortSource(e.source)}{e.updated && `. ${e.updated}`}</td>
             </tr>
           ))}
         </tbody>

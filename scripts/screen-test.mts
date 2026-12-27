@@ -41,7 +41,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   await accounts.standIn(context);
   await context.route("**/api.os.uk/**", (r) => r.abort());
   await context.route("**/api.postcodes.io/**", (r) => {
-    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
+    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035", Preston: "E07000123", Fylde: "E07000119", Lancaster: "E07000121" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
@@ -446,21 +446,66 @@ await test("a shared link opens the same homes for someone else", async (page) =
   assert.equal(await homes(page), n);
 });
 
-await test("in another council homes sell at its prices, and the land value waits for the share of affordable homes", async (page) => {
+/** Nothing on screen may be another council's. */
+const noneOfPembrokeshires = async (page: Page) => assert.doesNotMatch(await page.locator("body").innerText(), /Pembrokeshire|FVR/);
+
+await test("in Leeds it asks which part, since that sets the share of affordable homes, and one tap gives the land value", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByText("Needs one figure").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
-  await page.getByText("Missing for Leeds").waitFor();
+  await page.getByText("Which part of Leeds?").waitFor();
   assert.equal(await page.getByRole("button", { name: "Full appraisal" }).count(), 0);
-  await page.getByLabel("Affordable homes").fill("0");
+  await page.getByRole("radio", { name: "Outer north 35%" }).click();
+  await page.getByText("Likely range").waitFor();
+  assert.equal(await page.getByRole("radio", { name: "Outer north 35%" }).getAttribute("aria-checked"), "true");
+  assert.equal(await page.getByText("viability test").count(), 0);
+  await noneOfPembrokeshires(page);
+  await page.getByRole("button", { name: "Full appraisal" }).click();
+  await page.getByText("£435,000").waitFor();
+  await page.getByText("Where every figure comes from").click();
+  await page.getByText("Leeds Core Strategy, policy H5, 2019").waitFor();
+  await noneOfPembrokeshires(page);
+}, { council: "Leeds" });
+
+await test("in Lancashire, Preston goes by its own study", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByText(/homes built on estates in Preston/).waitFor();
+  await noneOfPembrokeshires(page);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByRole("radio", { name: "Towns and city 30%" }).click();
+  await page.getByText("Council’s viability test").waitFor();
+  // Less profit on the affordable ones: the rate shown is the one used.
+  assert.match(await page.getByLabel("Profit").inputValue(), /^15\.\d$/);
+  await page.getByRole("button", { name: "Full appraisal" }).click();
+  await page.getByRole("rowheader", { name: "Community Infrastructure Levy" }).waitFor();
+  await page.getByText("Where every figure comes from").click();
+  await page.getByText(/£1,504 in Central Lancashire Local Plan viability report/).waitFor();
+  await noneOfPembrokeshires(page);
+}, { council: "Preston" });
+
+await test("...Fylde has one share for everywhere, so nothing is asked", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  assert.equal(await page.getByText("Needs one figure").count(), 0);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByText("Likely range").waitFor();
+  assert.equal(await page.getByLabel("Affordable homes").inputValue(), "30");
+  await noneOfPembrokeshires(page);
+}, { council: "Fylde" });
+
+await test("...and where we don't hold the share yet, it says what's missing", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByText("Missing for Lancaster").waitFor();
+  await page.getByLabel("Affordable homes").fill("30");
   await page.keyboard.press("Enter");
   await page.getByText("Likely range").waitFor();
-  assert.equal(await page.getByText("viability test").count(), 0);
-  await page.getByRole("button", { name: "Full appraisal" }).click();
-  await page.getByText("Cost rates are Pembrokeshire’s").waitFor();
-  await page.getByText("£435,000").waitFor();
-}, { council: "Leeds" });
+  await noneOfPembrokeshires(page);
+}, { council: "Lancaster" });
 
 await test("where we hold no prices, it asks for one too", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();

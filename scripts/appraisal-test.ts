@@ -26,7 +26,7 @@ function money(homes: Partial<Record<HouseTypeId, number>>, siteHa: number, inpu
   const plots = Object.entries(homes).flatMap(([houseType, n]) =>
     Array.from({ length: n! }, (_, i) => ({ id: `${houseType}-${i}`, houseType: houseType as HouseTypeId, plotBng: square, footprintBng: square, gardenBng: square, giaM2: 100, blockId: "b", blockPosition: 0, blockSize: 1 }))
   );
-  return finalize({ plots, roads: [], parkingSpacesBng: [] }, [], siteHa * 10000, inputs, resolveJurisdiction("pembrokeshire"), "roads").metrics;
+  return finalize({ plots, roads: [], parkingSpacesBng: [] }, [], siteHa * 10000, inputs, resolveJurisdiction(inputs.localAuthority), "roads").metrics;
 }
 
 // Band 2 sold at £2,600/m² in 2024 (§5.9), and new homes in Wales have gone up 3.1% since: £2,680. Bungalows fetch about 20% more per m² (§5.7).
@@ -119,7 +119,7 @@ check("credits are allowed for until the user says otherwise", moneyInputs({ mon
 const priced: EngineInputs = { localAuthority: "pembrokeshire", groundworks: { wallM2: 300, cutM3: 900, fillM3: 500 }, extraPerHome: 4750 };
 const plain = money({ "3-bed-semi": 12 }, 0.5, priced);
 const rangeOf = (own: { sales: boolean; build: boolean; roads: boolean; ground: boolean }) =>
-  landRange({ now: plain, reprice: (c) => money({ "3-bed-semi": 12 }, 0.5, { ...priced, ...c }), inputs: priced, own, miss: MISS_PEMBROKESHIRE, credits: CREDITS });
+  landRange({ now: plain, reprice: (c) => money({ "3-bed-semi": 12 }, 0.5, { ...priced, ...c }), inputs: priced, own, miss: MISS_PEMBROKESHIRE, contributions: false, credits: CREDITS });
 const none = { sales: false, build: false, roads: false, ground: false };
 const wide = rangeOf(none);
 check("the land value sits inside its range, and every mover runs from worse to better", wide.low < plain.residualLandValue && wide.high > plain.residualLandValue && wide.movers.every((m) => m.low <= plain.residualLandValue + 1 && m.high >= plain.residualLandValue - 1));

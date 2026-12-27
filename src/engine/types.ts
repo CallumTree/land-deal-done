@@ -326,6 +326,8 @@ export interface OtherRates {
   plotWorksPerHome: number;
   drainagePerHome: number;
   s106PerHome: number;
+  /** Community Infrastructure Levy, for each m² of home for sale. */
+  cilPerSqm: number;
   /** Of building costs. */
   designFeesPercent: number;
   /** Of building, roads and outside works. */
@@ -341,7 +343,7 @@ export interface OtherRates {
 
 /** One line of the appraisal, from sales value down to land. */
 export interface CostLine {
-  id: "build" | "roads" | "externals" | "walls" | "earth" | "away" | "drainage" | "s106" | "extra" | "fees" | "marketing" | "legal" | "land-fees" | "contingency" | "finance" | "profit";
+  id: "build" | "roads" | "externals" | "walls" | "earth" | "away" | "drainage" | "s106" | "cil" | "extra" | "fees" | "marketing" | "legal" | "land-fees" | "contingency" | "finance" | "profit";
   label: string;
   /** Always quantity × rate, or that many % of it. */
   amount: number;

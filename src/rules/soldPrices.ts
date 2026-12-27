@@ -10,7 +10,7 @@
 // under (£4,200).
 
 import type { HouseTypeId } from "../engine/types";
-import { BUILT_NEARBY } from "./jurisdictions/builtNearby";
+import { ESTATE_HOME_M2 } from "./jurisdictions/builtNearby";
 import { NEW_HOME_PRICES, SALES_TO } from "./salePrices";
 
 export type HouseForm = "detached" | "semi" | "terrace";
@@ -18,7 +18,7 @@ const FORMS: readonly HouseForm[] = ["detached", "semi", "terrace"];
 const TYPICAL: Record<HouseForm, HouseTypeId> = { detached: "4-bed-detached", semi: "3-bed-semi", terrace: "3-bed-terrace" };
 
 /** Floor area of the home each middle price is taken to be for, m². */
-export const TYPICAL_SIZE_M2 = Object.fromEntries(FORMS.map((f) => [f, BUILT_NEARBY.pembrokeshire.medianGiaM2[TYPICAL[f]]!])) as Record<HouseForm, number>;
+export const TYPICAL_SIZE_M2 = Object.fromEntries(FORMS.map((f) => [f, ESTATE_HOME_M2[TYPICAL[f]]!])) as Record<HouseForm, number>;
 
 /** The Land Registry counts bungalows with the houses they're built like, and most new ones are detached. */
 export const formOf = (type: HouseTypeId): HouseForm => (type.endsWith("semi") ? "semi" : type.endsWith("terrace") ? "terrace" : "detached");

@@ -14,14 +14,14 @@ Apply `supabase/migrations/` against the existing Supabase project (anonymous si
 
 ## Jurisdiction rules (planning + appraisal)
 
-Hard planning rules and viability-appraisal defaults are layered: a
-**National baseline** (`src/rules/jurisdictions/national.ts`) that applies
-everywhere, overridden per site by a **Local pack** for its council
-(currently only `pembrokeshire.ts`). `resolveJurisdiction(localAuthority)`
-in `src/rules/jurisdictions/index.ts` merges the two; adding a new council
-is one new file plus one line in that resolver — no engine changes.
+Hard planning rules and money figures are layered. `national.ts` holds the
+rules that apply everywhere. `pembrokeshire.ts` is the one council whose own
+report we hold in full. Any other council goes by its official code, and
+`anywhere.ts` builds its figures from its own study, its region's and the
+government's. `resolveJurisdiction(localAuthority)` picks. See "Local figures"
+in `CLAUDE.md`.
 
-Every figure in both files carries a `source` comment (document,
+Every figure carries a `source` comment (document,
 paragraph/appendix) via a `Sourced<T> = { value, source }` wrapper. A
 figure with `source === "unsourced default"` (the `UNSOURCED` constant in
 `types.ts`) means no genuine source was found for it at national level —

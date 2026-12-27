@@ -51,7 +51,7 @@ export interface SiteState {
   sideRoads: SideRoad[];
 }
 
-/** null = our own figure. The other rates were added in v13. */
+/** null = our own figure. The other rates were added in v13, and the levy in v14. */
 export interface Money extends Record<keyof OtherRates, number | null> {
   salesPerSqm: number | null;
   buildPerSqm: number | null;
@@ -90,11 +90,14 @@ export const DEFAULT_MONEY: Money = {
   legalPerHome: null,
   financePercent: null,
   landFeesPercent: null,
+  cilPerSqm: null,
 };
 /** The money figures added in v12, in the order they're packed. */
 const V12_MONEY = ["extraPerHome", "wallPerSqm", "earthPerM3", "awayPerM3"] as const;
 /** And in v13. Packed by position: append only. */
 export const OTHER_RATES = ["plotWorksPerHome", "drainagePerHome", "s106PerHome", "designFeesPercent", "contingencyPercent", "marketingPercent", "legalPerHome", "financePercent", "landFeesPercent"] as const satisfies readonly (keyof OtherRates)[];
+/** And in v14. */
+export const LATER_RATES = ["cilPerSqm"] as const satisfies readonly (keyof OtherRates)[];
 
 const LOCAL_STORAGE_KEY = "plotline.siteState.v1";
 const COORD_SCALE = 10; // 0.1m precision
@@ -219,7 +222,8 @@ function packSiteState(state: SiteState): number[] {
     line.forEach((p, i) => out.push(...[0, 1].map((k) => round10(p[k]) - (i === 0 ? 0 : round10(line[i - 1][k])))));
   }
   // v13: the rest of the rates, packed the same way.
-  for (const k of [...V12_MONEY, ...OTHER_RATES]) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
+  // v14: the levy, after them.
+  for (const k of [...V12_MONEY, ...OTHER_RATES, ...LATER_RATES]) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
 
   return out;
 }
@@ -404,7 +408,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
       pipes.push({ kind, line });
     }
     // Nothing left = an older auto-save: our own figure.
-    for (const k of [...V12_MONEY, ...(formatVersion >= 13 ? OTHER_RATES : [])]) {
+    for (const k of [...V12_MONEY, ...(formatVersion >= 13 ? OTHER_RATES : []), ...(formatVersion >= 14 ? LATER_RATES : [])]) {
       const value = next() === 1 ? next() : null;
       if (value === undefined || (value !== null && value < 0)) return null;
       money = { ...money, [k]: value };
@@ -470,8 +474,9 @@ function base64UrlDecode(s: string): string {
 // 11 = homes facing the road outside can be left to where real roads are.
 // 12 = pipes, and what walls, earth and anything else cost, appended last.
 // 13 = every other rate in the appraisal, appended last.
+// 14 = the Community Infrastructure Levy, appended last.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 13;
+export const HASH_FORMAT_VERSION = 14;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

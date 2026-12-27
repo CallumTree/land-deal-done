@@ -9,9 +9,15 @@ import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
 import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
 import { forItsSize, USUAL_NEW_HOME_M2 } from "../rules/homeSize";
 import { formOf, TYPICAL_SIZE_M2 } from "../rules/soldPrices";
-import { BUILD_COST_RISE } from "../rules/today";
-import { schemeSizeBandForUnits, isUnsourced, type MarketBand } from "../rules/jurisdictions/types";
+import { buildCostToday } from "../rules/today";
+import { schemeSizeBandForUnits, isUnsourced, type LocalAppraisalDefaults, type MarketBand, type Sourced } from "../rules/jurisdictions/types";
 import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics, OtherRates } from "./types";
+
+/** The share of affordable homes a scheme this size is asked for. Null = the council's evidence expects a payment instead. */
+export function affordableShareFor(local: LocalAppraisalDefaults, band: MarketBand, homes: number): Sourced<number> | null {
+  const by = local.affordableHousingPercent;
+  return typeof by === "function" ? by(homes) : (by[band]?.[schemeSizeBandForUnits(homes)] ?? null);
+}
 
 type TopologyUsed = Metrics["topologyUsed"];
 type ZeroHomesInfo = { cause: Metrics["zeroHomesCause"]; reason: string } | null;
@@ -71,7 +77,7 @@ function appraise(
 
   const localAppraisal = jurisdiction.localAppraisal;
   const sizeRow = localAppraisal?.bySchemeSize[schemeSizeBand];
-  const bandRow = localAppraisal?.byMarketBand[marketBand];
+  const bandRow = localAppraisal?.byMarketBand?.[marketBand];
 
   // Fall back to the (deliberately UNSOURCED) national appraisal
   // placeholders when no local pack is resolved at all — see
@@ -79,9 +85,9 @@ function appraise(
   // presented as "real" figures.
   const areaPerSqm = bandRow ? areaSalesPerSqm(bandRow) : jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value;
   const sold = inputs.soldPerSqm;
-  // The council's costs are from 2024: see rules/today.ts.
+  // Costs are from whenever the study was: see rules/today.ts.
   const resolvedBuildCostPerSqm =
-    inputs.buildCostPerSqm ?? (sizeRow ? Math.round((sizeRow.buildCostPerSqm.value * BUILD_COST_RISE) / 10) * 10 : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
+    inputs.buildCostPerSqm ?? (sizeRow ? buildCostToday(sizeRow.buildCostPerSqm.value, sizeRow.buildCostFrom) : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
 
   // --- Affordable housing % (on-site), by [marketBand][schemeSizeBand] ---
   // `null`/missing in the source table means "off-site financial
@@ -89,7 +95,7 @@ function appraise(
   // comments) — treated as 0% on-site here, which is honest about what
   // v0 actually delivers (it doesn't model an off-site commuted sum at
   // all yet), not a claim that 0% is the real policy position.
-  const affordableEntry = localAppraisal?.affordableHousingPercent[marketBand]?.[schemeSizeBand];
+  const affordableEntry = localAppraisal && affordableShareFor(localAppraisal, marketBand, totalUnits);
   const affordablePercentOnSite = inputs.affordablePercent ?? affordableEntry?.value ?? 0;
   const affordableUnits = Math.round((totalUnits * affordablePercentOnSite) / 100);
   const openMarketUnits = totalUnits - affordableUnits;
@@ -151,6 +157,7 @@ function appraise(
     plotWorksPerHome: sizeRow ? plotWorksPerHome(sizeRow.externalWorksPerDwelling.value) : 0,
     drainagePerHome: localAppraisal?.sudsPerDwelling.value ?? 0,
     s106PerHome: sizeRow?.s106PerDwelling.value ?? 0,
+    cilPerSqm: localAppraisal?.cilPerSqm?.value ?? 0,
     designFeesPercent: sizeRow?.designFeesPercent.value ?? 0,
     contingencyPercent: localAppraisal?.contingencyPercent.value ?? jurisdiction.nationalAppraisal.contingencyPercent.value,
     marketingPercent: (totalUnits >= 20 ? localAppraisal?.marketingPercent20PlusUnits.value : localAppraisal?.marketingPercentUnder20Units.value) ?? 0,
@@ -162,7 +169,11 @@ function appraise(
   const roadPerM = inputs.roadCostPerM ?? ROAD_PER_M;
   const extraPerHome = inputs.extraPerHome ?? 0;
   const groundRates = { ...GROUND_RATES, ...inputs.groundRates };
-  const profitPercent = inputs.profitPercent ?? sizeRow?.developerProfitPercentGDV.value ?? 0;
+  // Affordable homes are as good as sold before they're built, so studies in
+  // England allow less profit on them. Shown as one figure across all sales.
+  const onSales = sizeRow?.developerProfitPercentGDV.value ?? 0;
+  const onAffordable = localAppraisal?.affordableProfitPercent?.value ?? onSales;
+  const profitPercent = inputs.profitPercent ?? (gdv > 0 && onAffordable !== onSales ? Math.round(((openMarketGdv * onSales + affordableRevenue * onAffordable) / gdv) * 10) / 10 : onSales);
 
   const line = (id: CostLine["id"], label: string, quantity: number, per: Exclude<CostLine["per"], "%">, rate: number): CostLine => ({ id, label, quantity, per, rate, amount: quantity * rate });
   const share = (id: CostLine["id"], label: string, quantity: number, of: string, rate: number): CostLine => ({ id, label, quantity, per: "%", rate, of, amount: (quantity * rate) / 100 });
@@ -181,7 +192,8 @@ function appraise(
     line("away", spare >= 0 ? "Earth taken away" : "Earth brought in", Math.abs(spare), "m³", groundRates.awayPerM3),
   ];
   const drainage = line("drainage", "Sustainable drainage", totalUnits, "home", rates.drainagePerHome);
-  const s106 = line("s106", "Council contributions", totalUnits, "home", rates.s106PerHome);
+  const s106 = line("s106", "Section 106", totalUnits, "home", rates.s106PerHome);
+  const cil = line("cil", "Community Infrastructure Levy", totalGiaM2 * marketShare, "m²", rates.cilPerSqm);
   const extra = line("extra", "Extras", totalUnits, "home", extraPerHome);
   // Design fees are a % of building the homes alone, per FVR §5.31, and
   // contingency of that and everything outside, matching its Appendix E model.
@@ -191,7 +203,7 @@ function appraise(
   const legal = line("legal", "Legal costs", totalUnits, "home", rates.legalPerHome);
   // One year's interest on the costs before land, not a month-by-month cash
   // flow (the source documents' own models do run one).
-  const beforeFinance = [build, ...outside, drainage, s106, extra, fees, contingency];
+  const beforeFinance = [build, ...outside, drainage, s106, cil, extra, fees, contingency];
   const finance = share("finance", "Finance for a year", sum(beforeFinance), "costs", rates.financePercent);
   const profit = share("profit", "Profit", gdv, "sales", profitPercent);
 
@@ -201,13 +213,13 @@ function appraise(
   const left = gdv - sum([...beforeFinance, marketing, legal, finance, profit]);
   const residualLandValue = left / (1 + rates.landFeesPercent / 100);
   const landFees = share("land-fees", "Fees on buying the land", residualLandValue, "land value", rates.landFeesPercent);
-  const costLines = [build, ...outside, drainage, s106, extra, fees, marketing, legal, landFees, contingency, finance, profit].filter((l) => l.quantity !== 0 || !["walls", "earth", "away"].includes(l.id));
+  // Pembrokeshire charges no levy. Anywhere else one might be, so its line is there to fill in.
+  const noLevy = localAppraisal?.cilPerSqm === undefined && rates.cilPerSqm === 0;
+  const costLines = [build, ...outside, drainage, s106, cil, extra, fees, marketing, legal, landFees, contingency, finance, profit].filter((l) => (l.quantity !== 0 || !["walls", "earth", "away"].includes(l.id)) && !(l.id === "cil" && noLevy));
 
   // "Sufficient to encourage a land owner to sell" (FVR §5.38), per net acre of the site.
-  const landValueNeeded =
-    bandRow && sizeRow && totalUnits > 0
-      ? (boundaryAreaM2 / 4046.8564) * sizeRow.netToGrossRatio.value * bandRow.landValuePerNetAcre.value
-      : null;
+  const landPerNetAcre = bandRow?.landValuePerNetAcre.value ?? localAppraisal?.landValuePerNetAcre?.value;
+  const landValueNeeded = landPerNetAcre !== undefined && sizeRow && totalUnits > 0 ? (boundaryAreaM2 / 4046.8564) * sizeRow.netToGrossRatio.value * landPerNetAcre : null;
 
   const affordableValueOverstated = affordableUnits > 0 && (localAppraisal?.acgApproximatedAsOmv ?? true);
 

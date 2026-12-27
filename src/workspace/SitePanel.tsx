@@ -111,7 +111,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
         )}
         {s.elsewhere && (
           <div className="mt-2">
-            <Note kind="warn">We don’t hold {s.place!.council}’s own rules yet. The layout follows national standards plus Pembrokeshire’s parking and home sizes.</Note>
+            <Note kind="warn">We don’t hold {s.councilName}’s own rules on parking, gardens and roads yet. The layout follows the usual ones.</Note>
           </div>
         )}
         {s.tooBigToTrust && (

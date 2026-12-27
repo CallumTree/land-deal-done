@@ -14,7 +14,6 @@ import { pathAt } from "@/engine/roadPath";
 import { GARAGE_INSIDE_WIDTH_M } from "@/engine/rules";
 import type { BNGPoint } from "@/engine/types";
 import { oneIn } from "@/lib/ground/slope";
-import { COUNCIL_PACK } from "@/lib/siteEngineInputs";
 import { needsOf, type Need } from "@/lib/pack/needs";
 import { plotRows, typeCode, type PlotRow } from "@/lib/pack/schedule";
 import { gradesOf, ROOF_M, sectionsOf, STOREY_M, type Section } from "@/lib/pack/sections";
@@ -42,8 +41,6 @@ const ROUND = 8;
 const PRINT_DPI = 200;
 const ROWS_A_PAGE = 40;
 
-const GARAGE_INSIDE_M = resolveJurisdiction(COUNCIL_PACK).localPlanning?.garageInsideWidthM?.value ?? GARAGE_INSIDE_WIDTH_M;
-
 const INK = "#15191c";
 const LEVEL_INK = "#8a5a2b";
 const WALL_INK = "#b3431e";
@@ -70,8 +67,8 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
   const rows = useMemo(() => plotRows(layout, levels), [layout, levels]);
   const sections = useMemo(() => (ground && levels ? sectionsOf(boundary, layout, (p) => heightAt(ground, p), levels) : []), [boundary, layout, ground, levels]);
   const rules = useMemo(
-    () => standardsOf({ layout, site: boundary, rows, levels, view: s.viewOut, openPercent: s.openPercent, garageInsideM: GARAGE_INSIDE_M }),
-    [layout, boundary, rows, levels, s.viewOut, s.openPercent]
+    () => standardsOf({ layout, site: boundary, rows, levels, view: s.viewOut, openPercent: s.openPercent, garageInsideM: resolveJurisdiction(s.localAuthority).localPlanning?.garageInsideWidthM?.value ?? GARAGE_INSIDE_WIDTH_M }),
+    [layout, boundary, rows, levels, s.viewOut, s.openPercent, s.localAuthority]
   );
   const needs = needsOf({ nation: s.nation, homes: rows.length, areaHa: s.areaHa, found: s.found, newRoad: layout.roads.length > 0, levels: levels !== null });
 
@@ -207,7 +204,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
         <H>Rules, and what this does</H>
         <p className="mb-3 text-ink-2">Measured off the finished layout, not off what it set out to do.</p>
         <Standards rules={rules} />
-        {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.place!.council}’s own standards may differ: these are the usual ones, checked against Pembrokeshire’s.</p>}
+        {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.councilName}’s own standards may differ: these are the usual ones.</p>}
       </Sheet>
 
       {foundOn.map((found, i) => (

@@ -28,8 +28,10 @@ export interface LandRange {
 const pct = (s: number) => `${Math.round(s * 100)}%`;
 /** What a builder's own figure is still likely to be out by. Our judgement. */
 const OWN = 0.05;
+/** £ a home towards schools, open space and roads: the ends of what councils' own studies allow. */
+const CONTRIBUTIONS = { least: 4000, most: 20000 };
 
-export function landRange({ now, reprice, inputs, own, miss, credits }: {
+export function landRange({ now, reprice, inputs, own, miss, contributions, credits }: {
   now: Metrics;
   reprice: (change: Partial<EngineInputs>) => Metrics;
   inputs: EngineInputs;
@@ -37,6 +39,8 @@ export function landRange({ now, reprice, inputs, own, miss, credits }: {
   own: { sales: boolean; build: boolean; roads: boolean; ground: boolean };
   /** How far our sale prices have been out in places like this. */
   miss: Miss;
+  /** What the council will want towards schools and the like is a national average, not its own figure. */
+  contributions: boolean;
   /** £ a home of nitrogen credits allowed for, and the least and most they've cost. null = none needed, or the user's own figure. */
   credits: { usual: number; least: number; most: number } | null;
 }): LandRange {
@@ -60,6 +64,7 @@ export function landRange({ now, reprice, inputs, own, miss, credits }: {
     ...(inputs.groundworks
       ? [mover("Walls and earth", { groundRates: rates(a, own.ground ? 1.15 : 1.5) }, { groundRates: rates(a, own.ground ? 0.85 : 0.6) }, own.ground ? "±15%" : "−40% to +50%", own.ground ? "Your rates, 15% either way, because the ground can surprise you" : "Published rates run from 40% under ours to 50% over")]
       : []),
+    ...(contributions ? [mover("Council contributions", { otherRates: { ...inputs.otherRates, s106PerHome: CONTRIBUTIONS.most } }, { otherRates: { ...inputs.otherRates, s106PerHome: CONTRIBUTIONS.least } }, "£4,000 to £20,000 a home", "£4,000 to £20,000 a home, the least and most in councils’ own studies")] : []),
     ...(credits ? [mover("Nitrogen credits", { extraPerHome: credits.most }, { extraPerHome: credits.least }, `£${credits.least.toLocaleString("en-GB")} to £${credits.most.toLocaleString("en-GB")} a home`, `£${credits.least.toLocaleString("en-GB")} to £${credits.most.toLocaleString("en-GB")} a home, what England has paid`)] : []),
   ].sort((x, y) => y.high - y.low - (x.high - x.low));
   const spread = (side: (m: Mover) => number) => Math.sqrt(movers.reduce((s, m) => s + side(m) ** 2, 0));

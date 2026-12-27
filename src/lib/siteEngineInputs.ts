@@ -8,7 +8,8 @@ import type { SiteCouncil } from "@/lib/places";
 import { pipeRestrictions } from "@/lib/pipes";
 import { keepOffLand } from "@/lib/siteChecks/what";
 import type { Hit } from "@/lib/siteChecks/types";
-import { OTHER_RATES, type SiteState } from "@/lib/siteState";
+import { LATER_RATES, OTHER_RATES, type SiteState } from "@/lib/siteState";
+import { ANYWHERE, DEFAULT_LOCAL_AUTHORITY } from "@/rules/jurisdictions";
 import { priceAreaOf } from "@/rules/jurisdictions/priceAreas";
 import type { MarketBand } from "@/rules/jurisdictions/types";
 import { soldPricesIn, type SoldPrices } from "@/rules/soldPrices";
@@ -38,8 +39,10 @@ export function roadsToShare(road: Roads, plan: RoadPlan | undefined): Roads {
   return { roadEnd: plan.roadEnd, roadBend: plan.roadBend ?? null, sideRoads: plan.sideRoads ?? [] };
 }
 
-/** We hold local rules, prices and house sizes for one council so far; every site uses them, and the app says so. */
-export const COUNCIL_PACK = "pembrokeshire";
+/** The council whose own report we hold in full. */
+export const PEMBROKESHIRE = DEFAULT_LOCAL_AUTHORITY;
+/** Whose figures and rules a site goes by: where it is decides, every time. */
+export const packAt = (place: SiteCouncil | null): string => (place?.council.toLowerCase() === PEMBROKESHIRE ? PEMBROKESHIRE : (place?.code ?? ANYWHERE));
 
 /** Everything that shapes the layout. Prices are left out on purpose: see moneyInputs. */
 export function siteEngineInputs(
@@ -50,13 +53,15 @@ export function siteEngineInputs(
   /** What the open maps say about the land: some of it can't be built on. */
   found: Hit[] = [],
   /** Real heights, where we have them. */
-  ground: Ground | null = null
+  ground: Ground | null = null,
+  /** Whose mix of homes and rules to go by: see packAt. */
+  localAuthority: string = PEMBROKESHIRE
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
   return {
-    ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "nearby" ? "likely" : "most" }),
+    ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "council" && localAuthority === PEMBROKESHIRE ? "most" : "likely" }),
     ...(state.garages && { garages: true }),
     ...(state.faceRoad === false ? { faceExistingRoad: false } : state.faceRoad === null && { roadsOutside: streets }),
-    localAuthority: COUNCIL_PACK,
+    localAuthority,
     ...(ground && { ground }),
     restrictions: [...state.restrictions, ...pipeRestrictions(state.pipes), ...keepOffLand(found), ...floodRestrictions(floodZones, state.floodOverrides)],
     ...handRoadInputs(state),
@@ -67,6 +72,8 @@ export function siteEngineInputs(
 const USUAL_AREA: MarketBand = 2;
 
 export interface LocalPrices {
+  /** Whose costs and shares go with these prices. */
+  localAuthority: string;
   /** The council's price area the site stands in. */
   band: MarketBand;
   /** What new homes sold for, in councils whose own evidence we don't hold. */
@@ -79,14 +86,15 @@ export interface LocalPrices {
 
 /** What homes sell for around a site, from where it is. */
 export function pricesAt(place: SiteCouncil | null): LocalPrices {
-  if (!place) return { band: USUAL_AREA, sold: null, here: 1, miss: MISS_PEMBROKESHIRE };
-  if (place.council.toLowerCase() === COUNCIL_PACK) {
+  const localAuthority = packAt(place);
+  if (!place) return { localAuthority, band: USUAL_AREA, sold: null, here: 1, miss: MISS_ELSEWHERE };
+  if (localAuthority === PEMBROKESHIRE) {
     const band = priceAreaOf(place);
     // The council's areas already say which part of the county this is, but they leave out the national park.
-    if (band === null && place.nationalPark) return { band: USUAL_AREA, sold: null, here: priceHere(place.sector), miss: MISS_PARK };
-    return { band: band ?? USUAL_AREA, sold: null, here: 1, miss: MISS_PEMBROKESHIRE };
+    if (band === null && place.nationalPark) return { localAuthority, band: USUAL_AREA, sold: null, here: priceHere(place.sector), miss: MISS_PARK };
+    return { localAuthority, band: band ?? USUAL_AREA, sold: null, here: 1, miss: MISS_PEMBROKESHIRE };
   }
-  return { band: USUAL_AREA, sold: place.code ? soldPricesIn(place.code) : null, here: priceHere(place.sector), miss: MISS_ELSEWHERE };
+  return { localAuthority, band: USUAL_AREA, sold: place.code ? soldPricesIn(place.code) : null, here: priceHere(place.sector), miss: MISS_ELSEWHERE };
 }
 
 /** The money side alone, for engine/appraisal.ts reprice(). */
@@ -99,7 +107,7 @@ export function moneyInputs(
   /** The ones the user has put in. */
   const own = (keys: readonly (keyof typeof money)[]) => Object.fromEntries(keys.flatMap((k) => (money[k] === null ? [] : [[k, money[k]]])));
   return {
-    localAuthority: COUNCIL_PACK,
+    localAuthority: here.localAuthority,
     marketBand: money.band ?? here.band,
     soldPerSqm: here.sold?.perM2,
     priceHere: here.here,
@@ -110,6 +118,6 @@ export function moneyInputs(
     roadCostPerM: money.roadPerM ?? undefined,
     extraPerHome: money.extraPerHome ?? allowance,
     groundRates: own(["wallPerSqm", "earthPerM3", "awayPerM3"]),
-    otherRates: own(OTHER_RATES),
+    otherRates: own([...OTHER_RATES, ...LATER_RATES]),
   };
 }
