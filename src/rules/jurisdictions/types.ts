@@ -9,7 +9,7 @@
 
 import type { HouseTypeId } from "../../engine/types";
 import type { SizeTier } from "../../engine/sizeTiers";
-import type { PricedAt } from "../today";
+import type { CostAt } from "../buildCost";
 
 /** A value plus where it came from. `source` is literally the string "unsourced default" for anything invented rather than read off a document — the UI can key off that exact string. */
 export interface Sourced<T> {
@@ -52,9 +52,8 @@ export type MarketBand = 1 | 2 | 3 | 4;
 
 /** Per-scheme-size appraisal evidence: varies with scheme size, not with market band. */
 export interface SchemeSizeAppraisalRow {
-  buildCostPerSqm: Sourced<number>;
-  /** When that cost is from. Omitted = May 2024. */
-  buildCostFrom?: PricedAt;
+  /** At May 2024 prices. Omitted = `buildCosts` below. */
+  buildCostPerSqm?: Sourced<number>;
   designFeesPercent: Sourced<number>;
   financeRatePercentPA: Sourced<number>;
   developerProfitPercentGDV: Sourced<number>;
@@ -111,6 +110,8 @@ export interface LocalPlanningRules {
 export interface LocalAppraisalDefaults {
   councilName: string;
   bySchemeSize: Record<SchemeSizeBand, SchemeSizeAppraisalRow>;
+  /** Building costs by size of scheme, where they run smoothly from one to the next (rules/buildCost.ts). */
+  buildCosts?: readonly CostAt[];
   /** The council's own price areas. Null where new homes' sold prices are used instead. */
   byMarketBand: Record<MarketBand, MarketBandRow> | null;
   /** By price area and size of scheme, or, where there are no price areas, by how many homes there are. */

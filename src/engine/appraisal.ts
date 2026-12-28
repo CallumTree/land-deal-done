@@ -9,7 +9,7 @@ import { plotWorksPerHome, roadToBuild, ROAD_PER_M } from "../rules/roadRates";
 import { areaSalesPerSqm } from "../rules/jurisdictions/priceAreas";
 import { forItsSize, USUAL_NEW_HOME_M2 } from "../rules/homeSize";
 import { formOf, TYPICAL_SIZE_M2 } from "../rules/soldPrices";
-import { buildCostToday } from "../rules/today";
+import { buildCostOf } from "../rules/buildCost";
 import { schemeSizeBandForUnits, isUnsourced, type LocalAppraisalDefaults, type MarketBand, type Sourced } from "../rules/jurisdictions/types";
 import type { ComplianceCheck, CostLine, EngineInputs, EngineOutput, HouseTypeId, LayoutResult, Metrics, OtherRates } from "./types";
 
@@ -85,9 +85,8 @@ function appraise(
   // presented as "real" figures.
   const areaPerSqm = bandRow ? areaSalesPerSqm(bandRow) : jurisdiction.nationalAppraisal.salesPricePerSqmPlaceholder.value;
   const sold = inputs.soldPerSqm;
-  // Costs are from whenever the study was: see rules/today.ts.
   const resolvedBuildCostPerSqm =
-    inputs.buildCostPerSqm ?? (sizeRow ? buildCostToday(sizeRow.buildCostPerSqm.value, sizeRow.buildCostFrom) : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
+    inputs.buildCostPerSqm ?? (localAppraisal ? buildCostOf(localAppraisal, totalUnits).value : jurisdiction.nationalAppraisal.buildCostPerSqmPlaceholder.value);
 
   // --- Affordable housing % (on-site), by [marketBand][schemeSizeBand] ---
   // `null`/missing in the source table means "off-site financial

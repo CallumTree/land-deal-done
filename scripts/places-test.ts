@@ -13,9 +13,9 @@ import { DEFAULT_MONEY, type Money } from "../src/lib/siteState";
 import { COUNCIL_ASKS, percentFor, shareAskedFor, theAsk } from "../src/rules/councilAsks";
 import { resolveJurisdiction } from "../src/rules/jurisdictions";
 import { appraisalProvenance, planningProvenance } from "../src/rules/jurisdictions/provenance";
-import type { SchemeSizeBand } from "../src/rules/jurisdictions/types";
 import { localHomes } from "../src/rules/localHomes";
-import { buildCostIn } from "../src/rules/regionCosts";
+import { costBySize } from "../src/rules/buildCost";
+import { usualCosts } from "../src/rules/regionCosts";
 import { NEW_HOME_PRICES } from "../src/rules/salePrices";
 import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
@@ -66,12 +66,26 @@ check("where there's more than one, each says which it is", Object.values(COUNCI
 
 // --- Pembrokeshire still goes by its own ---
 check("Pembrokeshire keeps its own report", packAt(PEMBS) === "pembrokeshire" && scheme(PEMBS, 12).assumptions.buildPerSqm === 1540);
-check("a place we can't look up goes by the country, not by Pembrokeshire", packAt(null) === "anywhere" && scheme(null, 12).assumptions.buildPerSqm === 1650, String(scheme(null, 12).assumptions.buildPerSqm));
+check("a place we can't look up goes by the country, not by Pembrokeshire", packAt(null) === "anywhere" && scheme(null, 12).assumptions.buildPerSqm === 1670, String(scheme(null, 12).assumptions.buildPerSqm));
+
+// --- One more home never makes a different scheme of it ---
+// Studies give one cost for smaller sites and one for bigger. Used as they stand, the 50th home in Preston put £930,000 on the land.
+{
+  const steps: string[] = [];
+  for (const [code, [name]] of councils) {
+    const cost = (n: number) => scheme(place(name, code), n, { affordablePercent: 20 }).assumptions.buildPerSqm;
+    for (let n = 2; n <= 120; n++) if (cost(n) > cost(n - 1) || cost(n) < cost(n - 1) * 0.975) steps.push(`${name}, ${n} homes: £${cost(n - 1)} to £${cost(n)}`);
+  }
+  check("building gets cheaper bit by bit as schemes get bigger, with no cliff", steps.length === 0, steps.slice(0, 4).join("; "));
+  const land = (n: number) => scheme(PRESTON, n, { affordablePercent: 30 }).residualLandValue / n;
+  check("...so the 50th home in Preston moves the land by under £1,000 a home", Math.abs(land(50) - land(49)) < 1000, `£${Math.round(land(49))} to £${Math.round(land(50))} a home`);
+}
 
 // --- Lancashire ---
 const preston = scheme(PRESTON, 40, { affordablePercent: 30 });
-// Its own study: £1,504/m² up to 50 homes in February 2025, £9,339 a home and a levy of £104.62/m² on homes for sale. The index has gone from 153.6 to 162.7.
-check("Preston is built at Preston's cost", preston.assumptions.buildPerSqm === 1590 && scheme(PRESTON, 60, { affordablePercent: 30 }).assumptions.buildPerSqm === 1410, String(preston.assumptions.buildPerSqm));
+// Its own study: £1,504/m² on small sites and £1,328 on big ones in February 2025 (it tested 30 homes and 75), £9,339 a home and a levy of £104.62/m² on homes for sale. The index has gone from 153.6 to 162.7.
+const costIn = (n: number) => scheme(PRESTON, n, { affordablePercent: 30 }).assumptions.buildPerSqm;
+check("Preston is built at Preston's cost", costIn(20) === 1590 && costIn(30) === 1590 && costIn(75) === 1410 && costIn(150) === 1410 && costIn(47) === 1500, [20, 30, 47, 75, 150].map(costIn).join());
 check("...pays Preston's contributions", preston.assumptions.s106PerHome === 9339 && Math.abs(preston.costLines.find((l) => l.id === "cil")!.amount - 40 * 90 * 0.7 * 104.62) < 1);
 check("...and is held to what its owners need", preston.landValueNeeded !== null && preston.viable !== null);
 check("Fylde, next door, goes by the North West", scheme(FYLDE, 40).assumptions.buildPerSqm === 1540, String(scheme(FYLDE, 40).assumptions.buildPerSqm));
@@ -90,7 +104,10 @@ check("greenfield unless the user says otherwise", shareAskedFor("E07000130", 30
 check("where it depends on which part of the council, we ask", shareAskedFor("E08000035", 30) === null && shareAskedFor("E07000123", 30) === null);
 check("...but not for a site too small for any part to want them", shareAskedFor("E08000035", 9) === 0 && shareAskedFor("E07000123", 4) === 0);
 check("...and a village in Preston wants them from 5", shareAskedFor("E07000123", 8) === null && percentFor(COUNCIL_ASKS.E07000123.asks[1], 8) === 35);
-check("a council we don't hold: nothing under 10 homes in England, otherwise we ask", shareAskedFor("E07000121", 9) === 0 && shareAskedFor("E07000121", 10) === null && shareAskedFor("W06000015", 5) === null);
+check("a council we don't hold: nothing under 10 homes in England, otherwise we ask", shareAskedFor("E07000127", 9) === 0 && shareAskedFor("E07000127", 10) === null && shareAskedFor("W06000015", 5) === null);
+
+check("Lancaster: six answers, and bigger greenfield sites in the city give more", shareAskedFor("E07000121", 30) === null && percentFor(COUNCIL_ASKS.E07000121.asks[0], 12) === 20 && percentFor(COUNCIL_ASKS.E07000121.asks[0], 15) === 30);
+check("Ribble Valley, Rossendale and Blackburn have one, and Hyndburn asks half as much on land built on before", ["E07000124", "E07000125", "E06000008", "E07000120"].map((c) => shareAskedFor(c, 20)).join() === "30,30,20,20" && percentFor(COUNCIL_ASKS.E07000120.asks[1], 20) === 10);
 
 // --- Profit ---
 const leeds = scheme(LEEDS, 40, { affordablePercent: 35 });
@@ -100,18 +117,21 @@ check("your own profit is your own", scheme(LEEDS, 40, { affordablePercent: 35, 
 check("a levy can be put in anywhere", Math.abs(scheme(LEEDS, 40, { affordablePercent: 0, cilPerSqm: 50 }).costLines.find((l) => l.id === "cil")!.amount - 40 * 90 * 50) < 1);
 check("Pembrokeshire has none, so there's no line for one", !scheme(PEMBS, 40).costLines.some((l) => l.id === "cil"));
 
-// --- Four councils' own studies, once regional pay is allowed for: see test-sites/BUILD-COST-TEST.md ---
-// [council's study, region, homes, £ per m² moved to May 2024]
-const STUDIES: [string, string, SchemeSizeBand[], number][] = [
-  ["Carmarthenshire 2024, 10 to 19 homes", "Wales", ["10-19"], 1425],
-  ["Carmarthenshire 2024, 20 to 50", "Wales", ["20-32", "33-49"], 1350],
-  ["Carmarthenshire 2024, 51 to 100", "Wales", ["50-99"], 1250],
-  ["Central Lancashire 2025, up to 50", "North West", ["10-19", "20-32", "33-49"], (1504 * 151.4) / 153.6],
-  ["Central Lancashire 2025, over 50", "North West", ["50-99", "100+"], (1328 * 151.4) / 153.6],
-  ["Uttlesford 2024, big sites", "East of England", ["50-99", "100+"], 1393],
+// --- Councils' own studies, once regional pay is allowed for: see test-sites/BUILD-COST-TEST.md ---
+// [council's study, region, the sizes it covers, £ per m² moved to May 2024]
+const STUDIES: [string, string, number[], number][] = [
+  ["Carmarthenshire 2024, 10 to 19 homes", "Wales", [10, 14, 19], 1425],
+  ["Carmarthenshire 2024, 20 to 50", "Wales", [20, 32, 49], 1350],
+  ["Carmarthenshire 2024, 51 to 100", "Wales", [51, 70, 100], 1250],
+  ["Central Lancashire 2025, up to 50", "North West", [30], (1504 * 151.4) / 153.6],
+  ["Central Lancashire 2025, over 50", "North West", [75, 150], (1328 * 151.4) / 153.6],
+  ["Uttlesford 2024, big sites", "East of England", [75, 150], 1393],
+  // Predicted before it was opened.
+  ["Charnwood 2025, under 50", "East Midlands", [30], (1508 * 151.4) / 154.7],
+  ["Charnwood 2025, 50 or more", "East Midlands", [75, 150], (1333 * 151.4) / 154.7],
 ];
-for (const [name, region, bands, theirs] of STUDIES) {
-  const ours = bands.reduce((t, b) => t + buildCostIn(region, b).value, 0) / bands.length;
+for (const [name, region, sizes, theirs] of STUDIES) {
+  const ours = sizes.reduce((t, n) => t + costBySize(usualCosts(region), n).then, 0) / sizes.length;
   console.log(`      ${name}: theirs £${Math.round(theirs)}, ours £${Math.round(ours)}, ${ours > theirs ? "+" : ""}${Math.round((ours / theirs - 1) * 100)}%`);
   check(`${name}: within 10%`, Math.abs(ours / theirs - 1) < 0.1);
 }

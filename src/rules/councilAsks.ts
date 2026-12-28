@@ -61,10 +61,10 @@ const CENTRAL_LANCASHIRE: CouncilAsks = {
   ],
   source: "Central Lancashire Core Strategy, policy 7, 2012. A new plan was still being examined when we looked",
   url: "https://preston.gov.uk/article/1194/Central-Lancashire-Core-Strategy",
-  study: { source: "Central Lancashire Local Plan viability report, February 2025", from: "Feb 2025", build: { upTo50: 1504, over50: 1328 }, s106PerHome: 9339, cilPerSqm: 104.62, landPerNetAcre: 200000, percents: { fees: 6.5, contingency: 3, finance: 7.5, marketing: 3, profit: 18 }, legalPerHome: 500, rentedWorth: 52 },
+  study: { source: "Central Lancashire Local Plan viability report, February 2025", from: "Feb 2025", build: { upTo50: 1504, over50: 1328 }, s106PerHome: 9339, cilPerSqm: 104.62, landPerNetAcre: 100000, percents: { fees: 6.5, contingency: 3, finance: 7.5, marketing: 3, profit: 18 }, legalPerHome: 500, rentedWorth: 52 },
 };
 
-/** By council code. Looked up on 27 December 2026. */
+/** By council code. Looked up on 27 and 28 December 2026. */
 export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
   // Lancashire
   E07000123: CENTRAL_LANCASHIRE, // Preston
@@ -77,6 +77,24 @@ export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
     source: "Wyre Local Plan, policy HP3, in its 2025 statement",
     url: "https://www.wyre.gov.uk/downloads/file/2316/affordable-housing-position-statement-2025",
   },
+  E07000121: {
+    // In the two protected landscapes it starts at fewer homes, and flats and the Morecambe town centre plan are let off.
+    asks: [
+      { where: "Lancaster, Carnforth or Rural West, greenfield", steps: [[10, 20], [15, 30]] },
+      { where: "Lancaster, Carnforth or Rural West, built on before", steps: [[10, 20]] },
+      { where: "Morecambe, Heysham or Overton, greenfield", steps: [[10, 15]] },
+      { where: "Morecambe or Heysham, built on before", steps: [[10, 0]] },
+      { where: "Rural East, greenfield", steps: [[10, 40]] },
+      { where: "Rural East, built on before", steps: [[10, 30]] },
+    ],
+    partial: true,
+    source: "Lancaster Local Plan, policy DM3, adopted January 2025",
+    url: "https://lancaster.gov.uk/assets/attach/14311/2.Part-Two_DPD_DM_Adopted-FINAL.pdf",
+  },
+  E07000124: { asks: all(30), source: "Ribble Valley Core Strategy, key statement H3, 2014", url: "https://ribblevalley.gov.uk/downloads/file/1700/adopted-core-strategy" },
+  E07000125: { asks: all(30), source: "Rossendale Local Plan, policy HS3, adopted December 2021", url: "https://www.rossendale.gov.uk/downloads/file/17076/rossendale-local-plan-2019-to-2036-written-statement" },
+  E07000120: { asks: land(20, 10), source: "Hyndburn Local Plan 2040, policy SP10, adopted July 2026", url: "https://www.hyndburnbc.gov.uk/67313/" },
+  E06000008: { asks: all(20), source: "Blackburn with Darwen Local Plan, policy CP4, adopted January 2024", url: "https://blackburn-darwen.org.uk/wp-content/uploads/Blackburn-with-Darwen-Local-Plan-2021-2037.pdf" },
   // South Worcestershire
   E07000238: SOUTH_WORCESTERSHIRE, // Wychavon
   E07000235: SOUTH_WORCESTERSHIRE, // Malvern Hills
@@ -116,7 +134,7 @@ export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
   E07000227: { asks: [{ where: null, steps: [[10, 20], [15, 35]] }], source: "Horsham District Planning Framework, policy 16. A new plan was still being examined when we looked", url: "https://www.horsham.gov.uk/__data/assets/pdf_file/0009/148986/Cabinet-Rpt-Appendix-2-Shaping-Development-in-Horsham-District.pdf" },
   E08000034: { asks: all(20, 11), source: "Kirklees Local Plan, policy LP11, in its March 2023 guide", url: "https://www.kirklees.gov.uk/beta/planning-policy/pdf/affordable-housing-housing-mix-spd.pdf" },
   E06000023: { asks: by(["North west, inner west or inner east", 40], ["Anywhere else", 30]), source: "Bristol’s affordable housing practice note. A new plan in draft asks for 35%", url: "https://www.bristol.gov.uk/files/documents/2685-affordable-housing-practice-note/file" },
-  E07000130: { asks: land(30, 10), source: "Charnwood Local Plan, policy H4, adopted January 2026", url: "https://www.charnwood.gov.uk/pages/summary_charnwood_local_plan_2021_37" },
+  E07000130: { asks: land(30, 10), source: "Charnwood Local Plan, policy H4, adopted January 2026", url: "https://www.charnwood.gov.uk/pages/summary_charnwood_local_plan_2021_37", study: { source: "Charnwood viability report, October 2025", from: "May 2025", build: { upTo50: 1508, over50: 1333 }, s106PerHome: 15602, percents: { fees: 8, contingency: 3, finance: 8, marketing: 4.25, profit: 20 }, rentedWorth: 45 } },
   E06000047: { asks: by(["Highest value area", 25], ["High value area", 20], ["Medium value area", 15], ["Low value area", 10]), source: "County Durham Plan, policy 15, 2020, which shows the areas", url: "https://www.durham.gov.uk/media/34069/County-Durham-Plan-adopted-2020-/pdf/CountyDurhamPlanAdopted2020vDec2020.pdf" },
   E06000051: { asks: by(["South Shropshire or Shrewsbury", 20], ["North Shropshire", 10]), source: "Shropshire Council’s page for developers", url: "https://next.shropshire.gov.uk/affordable-housing/information-for-developers/open-market-sites/" },
   E07000077: {

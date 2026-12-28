@@ -2,9 +2,10 @@
 // hold in full. Best first: the council's own study, then its region, then what
 // the government uses for the whole country. Never another council's.
 
-import { COUNCIL_ASKS, MAJOR_SOURCE, shareAskedFor } from "../councilAsks";
+import { COUNCIL_ASKS, MAJOR_HOMES, MAJOR_SOURCE, shareAskedFor, type CouncilAsks } from "../councilAsks";
 import { localHomes, LOCAL_HOMES_SOURCE } from "../localHomes";
-import { buildCostIn } from "../regionCosts";
+import type { CostAt } from "../buildCost";
+import { usualCosts } from "../regionCosts";
 import { NEW_HOME_PRICES } from "../salePrices";
 import { SCHEME_SIZE_BANDS, type LocalAppraisalDefaults, type SchemeSizeAppraisalRow, type SchemeSizeBand, type Sourced } from "./types";
 
@@ -28,7 +29,16 @@ const CONTRIBUTIONS = s(9000, "Approximated from what councils in England agreed
 const FEW_HOMES = s(2500, OURS);
 
 const few = (band: SchemeSizeBand) => band === "1" || band === "2-5" || band === "6-9";
-const over50 = (band: SchemeSizeBand) => band === "50-99" || band === "100+";
+
+/** The council's own building costs at the sizes studies test, and the region's where it has none. */
+function buildCosts(region: string | null, study: CouncilAsks["study"]): CostAt[] {
+  const usual = usualCosts(region);
+  if (!study?.build) return usual;
+  const own = (homes: number, perSqm: number): CostAt => ({ homes, perSqm, from: study.from, source: study.source });
+  const { upTo50, over50 } = study.build;
+  const smaller = usual.filter((c) => c.homes < (upTo50 === undefined ? 50 : MAJOR_HOMES));
+  return [...smaller, ...(upTo50 === undefined ? [] : [own(14, upTo50), own(30, upTo50)]), own(75, over50)];
+}
 
 export function packFor(code: string): LocalAppraisalDefaults {
   const region = regionOf(code);
@@ -37,11 +47,7 @@ export function packFor(code: string): LocalAppraisalDefaults {
   /** The council's own share, or the government's. */
   const percent = (which: keyof NonNullable<NonNullable<typeof study>["percents"]>, government: number) => (study?.percents ? s(study.percents[which], study.source) : s(government, GOVERNMENT));
   const row = (band: SchemeSizeBand): SchemeSizeAppraisalRow => {
-    const own = over50(band) ? study?.build?.over50 : few(band) ? undefined : study?.build?.upTo50;
-    const usual = buildCostIn(region, band);
     return {
-      buildCostPerSqm: own === undefined ? s(usual.value, usual.source) : s(own, study!.source),
-      buildCostFrom: own === undefined ? "May 2024" : study!.from,
       designFeesPercent: percent("fees", 8),
       financeRatePercentPA: percent("finance", 7),
       developerProfitPercentGDV: percent("profit", 17.5),
@@ -57,6 +63,7 @@ export function packFor(code: string): LocalAppraisalDefaults {
   return {
     councilName: NEW_HOME_PRICES[code]?.[0] ?? "This council",
     bySchemeSize: Object.fromEntries(SCHEME_SIZE_BANDS.map((b) => [b, row(b)])) as Record<SchemeSizeBand, SchemeSizeAppraisalRow>,
+    buildCosts: buildCosts(region, study),
     byMarketBand: null,
     affordableHousingPercent: (n) => {
       const asked = shareAskedFor(code, n);

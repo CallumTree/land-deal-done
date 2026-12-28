@@ -41,7 +41,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   await accounts.standIn(context);
   await context.route("**/api.os.uk/**", (r) => r.abort());
   await context.route("**/api.postcodes.io/**", (r) => {
-    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035", Preston: "E07000123", Fylde: "E07000119", Lancaster: "E07000121" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
+    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035", Preston: "E07000123", Fylde: "E07000119", "West Lancashire": "E07000127" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
@@ -96,7 +96,7 @@ const homes = async (page: Page) => {
   await still(page);
   return Number(await page.locator("dl dd").first().innerText());
 };
-const designed = (page: Page) => page.getByText("homes fit").waitFor({ timeout: DESIGNED });
+const designed = (page: Page) => page.getByText("homes fit", { exact: true }).waitFor({ timeout: DESIGNED });
 const settled = async (page: Page) => {
   await page.waitForTimeout(400);
   await page.waitForFunction(() => !document.querySelector("dl dd.working, dl dd [data-rolling]"), null, { timeout: DESIGNED });
@@ -511,12 +511,12 @@ await test("...and where we don't hold the share yet, it says what's missing", a
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("tab", { name: "Costs" }).click();
-  await page.getByText("Missing for Lancaster").waitFor();
+  await page.getByText("Missing for West Lancashire").waitFor();
   await page.getByLabel("Affordable homes").fill("30");
   await page.keyboard.press("Enter");
   await page.getByText("Likely range").waitFor();
   await noneOfPembrokeshires(page);
-}, { council: "Lancaster" });
+}, { council: "West Lancashire" });
 
 await test("where we hold no prices, it asks for one too", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();

@@ -15,6 +15,9 @@ function typeName(t: HouseTypeId, n: number): string {
   return `${beds}-bed ${n === 1 ? form : `${form}s`}`;
 }
 
+/** In words up to nine, so a count never runs into "4-bed". */
+const inWords = (n: number) => ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] ?? String(n);
+
 interface MixGroup {
   weight: number;
   placed: number;
@@ -63,7 +66,7 @@ export function buildMixNote(
       parts.push(
         g.placed === 0
           ? `No ${g.name(2)} fit, though ${whose} asks for about ${Math.round(target)}.`
-          : `Only ${g.placed} ${g.name(g.placed)} ${g.placed === 1 ? "fits" : "fit"}, though ${whose} asks for about ${Math.round(target)}.`
+          : `Only ${inWords(g.placed)} ${g.name(g.placed)} ${g.placed === 1 ? "fits" : "fit"}, though ${whose} asks for about ${Math.round(target)}.`
       );
     }
   }

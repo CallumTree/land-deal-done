@@ -37,16 +37,27 @@ studies. What it does show: take regional pay out, and four studies by three
 firms in three regions agree to within a few per cent. Before that they were up
 to 11% apart.
 
-## The blind one, still to do
+## The blind one: passed
 
-Written down before looking. **Charnwood** (East Midlands), viability report,
-October 2025, table 5.12:
+**Charnwood** (East Midlands), viability report, October 2025, table 5.12. The
+prediction was written down and committed on 27 December, before the table was
+opened on the 28th. Its costs are from April to June 2025.
 
-- up to 50 homes: £1,487 at May 2024 prices, £1,536 in October 2025
-- over 50: £1,332, or £1,376 in October 2025
+| | Ours, moved to then | Theirs | |
+|---|---|---|---|
+| Under 50 homes | £1,519 | £1,508 | +1% |
+| 50 or more | £1,361 | £1,333 | +2% |
 
-Pass: both within 10%. If either is out by more, the range in the app (10%
-either way) is too narrow.
+The pass mark was 10%. One council in one region: a second one somewhere dear
+would say more. A search result had shown an older Charnwood figure (£1,468,
+January 2025) on the way to this one, after the prediction was fixed.
+
+Studies also allow more for roads and outside works on big sites: Charnwood 10%
+of building costs under 50 homes and 20% over. Ours are measured off the layout,
+at the same rate per metre whatever the size.
+
+Since then the costs run smoothly between sizes instead of stepping at 50 homes:
+see `LAND-VALUE-TEST.md`.
 
 ## Home sizes
 

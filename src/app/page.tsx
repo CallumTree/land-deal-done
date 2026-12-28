@@ -1,3 +1,4 @@
+import { COUNCIL_ASKS } from "@/rules/councilAsks";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -27,7 +28,7 @@ const CHECKED = [
 ];
 
 const LIMITS = [
-  { what: "Places", now: "New-home prices and the homes built locally for every council in England and Wales, and building costs for every region. The share of affordable homes for 28 councils so far: for the rest you put it in." },
+  { what: "Places", now: `New-home prices and the homes built locally for every council in England and Wales, and building costs for every region. The share of affordable homes for ${Object.keys(COUNCIL_ASKS).length + 1} councils so far: for the rest you put it in.` },
   { what: "What’s on the land", now: "It can’t see trees, sewers or pumping stations. Mark them and it works round them." },
   { what: "What it builds", now: "Houses and bungalows. No flats, shops or offices." },
   { what: "What it’s for", now: "A first look. It doesn’t replace an architect, a survey or a valuation." },
