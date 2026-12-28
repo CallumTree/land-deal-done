@@ -270,7 +270,7 @@ await test("the bin lorry goes round, comes back and says how many moves; a bett
   await page.getByRole("button", { name: "Send a bin lorry round" }).click();
   await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
   assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
-  await page.getByText("A bin lorry gets round every road and turns in 3 moves").waitFor({ timeout: 40_000 });
+  await page.getByText("A bin lorry gets in, round and out, turning in 3 moves").waitFor({ timeout: 40_000 });
   assert.equal(await homes(page), fit);
   assert.match(await page.getByRole("button", { name: /Met Bin lorry/ }).innerText(), /3 moves/);
   await page.getByRole("button", { name: "Again" }).click();
@@ -665,7 +665,7 @@ await test("the planning pack: every sheet on its own paper, drawn to the scale 
   for (const heading of ["Homes and parking", "Rules, and what this does", "Found on the land", "Still to get before you apply"]) await page.getByRole("heading", { name: heading, exact: true }).waitFor();
   const said = await page.locator("[data-report]").innerText();
   assert.doesNotMatch(said.replace(/£2,500 to £7,000|£4,750/g, ""), /£/, "a price in the council's pack");
-  await page.getByText("A bin lorry gets round every road and turns in 3 moves", { exact: false }).first().waitFor({ timeout: 30_000 });
+  await page.getByText("A bin lorry gets in, round and out, turning in 3 moves", { exact: false }).first().waitFor({ timeout: 30_000 });
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
   const sheets = pdf.match(/\/Type\s*\/Page[^s]/g)!.length;
   assert.equal(sheets, Number(/1 of (\d+)/.exec(said)![1]), "a sheet runs over");

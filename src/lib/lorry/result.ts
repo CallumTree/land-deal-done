@@ -22,5 +22,5 @@ export function lorryResult(rounds: Round[]): LorryResult {
   const most = Math.max(...stops.map((s) => s.moves!));
   const slow = stops.filter((s) => s.moves! > MOVES_ALLOWED).length;
   if (slow > 0) return { verdict: "warn", figure: `${most} moves`, say: `It gets round, but takes ${most} moves ${places(slow)}. Many councils want ${MOVES_ALLOWED} or fewer` };
-  return { verdict: "pass", figure: plural(most, "move"), say: `A bin lorry gets round every road and turns in ${plural(most, "move")}` };
+  return { verdict: "pass", figure: plural(most, "move"), say: `A bin lorry gets in, round and out, turning in ${plural(most, "move")}` };
 }
