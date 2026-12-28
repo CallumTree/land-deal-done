@@ -386,6 +386,15 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
   // --- Walls: along every edge of a plot or road, the step to what's beside it.
   const walls: Wall[] = [];
   let wallM2 = 0;
+  /** A road's pavement can reach over the red line where the two run close. The wall can't: it goes on the line. */
+  const onLand = (p: BNGPoint): BNGPoint => {
+    if (geo.pointInPolygon(p, site)) return p;
+    const spots = site.map((a, i) => {
+      const ab = geo.sub(site[(i + 1) % site.length], a);
+      return geo.add(a, geo.scale(ab, Math.max(0, Math.min(1, geo.dot(geo.sub(p, a), ab) / (geo.dot(ab, ab) || 1)))));
+    });
+    return spots.reduce((x, y) => (geo.length(geo.sub(y, p)) < geo.length(geo.sub(x, p)) ? y : x));
+  };
   /** How far out a bank from a level meets the ground. Null if the red line or the next thing built comes first. */
   const footOf = (on: BNGPoint, out: BNGPoint, z: number, up: boolean): number | null => {
     for (let d = 0.5; d <= MOST_BANK_M; d += 0.5) {
@@ -415,7 +424,7 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
     const close = (k: number) => {
       if (run && run.heights.length > 0) {
         const heightM = run.heights.reduce((s, h) => s + h, 0) / run.heights.length;
-        walls.push({ a: along(run.from), b: along(k), heightM, tallestM: Math.max(...run.heights) });
+        walls.push({ a: onLand(along(run.from)), b: onLand(along(k)), heightM, tallestM: Math.max(...run.heights) });
         wallM2 += (heightM * run.heights.length * long) / n;
       }
       run = null;

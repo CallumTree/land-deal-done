@@ -42,7 +42,7 @@ export async function createPlanLayer(zIndex: number): Promise<PlanLayer> {
     const { arrival, style, origin, began, then } = arriving;
     const t = performance.now() - began;
     const now = arrival.at(t);
-    shown = prepare(now.drawing, style, origin);
+    if (shown?.drawing !== now.drawing) shown = prepare(now.drawing, style, origin);
     arriving.landing = now.landing;
     if (t < arrival.ms) requestAnimationFrame(() => layer.changed());
     else {

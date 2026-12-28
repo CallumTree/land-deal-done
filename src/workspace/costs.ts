@@ -69,4 +69,4 @@ export const workedOut = (l: CostLine) => (l.per === "%" ? `${l.rate}% of ${l.of
 
 /** The ends of the range, below nothing included: the land value beside them can be, and has to sit between them. */
 export const endsOf = ({ low, high }: { low: number; high: number }) => [low, high].map((v) => gbpShort(v));
-export const signed = (v: number) => `${v < 0 ? "−" : "+"}${gbpShort(Math.abs(v))}`;
+export const signed = (v: number, format: (n: number) => string = gbpShort) => `${v < 0 ? "−" : "+"}${format(Math.abs(v))}`;

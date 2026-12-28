@@ -14,6 +14,10 @@ import { pathAt } from "@/engine/roadPath";
 import { GARAGE_INSIDE_WIDTH_M } from "@/engine/rules";
 import type { BNGPoint } from "@/engine/types";
 import { oneIn } from "@/lib/ground/slope";
+import { useLorry } from "@/lib/lorry/ask";
+import type { Round } from "@/lib/lorry/drive";
+import { bodyAt, groundCovered, LORRY, SWING_M, wheelAt, WHEELS } from "@/lib/lorry/lorry";
+import { lorryResult } from "@/lib/lorry/result";
 import { needsOf, type Need } from "@/lib/pack/needs";
 import { plotRows, typeCode, type PlotRow } from "@/lib/pack/schedule";
 import { gradesOf, ROOF_M, sectionsOf, STOREY_M, type Section } from "@/lib/pack/sections";
@@ -66,9 +70,13 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
 
   const rows = useMemo(() => plotRows(layout, levels), [layout, levels]);
   const sections = useMemo(() => (ground && levels ? sectionsOf(boundary, layout, (p) => heightAt(ground, p), levels) : []), [boundary, layout, ground, levels]);
+  const { rounds, failed } = useLorry(layout.roads.length > 0 ? layout : null);
+  const lorry = useMemo(() => (rounds ? lorryResult(rounds) : null), [rounds]);
+  // Roads short enough to back out of have nothing to draw.
+  const drawLorry = layout.roads.length > 0 && !failed && (rounds === null || rounds.some((r) => r.stops.length > 0));
   const rules = useMemo(
-    () => standardsOf({ layout, site: boundary, rows, levels, view: s.viewOut, openPercent: s.openPercent, garageInsideM: resolveJurisdiction(s.localAuthority).localPlanning?.garageInsideWidthM?.value ?? GARAGE_INSIDE_WIDTH_M }),
-    [layout, boundary, rows, levels, s.viewOut, s.openPercent, s.localAuthority]
+    () => standardsOf({ layout, site: boundary, rows, levels, lorry, view: s.viewOut, openPercent: s.openPercent, garageInsideM: resolveJurisdiction(s.localAuthority).localPlanning?.garageInsideWidthM?.value ?? GARAGE_INSIDE_WIDTH_M }),
+    [layout, boundary, rows, levels, lorry, s.viewOut, s.openPercent, s.localAuthority]
   );
   const needs = needsOf({ nation: s.nation, homes: rows.length, areaHa: s.areaHa, found: s.found, newRoad: layout.roads.length > 0, levels: levels !== null });
 
@@ -82,7 +90,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
 
   const pagesOfHomes = Math.ceil(rows.length / ROWS_A_PAGE);
   const foundOn = sheetsOf(s.found);
-  const contents = ["Location plan", "Proposed layout", ...(levels ? ["Levels", "Sections"] : []), "Homes and parking", "Rules, and what this does", "Found on the land", "Still to get"];
+  const contents = ["Location plan", "Proposed layout", ...(drawLorry ? ["Bin lorry"] : []), ...(levels ? ["Levels", "Sections"] : []), "Homes and parking", "Rules, and what this does", "Found on the land", "Still to get"];
   const after = (name: string, than: string) => contents.indexOf(name) > contents.indexOf(than);
   const firstOf = (name: string) => 2 + contents.indexOf(name) + (after(name, "Homes and parking") ? pagesOfHomes - 1 : 0) + (after(name, "Found on the land") ? foundOn.length - 1 : 0);
   const pages = 1 + contents.length + pagesOfHomes - 1 + foundOn.length - 1;
@@ -164,6 +172,28 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
         </Drawn>
         <TitleBlock {...block} n={firstOf("Proposed layout")} name="Proposed layout" scale={scale} size={size} extra={["Roads", `${layout.roads[0]?.widthM ?? 5.5} m wide, ${layout.roads[0]?.pavementWidthM ?? 2} m pavements`]} />
       </Sheet>
+
+      {drawLorry && (
+        <Sheet size={size} foot={foot(firstOf("Bin lorry"))}>
+          <Drawn {...drawing} scale={scale}>
+            <PlanSvg boundary={boundary} layout={layout} look="bare" mPerPx={(scale * 25.4) / 1000 / PRINT_DPI} lineM={(0.5 * scale) / 1000} frameM={{ width: (drawing.width * scale) / 1000, height: (drawing.height * scale) / 1000 }} unlabelled className="size-full" label="Bin lorry">
+              {(xy) => <LorryNotes s={s} rounds={rounds ?? []} xy={xy} mm={scale / 1000} />}
+            </PlanSvg>
+            {!rounds && <p className="working absolute top-3 right-3 bg-sheet text-[8pt]">Working out every turn</p>}
+            <Key>
+              <KeyLine colour="#c9cdd0" wide>Ground the lorry covers</KeyLine>
+              <KeyLine colour={CUT_INK}>Its wheels</KeyLine>
+              <p>
+                {LORRY.lengthM} m long, {LORRY.widthM} m wide, turns in {LORRY.kerbToKerbM} m kerb to kerb
+              </p>
+            </Key>
+          </Drawn>
+          <TitleBlock {...block} n={firstOf("Bin lorry")} name="Bin lorry" scale={scale} size={size} extra={["Lorry", "Phoenix 2 Duo, 3 axles"]} />
+          <p className="mt-2 text-[8pt] text-ink-2">
+            {lorry && `${lorry.say}. `}Worked out by computer: every wheel stays on the road, and the body goes no more than {SWING_M} m over the pavement. It doesn’t allow for how long the steering takes to turn, so a highways engineer’s own drawing is still needed.
+          </p>
+        </Sheet>
+      )}
 
       {ground && levels && (
         <>
@@ -342,6 +372,32 @@ function RoadWidth({ road, xy, mm }: { road: NonNullable<Site["output"]>["layout
         {road.widthM.toFixed(1)} m
       </Words>
     </g>
+  );
+}
+
+/** What a highways officer looks for: all the ground the lorry covers, and the line of each wheel. */
+function LorryNotes({ s, rounds, xy, mm }: { s: Site; rounds: Round[]; xy: Xy; mm: number }) {
+  const { plots } = s.output!.layout;
+  return (
+    <>
+      <path d={plots.map((p) => pathOf(xy, p.plotBng, true)).join("")} fill="none" stroke={INK} strokeOpacity={0.4} strokeWidth={0.15 * mm} />
+      <path d={plots.flatMap((p) => [p.footprintBng, ...(p.garageBng ? [p.garageBng] : [])]).map((r) => pathOf(xy, geo.ensureCCW(r), true)).join("")} fill="#f1efeb" stroke={INK} strokeOpacity={0.6} strokeWidth={0.2 * mm} />
+      {rounds.map(({ poses, stops }, i) => (
+        <g key={i} fill="none" strokeLinejoin="round">
+          <path d={groundCovered(poses).map(({ ring }) => pathOf(xy, geo.ensureCCW(ring), true)).join("")} fill="#15191c" fillOpacity={0.16} />
+          <path d={WHEELS.map((w) => pathOf(xy, poses.map((p) => wheelAt(p, w)))).join("")} stroke={CUT_INK} strokeWidth={0.13 * mm} />
+          {stops.map((stop, k) => (
+            <g key={k}>
+              {/* The lorry itself, everywhere it stops to change direction. */}
+              <path d={poses.slice(stop.from, stop.to).filter((p, n, all) => n > 0 && p.back !== all[n - 1].back).map((p) => pathOf(xy, bodyAt(p), true)).join("")} stroke={INK} strokeWidth={0.2 * mm} />
+              <Words at={stop.at} {...{ xy, mm }} size={2.6} bold colour={stop.moves === null ? WALL_INK : INK}>
+                {stop.moves === null ? "Can’t turn" : plural(stop.moves, "move")}
+              </Words>
+            </g>
+          ))}
+        </g>
+      ))}
+    </>
   );
 }
 

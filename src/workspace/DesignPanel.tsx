@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { homeName } from "@/copy/homes";
 import { getComplianceCopy } from "@/copy/labels";
 import { HOUSE_TYPES } from "@/engine/mixPlan";
@@ -11,11 +12,13 @@ import { homeColour, mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
 import { EASY_ROAD, type Levels } from "@/engine/levels";
 import { oneIn } from "@/lib/ground/slope";
-import { Block, Button, Line, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
+import { measured, type RuleShown } from "@/map/proof";
+import { Block, Button, FigureRow, Line, Note, Segments, Stepper, Switch, VerdictMark } from "@/ui/controls";
 import { Icon } from "@/ui/icons";
 import { gbpShort, plural } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
 import { SiteFigure } from "./SiteFigure";
+import type { Showing } from "./useShowing";
 import type { Site } from "./useSite";
 
 /** Where the mix of homes comes from. */
@@ -28,7 +31,7 @@ function mixNote(s: Site, mode: MixMode): string {
   return s.builtHere.regional ? `The types in ${homes} across the region from 2014 to 2024. ${s.councilName} has built too few to go by.` : `The types in ${homes} in ${s.councilName} from 2014 to 2024.`;
 }
 
-export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => void; onLevels: () => void }) {
+export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showing: Showing; onLeave: () => void; onLevels: () => void }) {
   const palette = mapPalette(useTheme());
   const { sizeMix, bungalows, garages } = s.site;
   // Only Pembrokeshire's own evidence says what mix is needed.
@@ -85,6 +88,11 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
               </Button>
             )}
             {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
+            {s.roads && (
+              <Button icon="lorry" aria-pressed={showing.on === "lorry"} onClick={() => showing.ask("lorry")}>
+                Send a bin lorry round
+              </Button>
+            )}
           </div>
         </Block>
       )}
@@ -138,7 +146,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
 
       {s.output && (
         <Block title="Rules">
-          <Rules s={s} />
+          <Rules s={s} showing={showing} />
         </Block>
       )}
     </>
@@ -318,20 +326,42 @@ function Schedule({ s }: { s: Site }) {
   );
 }
 
-function Rules({ s }: { s: Site }) {
+/** The engine's own checks behind each measured rule. */
+const BEHIND: Record<RuleShown, string[]> = {
+  backs: ["back-to-back"],
+  gardens: ["garden-depth"],
+  edge: ["boundary-offset", "plots-inside-boundary"],
+  reach: ["fire-access"],
+  road: ["road-width", "pavement"],
+  parking: ["parking"],
+  green: ["open-space"],
+};
+
+/** Rules that come down to a number say it, and show it on the plan. The rest are met or not. */
+function Rules({ s, showing }: { s: Site; showing: Showing }) {
+  const { layout } = s;
+  const site = s.site.boundary;
+  const rows = useMemo(() => (layout ? measured(layout, site) : []), [layout, site]);
   const order = { fail: 0, warn: 1, pass: 2 };
   const sorted = [...s.checks].sort((a, b) => order[a.status] - order[b.status]);
   const loud = sorted.filter((c) => c.status !== "pass");
-  const met = sorted.filter((c) => c.status === "pass");
+  const hasRoads = (layout?.roads.length ?? 0) > 0 && s.homes > 0;
+  const inRows = new Set([...rows.flatMap((r) => BEHIND[r.id]), ...(hasRoads ? ["turning-head"] : [])]);
+  const met = sorted.filter((c) => c.status === "pass" && !inRows.has(c.id));
+  const verdictOf = (ids: string[]) => sorted.find((c) => ids.includes(c.id))?.status ?? "pass";
   return (
     <>
       {loud.map((c) => (
         <Rule key={c.id} check={c} />
       ))}
+      {hasRoads && <FigureRow title="Bin lorry" icon="lorry" verdict={showing.lorry?.verdict ?? verdictOf(["turning-head"])} figure={showing.lorry?.figure ?? <span className="text-blue">Send one round</span>} looking={showing.on === "lorry"} onLook={() => showing.ask("lorry")} />}
+      {rows.map((r) => (
+        <FigureRow key={r.id} title={r.title} figure={r.figure} verdict={verdictOf(BEHIND[r.id])} looking={showing.on === r.id} onLook={() => showing.ask(r.id)} />
+      ))}
       <details className="group">
         <summary className="flex min-h-9 list-none items-center gap-2.5 font-medium [&::-webkit-details-marker]:hidden">
           <VerdictMark verdict="pass" />
-          <span className="flex-1">{plural(met.length, "rule")} met</span>
+          <span className="flex-1 font-normal">{plural(met.length, rows.length > 0 ? "more rule" : "rule")} met</span>
           <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
         </summary>
         <div className="border-t border-rule pt-1">

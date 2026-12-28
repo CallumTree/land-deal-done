@@ -23,6 +23,8 @@ export interface UseLiveLayoutOptions {
   /** Everything but how hard to look, which is decided here. */
   inputs: Omit<EngineInputs, "quality" | "effort" | "startFrom">;
   isDragging: boolean;
+  /** Somebody is looking closely at the design on screen. A better one waits until they've finished. */
+  isLooking: boolean;
 }
 
 export interface UseLiveLayoutResult {
@@ -33,6 +35,8 @@ export interface UseLiveLayoutResult {
   isRough: boolean;
   /** Nothing on screen yet answers the question being asked. */
   isComputing: boolean;
+  /** What's showing has been worked out properly, not just filled in while something moved. */
+  isProper: boolean;
   /** A good design is showing, and a better one is being looked for. */
   isImproving: boolean;
   error: string | null;
@@ -41,7 +45,7 @@ export interface UseLiveLayoutResult {
 }
 
 export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, { ...inputs, ground: inputs.ground?.key }]);
-const NOTHING = { output: null, answers: "", isRough: false, isComputing: false, isImproving: false, error: null };
+const NOTHING = { output: null, answers: "", isRough: false, isComputing: false, isProper: false, isImproving: false, error: null };
 
 interface Asked {
   key: string;
@@ -73,6 +77,13 @@ class Designer {
   constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry">>) => void) {
     this.live.warm();
     for (const lane of this.search) lane.warm();
+  }
+
+  private looking = false;
+  private whenDone: (() => void)[] = [];
+  look(on: boolean) {
+    this.looking = on;
+    if (!on) for (const go of this.whenDone.splice(0)) go();
   }
 
   close() {
@@ -111,7 +122,7 @@ class Designer {
     this.halt();
     this.current = asked.key;
     this.next = asked;
-    this.tell({ isImproving: false, isComputing: false });
+    this.tell({ isImproving: false, isComputing: false, isProper: false });
     // A full solve from before the drag is no use now. A preview frame is quick, and worth showing.
     if (this.live.isBusy && !this.previewing) this.live.stop();
     this.pump();
@@ -149,6 +160,7 @@ class Designer {
     this.previewing = false;
     this.current = asked.key;
     const stale = () => this.current !== asked.key;
+    this.tell({ isProper: false });
     const { boundary, entrance, inputs } = asked;
     const settleOn = (output: EngineOutput, finished: boolean) => {
       this.show(asked, output);
@@ -156,7 +168,7 @@ class Designer {
       this.known.delete(asked.key);
       this.known.set(asked.key, { output, finished });
       if (this.known.size > REMEMBER) this.known.delete(this.known.keys().next().value!);
-      this.tell({ isRough: false, isComputing: false, isImproving: !finished, error: null });
+      this.tell({ isRough: false, isComputing: false, isProper: true, isImproving: !finished, error: null });
     };
 
     try {
@@ -189,6 +201,7 @@ class Designer {
         const found = await Promise.all(
           this.search.map((lane, i) => lane.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, effort: { ...effort, seed: i + (effort === LONG ? this.search.length : 0) }, startFrom } }))
         );
+        if (this.looking) await new Promise<void>((go) => this.whenDone.push(go));
         if (stale()) return;
         const best = found.reduce((a, b) => ((b.score ?? 0) > (a.score ?? 0) ? b : a));
         settleOn(best, effort === LONG);
@@ -203,7 +216,7 @@ class Designer {
   }
 }
 
-export function useLiveLayout({ boundary, entrance, inputs, isDragging }: UseLiveLayoutOptions): UseLiveLayoutResult {
+export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLooking }: UseLiveLayoutOptions): UseLiveLayoutResult {
   const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry">>(NOTHING);
   const designer = useRef<Designer | null>(null);
   useEffect(() => {
@@ -214,6 +227,8 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging }: UseLiv
       designer.current = null;
     };
   }, []);
+
+  useEffect(() => designer.current?.look(isLooking), [isLooking]);
 
   const last = useRef<Asked | null>(null);
   const retry = useCallback(() => {

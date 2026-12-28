@@ -22,7 +22,10 @@ import { ReportPanel } from "./ReportPanel";
 import { SaveButton, SaveDialogs } from "./SaveControls";
 import { SiteFigure } from "./SiteFigure";
 import { SitePanel } from "./SitePanel";
+import { signed } from "./costs";
+import { useChange } from "./useChange";
 import { useSaving, type Saving } from "./useSaving";
+import { useShowing, type Showing } from "./useShowing";
 import { useSite, type Site } from "./useSite";
 
 const Scene3D = dynamic(() => import("@/map/Scene3D").then((m) => m.Scene3D), { ssr: false });
@@ -84,10 +87,21 @@ function Tool() {
     setSheet("low");
     setView((v) => (v === "3D" ? "plan" : v));
   }, []);
-  useKeys(s);
 
   const editable = hasSite && !draw.kind;
   const flat = !in3D || !hasSite;
+  const outlined = view === "outline" || view === "levels";
+  /** Where the phone sheet was before the drawing was asked something, to go back to. */
+  const sheetWas = useRef<SheetAt>("half");
+  const showing = useShowing(s, theme === "dark" && !outlined, editable && flat, () => {
+    if (sheet !== "low") sheetWas.current = sheet;
+    toMap();
+  });
+  const putAway = () => {
+    showing.stop();
+    setSheet(sheetWas.current);
+  };
+  useKeys(s, showing.on ? putAway : null);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden" style={{ "--sheet-low": `${LOW_PX}px` } as React.CSSProperties}>
@@ -129,10 +143,14 @@ function Tool() {
               padding={fitPadding()}
               tightPlotIds={s.tightPlotIds}
               theme={theme}
-              look={view === "outline" || view === "levels" ? "lines" : "colour"}
+              look={outlined ? "lines" : "colour"}
+              answer={showing.answer}
               shape={tab === "site"}
               onMap={setMap}
-              onTap={showMap}
+              onTap={() => {
+                showMap();
+                if (showing.on) showing.stop();
+              }}
             />
           </div>
           {flat ? (
@@ -184,18 +202,19 @@ function Tool() {
             )}
           </div>
 
-          <Hint s={s} saving={saving} />
+          <Hint s={s} saving={saving} showing={showing} onPutAway={putAway} />
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
             {!flat && <span className="block">Drag to turn, pinch or scroll to zoom</span>}
             {OS_CREDIT}
           </p>
         </main>
 
-        <Panel tab={tab} setTab={setTab} sheet={sheet} setSheet={setSheet} s={s}>
+        <Panel tab={tab} setTab={(t) => { if (t !== tab) showing.stop(); setTab(t); }} sheet={sheet} setSheet={setSheet} s={s}>
           {tab === "site" && <SitePanel s={s} onLeave={toMap} />}
           {tab === "design" && (
             <DesignPanel
               s={s}
+              showing={showing}
               onLeave={toMap}
               onLevels={() => {
                 setView("levels");
@@ -203,7 +222,7 @@ function Tool() {
               }}
             />
           )}
-          {tab === "costs" && <CostsPanel s={s} />}
+          {tab === "costs" && <CostsPanel s={s} showing={showing} />}
           {tab === "report" && <ReportPanel s={s} />}
         </Panel>
       </div>
@@ -222,14 +241,14 @@ function zoom(map: import("ol/Map").default | null, by: number) {
   view?.animate({ resolution: (view.getResolution() ?? 1) * by, duration: 200 });
 }
 
-function useKeys(s: Site) {
-  const latest = useRef(s);
+function useKeys(s: Site, putAway: (() => void) | null) {
+  const latest = useRef({ ...s, putAway });
   useEffect(() => {
-    latest.current = s;
+    latest.current = { ...s, putAway };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { draw, undo, redo, addingSideRoad, setAddingSideRoad, selectedRoad, removeSelectedRoad, selectRoad } = latest.current;
+      const { draw, undo, redo, addingSideRoad, setAddingSideRoad, selectedRoad, removeSelectedRoad, selectRoad, putAway } = latest.current;
       if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea, [role=dialog]")) return;
       // Whatever is open over the site has the keys, wherever in it the last press was.
       if (document.querySelector("dialog[open]")) return;
@@ -247,7 +266,7 @@ function useKeys(s: Site) {
             ? redo
             : undo
           : e.key === "Escape"
-            ? () => (addingSideRoad ? setAddingSideRoad(false) : selectRoad(null))
+            ? (putAway ?? (() => (addingSideRoad ? setAddingSideRoad(false) : selectRoad(null))))
             : (e.key === "Delete" || e.key === "Backspace") && selectedRoad
               ? removeSelectedRoad
               : null;
@@ -317,7 +336,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
 }
 
 /** What to do on the map right now, with the buttons to do it. */
-function Hint({ s, saving }: { s: Site; saving: Saving }) {
+function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; showing: Showing; onPutAway: () => void }) {
   const { draw } = s;
   const n = draw.points.length;
   let text: React.ReactNode = null;
@@ -362,6 +381,14 @@ function Hint({ s, saving }: { s: Site; saving: Saving }) {
   } else if (s.roadProblem) {
     text = <span className="font-medium text-red">{s.roadProblem}</span>;
     buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
+  } else if (showing.on) {
+    text = <span className={showing.isWorking ? "working" : ""}>{showing.say}</span>;
+    buttons = (
+      <>
+        {showing.again && <Button onClick={showing.again}>Again</Button>}
+        <IconButton icon="close" label="Close" onClick={onPutAway} />
+      </>
+    );
   } else if (s.selectedRoad) {
     text = "Side road selected";
     buttons = (
@@ -463,6 +490,7 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
 
 /** As on a drawing: the figures that matter, always in the same corner. */
 function TitleBlock({ s, low }: { s: Site; low: boolean }) {
+  const change = useChange(s);
   if (!s.hasSite) {
     if (!low) return null;
     return (
@@ -476,8 +504,8 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   return (
     <dl className="select-none">
       <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
-        <Figure label="Homes" value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
-        <Figure label="Land value" value={land} words={s.needs !== null} working={s.isWorking} />
+        <Figure label="Homes" change={change && change.homes !== 0 ? signed(change.homes, String) : null} value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
+        <Figure label="Land value" change={change && Math.abs(change.land) >= 500 ? signed(change.land) : null} value={land} words={s.needs !== null} working={s.isWorking} />
       </div>
       <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
         <dt className="sr-only">Rules</dt>
@@ -490,10 +518,18 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   );
 }
 
-function Figure({ label, value, words = false, working }: { label: string; value: React.ReactNode; words?: boolean; working: boolean }) {
+/** `change` is what the last thing the user did was worth. Not coloured: fewer homes can be the better scheme. */
+function Figure({ label, change, value, words = false, working }: { label: string; change: string | null; value: React.ReactNode; words?: boolean; working: boolean }) {
   return (
     <div className="px-5 py-2 md:py-3">
-      <dt className="text-xs text-ink-2 md:text-sm">{label}</dt>
+      <dt className="flex items-baseline justify-between gap-2 text-xs text-ink-2 md:text-sm">
+        {label}
+        {change && (
+          <span title="From your last change" className="arrives font-semibold text-ink">
+            {change}
+          </span>
+        )}
+      </dt>
       <dd className={`truncate ${words ? "text-base/6 font-semibold md:text-base/7" : "wide text-xl leading-tight font-bold md:text-2xl"} ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
     </div>
   );

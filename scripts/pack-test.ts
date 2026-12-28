@@ -15,7 +15,8 @@ import { joinUp, siteDxf } from "../src/lib/pack/dxf";
 import { needsOf } from "../src/lib/pack/needs";
 import { plotRows } from "../src/lib/pack/schedule";
 import { fallOf, gradesOf, sectionsOf } from "../src/lib/pack/sections";
-import { nearestBacks, standardsOf } from "../src/lib/pack/standards";
+import { nearestBacks } from "../src/lib/measure";
+import { standardsOf } from "../src/lib/pack/standards";
 import { contourStep, contoursIn } from "../src/map/contours";
 
 let passed = 0;
@@ -120,7 +121,7 @@ for (const file of ["fern-rise-neyland", "gibbas-way-pembroke", "beaconing-field
           break;
         }
     }
-    const said = nearestBacks(layout);
+    const said = nearestBacks(layout)?.m ?? null;
     if (near < 40) assert.ok(said !== null && said <= near + 0.2 && said >= 20.9, `${said} but a ray finds ${near}`);
   });
 

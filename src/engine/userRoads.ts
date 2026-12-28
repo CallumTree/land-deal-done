@@ -39,11 +39,12 @@ export interface CheckedRoads {
 
 /**
  * Does this road need a turning circle? Vehicles may reverse up to 20m
- * (Manual for Streets 6.7.2), measured from the kerb of the last road it
- * meets: the one it leaves, or a side road further along that they can turn in (`turnsOn`).
+ * (Manual for Streets 6.7.2), measured from the kerb of the last road they
+ * can turn in (`turnsOn`), or for a side road the one it leaves, if they can
+ * turn there (`turnsWhereItLeaves`).
  */
-export function needsTurningCircle(isSideRoad: boolean, lengthM: number, turnsAt: number[]): boolean {
-  const lastJunction = Math.max(isSideRoad ? 0 : -1, ...turnsAt);
+export function needsTurningCircle(turnsAtStart: boolean, lengthM: number, turnsAt: number[]): boolean {
+  const lastJunction = Math.max(turnsAtStart ? 0 : -1, ...turnsAt);
   return lastJunction < 0 || lengthM * (1 - lastJunction) - HALF_ROAD > rules.MAX_REVERSE_M;
 }
 
@@ -53,6 +54,28 @@ export function needsTurningCircle(isSideRoad: boolean, lengthM: number, turnsAt
  * choice), so the whole lorry can back into it.
  */
 export const turnsOn = (i: number, sideRoads: SideRoad[], paths: BNGPoint[][]): number[] => sideRoads.filter((s, k) => s.from === i && pathLength(paths[k + 1]) >= HEAD - 1e-6).map((s) => s.at);
+
+/**
+ * Can a lorry that has gone up side road `k` back out and turn where it
+ * leaves? Only with room to pull past the junction. Where the road before it
+ * just ends there, it's a bend, and there's nowhere to turn, unless another
+ * road goes off the other way.
+ */
+export function turnsWhereItLeaves(k: number, sideRoads: SideRoad[], paths: BNGPoint[][]): boolean {
+  const { from, at } = sideRoads[k];
+  const parent = paths[from];
+  if (!parent) return false;
+  const total = pathLength(parent);
+  if ((1 - at) * total >= rules.PAST_JUNCTION_M - 1e-6) return true;
+  // The end of the road before it is close by: a turning circle there will do.
+  if (needsTurningCircle(from > 0 && turnsWhereItLeaves(from - 1, sideRoads, paths), total, turnsOn(from, sideRoads, paths))) return true;
+  const { dir } = pathAt(parent, at * total);
+  const side = (path: BNGPoint[]) => {
+    const off = pathAt(path, 0).dir;
+    return dir[0] * off[1] - dir[1] * off[0] > 0;
+  };
+  return sideRoads.some((s, o) => o !== k && s.from === from && Math.abs(s.at - at) * total < 1 && side(paths[o + 1]) !== side(paths[k + 1]));
+}
 
 /** The first rule any hand-placed road breaks, in plain English, or where its turning circles can go. */
 export function checkRoads(
@@ -82,8 +105,8 @@ export function checkRoads(
   /** A road that hasn't moved can only be spoiled by one that has. */
   function newlyInTheWay(i: number): string | null {
     const end = paths[i][paths[i].length - 1];
-    // Its own side roads count wherever they are: a lorry may have been turning in one.
-    const near = paths.some((other, j) => !still(j) && ((j > 0 && sideRoads[j - 1].from === i) || (j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
+    // Its own side roads count wherever they are, and so does the road it leaves: a lorry may have been turning there.
+    const near = paths.some((other, j) => !still(j) && ((j > 0 && sideRoads[j - 1].from === i) || (i > 0 && sideRoads[i - 1].from === j) || (i > 0 && j > 0 && sideRoads[j - 1].from === sideRoads[i - 1].from) || (j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
     return near ? roadFault(i) : null;
   }
 
@@ -126,7 +149,7 @@ export function checkRoads(
     }
     for (let j = 0; j < i; j++) if (roadsCollide(i, j)) return `${The} runs into another road here.`;
 
-    if (turningLater || !needsTurningCircle(side !== null, lengthM, turnsOn(i, sideRoads, paths))) headChoices.push(null);
+    if (turningLater || !needsTurningCircle(side !== null && turnsWhereItLeaves(i - 1, sideRoads, paths), lengthM, turnsOn(i, sideRoads, paths))) headChoices.push(null);
     else {
       const choices: BNGPolygon[] = [];
       for (const sq of headPositions(path)) {
@@ -263,13 +286,15 @@ function staysOnSiteFrom(path: BNGPoint[], boundary: BNGPolygon, edge: readonly 
   return { ok: !poked, hugsEdge: false };
 }
 
-/** Squares over the road's last stretch, centred first, then slid to either side. */
+/** Squares over the road's last stretch, nearly in the middle first, then slid to either side. */
 function headPositions(path: BNGPoint[]): BNGPolygon[] {
   const end = path[path.length - 1];
   const { dir } = pathAt(path, pathLength(path));
   const n: BNGPoint = [-dir[1], dir[0]];
   const at = (x: number, back: number): BNGPoint => geo.add(end, geo.add(geo.scale(n, x), geo.scale(dir, -back)));
-  return [0, HEAD / 2, -HEAD / 2, 2, -2, 4, -4, 6, -6].map((o) => [
+  // Never dead centre: a lorry can only just turn there in three moves, and a
+  // little to its right gives it room to spare (`npm run test:lorry`).
+  return [-1.5, HEAD / 2, -HEAD / 2, 2, -2, 4, -4, 6, -6].map((o) => [
     at(o - HEAD / 2, HEAD),
     at(o + HEAD / 2, HEAD),
     at(o + HEAD / 2, 0),

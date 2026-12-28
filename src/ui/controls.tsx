@@ -103,13 +103,11 @@ export function NumberInput({ id, label, value, fallback, prefix, suffix, min, m
   useEffect(() => setText(inWords(shown)), [shown]);
   const commit = () => {
     const n = Number(text.replace(/[£,%\s]/g, ""));
-    if (text.trim() === "" || !Number.isFinite(n)) {
-      setText(inWords(fallback));
-      return onCommit(null);
-    }
-    const kept = Math.min(max, Math.max(min, n));
-    setText(inWords(kept));
-    onCommit(kept === fallback ? null : kept);
+    const kept = text.trim() === "" || !Number.isFinite(n) ? null : Math.min(max, Math.max(min, n));
+    setText(inWords(kept ?? fallback));
+    const next = kept === fallback ? null : kept;
+    // Leaving the box after pressing Enter isn't a second change, or Undo would need pressing twice.
+    if (next !== value) onCommit(next);
   };
   return (
     <span className="flex h-9 w-36 shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
@@ -182,6 +180,29 @@ export function Line({ label, children, note }: { label: ReactNode; children: Re
         {note && <span className="block font-normal text-ink-2">{note}</span>}
       </dd>
     </div>
+  );
+}
+
+/** A title and a figure. With `onLook` it's a button, and the plan shows where the figure comes from. */
+export function FigureRow({ title, figure, verdict, looking = false, icon = "look", onLook }: { title: string; figure: ReactNode; verdict?: Verdict; looking?: boolean; icon?: IconName; onLook?: () => void }) {
+  const inside = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        {verdict && <VerdictMark verdict={verdict} />}
+        <span className="truncate">{title}</span>
+        {onLook && <Icon name={icon} className="text-blue" />}
+      </span>
+      <span data-figure className="font-medium whitespace-nowrap">
+        {figure}
+      </span>
+    </>
+  );
+  const look = "flex items-center justify-between gap-4";
+  if (!onLook) return <div className={`${look} py-1 pointer-coarse:min-h-9`}>{inside}</div>;
+  return (
+    <button type="button" aria-pressed={looking} title="Show it on the plan" onClick={onLook} className={`${look} -mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left transition-colors pointer-coarse:min-h-9 ${looking ? "bg-blue-soft" : "hover:bg-well"}`}>
+      {inside}
+    </button>
   );
 }
 

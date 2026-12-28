@@ -189,7 +189,7 @@ await test("the full appraisal is the Costs tab with every line in it: it adds u
   await settled(page);
   await page.getByRole("tab", { name: "Costs" }).click();
   const pounds = (t: string) => Number(t.replace("−", "-").replace(/[£,]/g, ""));
-  const short = await page.locator("#panel dl dd").allInnerTexts();
+  const short = await page.locator("#panel [data-figure]").allInnerTexts();
   const figures = short.map(pounds).filter((n) => Number.isFinite(n));
   const total = figures.pop()!;
   assert.equal(figures.reduce((t, n) => t + n, 0), total);
@@ -205,6 +205,99 @@ await test("the full appraisal is the Costs tab with every line in it: it adds u
   assert.equal(await last(), all);
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
+});
+
+/** How many pixels the answer to a question is painting on the map. */
+const answering = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>(".site-answer canvas");
+    if (!c?.width) return 0;
+    const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+    let n = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) n++;
+    return n;
+  });
+
+await test("tap a cost and the plan shows what it pays for; Escape, another tab or a change puts it away", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  assert.equal(await answering(page), 0);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  const sales = page.getByRole("button", { name: /^Sales/ });
+  await sales.click();
+  await page.getByText(/^£\d+k to £\d+k a home/).waitFor();
+  assert.equal(await sales.getAttribute("aria-pressed"), "true");
+  await page.waitForTimeout(1200);
+  assert.ok((await answering(page)) > 20_000, "nothing on the plan changed");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  assert.equal(await sales.getAttribute("aria-pressed"), "false");
+  assert.equal(await answering(page), 0);
+  await page.getByRole("button", { name: /^Roads and outside works/ }).click();
+  await page.getByText(/^\d+ m of new road, plus/).waitFor();
+  await page.getByRole("tab", { name: "Design" }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await answering(page), 0);
+  // Contributions, fees and profit aren't on the drawing, so there's nothing to press.
+  await page.getByRole("tab", { name: "Costs" }).click();
+  assert.equal(await page.getByRole("button", { name: /^(Council contributions|Fees|Finance|Profit)/ }).count(), 0);
+});
+
+await test("a rule says its number, and the tape measure goes to the tightest spot and back", async (page) => {
+  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await designed(page);
+  await settled(page);
+  const scale = () => page.evaluate(() => document.querySelector("main")!.innerText.match(/(\d+) m\b/)?.[1]);
+  const wide = await scale();
+  const row = page.getByRole("button", { name: /Between backs/ });
+  const m = Number(/([\d.]+) m/.exec(await row.innerText())![1]);
+  assert.ok(m >= 21, `${m} m between backs`);
+  await row.click();
+  await page.getByText(`The closest two backs are ${m.toFixed(1)} m apart. Councils usually ask for 21 m`).waitFor();
+  await page.waitForTimeout(1300);
+  assert.notEqual(await scale(), wide, "the map didn't go in for a closer look");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(900);
+  assert.equal(await scale(), wide, "the map didn't come back");
+});
+
+await test("the bin lorry goes round, comes back and says how many moves; a better design waits until it's done", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  const fit = await homes(page);
+  await page.getByRole("button", { name: "Send a bin lorry round" }).click();
+  await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
+  await page.getByText("A bin lorry gets round every road and turns in 3 moves").waitFor({ timeout: 40_000 });
+  assert.equal(await homes(page), fit);
+  assert.match(await page.getByRole("button", { name: /Met Bin lorry/ }).innerText(), /3 moves/);
+  await page.getByRole("button", { name: "Again" }).click();
+  await page.getByText("The bin lorry is on its round").waitFor();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await answering(page), 0);
+});
+
+await test("a change says what it was worth, and a better design turning up doesn't", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  const worth = page.getByTitle("From your last change");
+  assert.equal(await worth.count(), 0);
+  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  assert.equal(await worth.count(), 0);
+  await page.getByRole("tab", { name: "Costs" }).click();
+  await page.getByLabel("Sale price").fill("3500");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  assert.match(await worth.innerText(), /^\+£/);
+  // One press of Undo puts it back, straight from the box.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(200);
+  assert.match(await worth.innerText(), /^−£/);
+  await worth.waitFor({ state: "detached", timeout: 10_000 });
 });
 
 await test("undo and redo", async (page) => {
@@ -572,13 +665,14 @@ await test("the planning pack: every sheet on its own paper, drawn to the scale 
   for (const heading of ["Homes and parking", "Rules, and what this does", "Found on the land", "Still to get before you apply"]) await page.getByRole("heading", { name: heading, exact: true }).waitFor();
   const said = await page.locator("[data-report]").innerText();
   assert.doesNotMatch(said.replace(/£2,500 to £7,000|£4,750/g, ""), /£/, "a price in the council's pack");
+  await page.getByText("A bin lorry gets round every road and turns in 3 moves", { exact: false }).first().waitFor({ timeout: 30_000 });
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
   const sheets = pdf.match(/\/Type\s*\/Page[^s]/g)!.length;
   assert.equal(sheets, Number(/1 of (\d+)/.exec(said)![1]), "a sheet runs over");
   assert.ok(new Set(pdf.match(/\/MediaBox\s*\[[^\]]+\]/g)).size >= 2, "every sheet came out the same size");
   // A millimetre on the paper is what the scale says it is on the ground.
   await page.emulateMedia({ media: "print" });
-  for (const name of ["Location plan", "Proposed layout", "Levels"]) {
+  for (const name of ["Location plan", "Proposed layout", "Bin lorry", "Levels"]) {
     const got = await page.getByRole("img", { name, exact: true }).evaluate((svg) => {
       const scale = Number(/1:([\d,]+) at/.exec(svg.closest("section")!.innerText)![1].replace(/,/g, ""));
       const view = (svg as SVGSVGElement).viewBox.baseVal;
@@ -648,6 +742,10 @@ await test("somebody who has asked for less movement gets the design straight aw
   await designed(page);
   assert.equal(await page.evaluate(() => document.querySelector("[data-rolling]") !== null), false);
   assert.ok((await homes(page)) > 0);
+  // The bin lorry has already been.
+  await page.getByRole("button", { name: "Send a bin lorry round" }).click();
+  await page.getByText("Working out every turn").waitFor({ state: "detached", timeout: 30_000 });
+  await page.getByRole("button", { name: "Again" }).waitFor({ timeout: 1500 });
 });
 
 await test("a browser that can't draw 3D says so and carries on", async (page) => {
@@ -672,6 +770,16 @@ await test("phone: open a site, pull the panel up by its tabs, tap the map to pu
   await page.waitForTimeout(500);
   assert.equal(Math.round(await top()), Math.round(low));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  // Asking the plan something gets the panel out of the way, and closing it brings the panel back.
+  await page.getByRole("tab", { name: "Costs" }).tap();
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: /^Building/ }).tap();
+  await page.getByText(/m² of homes at £/).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(Math.round(await top()), Math.round(low));
+  await page.getByRole("button", { name: "Close", exact: true }).tap();
+  await page.waitForTimeout(500);
+  assert.ok((await top()) < low - 100, "the panel should come back up");
 }, { phone: true });
 
 // --- Accounts ---

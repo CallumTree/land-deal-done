@@ -157,20 +157,39 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   report("user-roads", "Roads kept exactly as drawn", moved);
   if (roads.length !== sides.length + 1) return results;
 
-  /** How far a lorry would have to reverse: from the end of the road back to the last place it can turn: another road at least 16m long. The whole way for a road from outside with none. */
   const lineM = (i: number) => segments(lines[i]).reduce((sum, [a, b]) => sum + dist(a, b), 0);
-  const deadEndM = (i: number) => {
-    const total = lineM(i);
-    let last = comesInAt[i] ? -Infinity : 0;
+  /** Every road that starts on road `i`: how far along, and on which side. */
+  const leaving = (i: number) => {
+    const met: { j: number; m: number; left: boolean }[] = [];
     lines.forEach((other, j) => {
-      if (j === i || comesInAt[j] || toLine(other[0], lines[i]) > 0.02 || lineM(j) < HEAD - 1e-6) return;
+      if (j === i || comesInAt[j] || toLine(other[0], lines[i]) > 0.02) return;
+      // Its parent is the one it was drawn from, not another road that happens to start at the same spot.
+      if (j > 0 && sides[j - 1].from !== i) return;
       let before = 0;
       for (const [a, b] of segments(lines[i])) {
-        if (geo.distancePointToSegment(other[0], a, b) <= 0.02) last = Math.max(last, before + dist(a, other[0]));
+        if (geo.distancePointToSegment(other[0], a, b) <= 0.02) met.push({ j, m: before + dist(a, other[0]), left: (b[0] - a[0]) * (other[1][1] - other[0][1]) - (b[1] - a[1]) * (other[1][0] - other[0][0]) > 0 });
         before += dist(a, b);
       }
     });
-    // A side road's own start is where it leaves, not a junction further along.
+    return met;
+  };
+  /**
+   * How far a lorry would have to reverse: from the end of the road back to the last place it can turn. That's another road
+   * at least 16m long, or the road it leaves. But where that road stops within 13m of the junction there's only a bend, unless
+   * another goes off the other way or it has a turning circle of its own at the end. The whole way for a road from outside with none.
+   */
+  const deadEndM = (i: number): number => {
+    const total = lineM(i);
+    let last = -Infinity;
+    if (!comesInAt[i]) {
+      const parent = sides[i - 1].from;
+      const met = leaving(parent);
+      const mine = met.find((o) => o.j === i);
+      if (!mine) return Infinity;
+      const past = lineM(parent) - mine.m;
+      if (past >= 12.99 || met.some((o) => o.left !== mine.left && Math.abs(o.m - mine.m) < 1.01) || deadEndM(parent) - HALF > rules.MAX_REVERSE_M) last = 0;
+    }
+    for (const { j, m } of leaving(i)) if (lineM(j) >= HEAD - 1e-6) last = Math.max(last, m);
     return total - last;
   };
 

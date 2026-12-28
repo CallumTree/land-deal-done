@@ -19,6 +19,8 @@ export interface DrawingInputs {
   broken?: number;
   /** Something is being dragged: leave out what takes longest and is seen least. */
   quick?: boolean;
+  /** Homes to leave a gap for, by plot. */
+  leaveOut?: (plotId: string) => boolean;
 }
 
 /** Spaces each home was given. */
@@ -41,7 +43,7 @@ export function plotNumbers(layout: LayoutResult): Map<string, number> {
   return new Map(placed.map((p, i) => [p.id, i + 1]));
 }
 
-export function drawSite({ boundary, layout, zones, roadLines, lit, broken = -1, quick = false }: DrawingInputs): Drawing {
+export function drawSite({ boundary, layout, zones, roadLines, lit, broken = -1, quick = false, leaveOut }: DrawingInputs): Drawing {
   const d = newDrawing();
   d.coarse = quick;
   if (boundary.length < 3) return d;
@@ -62,6 +64,7 @@ export function drawSite({ boundary, layout, zones, roadLines, lit, broken = -1,
     // Numbers chase each other about mid-drag, so they wait until it is let go.
     const numbers = quick ? null : plotNumbers(layout);
     layout.plots.forEach((p) => {
+      if (leaveOut?.(p.id)) return;
       drawPlot(d, p, spaces);
       if (!numbers) return;
       const f = frameOf(p);

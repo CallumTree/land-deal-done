@@ -337,7 +337,9 @@ export function useSite() {
   const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
   /** What a driver pulling out can see each way. */
   const viewOut = useMemo(() => (roadsNear.shapes && entranceShown && !isDragging ? entranceView(entranceShown, boundary, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown, boundary, isDragging]);
-  const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting || isWaitingForGround ? null : entranceShown, inputs, isDragging });
+  /** The drawing has been asked something, so the design on it stays put. */
+  const [isAsked, setIsAsked] = useState(false);
+  const live = useLiveLayout({ boundary, entrance: roadsNear.isWaiting || isWaitingForGround ? null : entranceShown, inputs, isDragging, isLooking: isAsked });
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
 
@@ -585,7 +587,11 @@ export function useSite() {
     tightPlotIds,
     noHomesReason,
     isWorking,
+    /** The design on screen is a proper answer, so its figures can be compared. */
+    isProper: live.isProper,
     isImproving: live.isImproving,
+    /** Keep this design on screen, even if a better one turns up. */
+    holdStill: setIsAsked,
     error: live.error,
     retry: live.retry,
     options,

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { generateLayout, geo } from "../src/engine";
 import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
-import { ARRIVAL_MS, arrivalOf } from "../src/map/drawing/arrival";
+import { ARRIVAL_MS, arrivalOf, CHANGE_MS, changeOf } from "../src/map/drawing/arrival";
 import { frameOf, furnish } from "../src/map/drawing/homes";
 import { treesOn, type ClearLand } from "../src/map/drawing/land";
 import { svgParts } from "../src/map/drawing/paint";
@@ -94,6 +94,27 @@ for (const id of SITES) {
       }
     console.log(`PASS  ${id}${garages ? " with garages" : ""}: ${layout.plots.length} homes, ${trees.length} trees`);
   }
+}
+
+// From one design to the next, only what changed moves, and it ends as the drawing the map shows.
+{
+  const s = JSON.parse(readFileSync("test-sites/gibbas-way-pembroke.json", "utf8"));
+  const design = (tries: number) => generateLayout(s.boundaryBng, s.entranceBng, { ...s.inputs, effort: { tries, timeBudgetMs: Infinity } }).layout;
+  const was = design(150);
+  const next = { ...was, plots: was.plots.slice(0, -3) };
+  const inputs = (layout: typeof was) => ({ boundary: s.boundaryBng, layout, zones: [] });
+  assert.equal(changeOf(was, inputs({ ...was }), s.entranceBng), null, "nothing changed, so nothing should move");
+  assert.equal(changeOf(was, inputs(next), s.entranceBng), null, "homes that go just go");
+  const back = changeOf(next, inputs(was), s.entranceBng)!;
+  const gone = was.plots.slice(-3).map((p) => p.id).sort();
+  const landed = new Set<string>();
+  for (let t = 0; t <= CHANGE_MS; t += 20) for (const l of back.at(t).landing) landed.add(l.id);
+  assert.deepEqual([...landed].sort(), gone, "only the homes that came back should land");
+  assert.ok(back.at(CHANGE_MS).landing.every((l) => l.done === 1));
+  const other = design(700);
+  const all = changeOf(was, inputs(other), s.entranceBng);
+  assert.ok(all && all.at(CHANGE_MS).landing.length > 0 && all.at(CHANGE_MS).landing.length <= other.plots.length);
+  console.log("PASS  only what changed moves");
 }
 
 // The same layout is drawn the same way every time, or it would flicker.

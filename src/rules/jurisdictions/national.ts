@@ -128,6 +128,8 @@ export const PAVEMENT_WIDTH_M = s(2, "Manual for Streets (DfT, 2007), para 6.3.2
 export const MIN_BEND_RADIUS_M = s(20, "York and Herefordshire highway design guides — minimum centreline radius for a 5.5m, 20mph minor access road");
 /** Vehicles shouldn't have to reverse further than this. */
 export const MAX_REVERSE_M = s(20, "Manual for Streets (DfT, 2007), para 6.7.2 and 6.8.3");
+/** How far a road has to carry on past a side road, from the middle of the junction, before a bin lorry can pull past, back in and drive out. */
+export const PAST_JUNCTION_M = s(13, "Our own test: an 11.2m refuse lorry driven at junctions from 60° to 90° (src/lib/lorry). Less than 9m and it can’t turn at all; from 13m it takes three moves");
 /** Sharpest angle a side road may leave at. */
 export const MIN_JUNCTION_ANGLE_DEG: Sourced<number> = { value: 60, source: UNSOURCED };
 export const TURNING_HEAD_DIAMETER_M = s(16, "Manual for Streets (DfT, 2007) — commonly cited minimum turning circle");

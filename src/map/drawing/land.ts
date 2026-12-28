@@ -8,7 +8,7 @@ import { distanceToPath, nearestOnPath, pathLength, roadOutline } from "@/engine
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { greenShapes } from "../greens";
 import { drawTree, frameOf } from "./homes";
-import { chance, put, type Drawing } from "./shapes";
+import { chance, newDrawing, put, type Drawing } from "./shapes";
 
 /** Radius of the kerb where two roads meet, m. */
 const CORNER_M = 4;
@@ -139,6 +139,21 @@ export function drawRoads(d: Drawing, layout: LayoutResult | null, roads: RoadLi
   for (const c of corners) tarmac(c.ring, c.road);
   for (const b of bends) tarmac(discOf(b.at, widthM / 2), b.road);
   circles.forEach((c, i) => tarmac(c, lines.findIndex((l) => Math.hypot(l[l.length - 1][0] - heads[i][0], l[l.length - 1][1] - heads[i][1]) < 12)));
+}
+
+/**
+ * The roads exactly as they're drawn, for anything that has to match them: rounded corners, bends and turning places included.
+ * With the site, pavements stop at the red line and at homes. A hole in one runs the other way round.
+ */
+export function roadShapes(layout: LayoutResult, site?: BNGPolygon): { tarmac: BNGPolygon[]; pavement: BNGPolygon[]; joins: BNGPolygon[] } {
+  const like = layout.roads[0];
+  if (!like) return { tarmac: [], pavement: [], joins: [] };
+  const d = newDrawing();
+  const lines = layout.roads.map((r) => r.centerlineBng).filter((l) => l.length > 1);
+  drawRoads(d, layout, { lines, widthM: like.widthM, pavementM: like.pavementWidthM }, site ?? [], [], !site);
+  const tarmac = d.shapes.get("road") ?? [];
+  // The roads themselves go down first, one shape each. What's after them is where they meet, bend and end.
+  return { tarmac, pavement: d.shapes.get("pavement") ?? [], joins: tarmac.slice(lines.length) };
 }
 
 /** The part of a polygon on the left of a line through `p` running along `dir`. */
