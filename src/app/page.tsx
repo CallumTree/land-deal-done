@@ -17,13 +17,13 @@ export const metadata: Metadata = {
 const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+location.hash)`;
 
 /**
- * Same land and the same mix of homes as the real plan, run 24 December
+ * Same land and the same mix of homes as the real plan, run 28 December
  * 2026 with scripts/own-mix.ts. Run it again after any change to the engine.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 120, note: "Its 10 flats are left out, and stand on some of the land" },
-  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 88 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 54, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 124, note: "Its 10 flats are left out, and stand on some of the land" },
+  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 84 },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 56, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
