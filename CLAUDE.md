@@ -227,6 +227,7 @@ Run 28 Dec 2026 after the bin lorry's two fixes, 0 checker failures. "Likely sch
 - **Bungalows don't yet go beside the neighbours' houses on purpose,** which is where architects put them. The building shapes come with `/api/roads`, so the engine could be told.
 - The front page pictures (`src/front/plan.json`) were made before bungalows were kept together. Make them again once the logo is settled.
 - A semi can end up standing alone when its other half doesn't fit.
+- A row of six terraces started when one more was due leaves four or five too many of that type (10 where 5 were asked for, on Beaconing Fields). The fix is to stop a row at what's due.
 - Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
 - Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.
 - The green isn't placed at the low point, where drainage needs it.
