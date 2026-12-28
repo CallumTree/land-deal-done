@@ -424,8 +424,13 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
     const close = (k: number) => {
       if (run && run.heights.length > 0) {
         const heightM = run.heights.reduce((s, h) => s + h, 0) / run.heights.length;
-        walls.push({ a: onLand(along(run.from)), b: onLand(along(k)), heightM, tallestM: Math.max(...run.heights) });
-        wallM2 += (heightM * run.heights.length * long) / n;
+        const [a, b] = [onLand(along(run.from)), onLand(along(k))];
+        const longM = geo.length(geo.sub(b, a));
+        // Round a bend that pokes over the line, several short pieces can come down to one spot on it.
+        if (longM > 0.1) {
+          walls.push({ a, b, heightM, tallestM: Math.max(...run.heights) });
+          wallM2 += heightM * longM;
+        }
       }
       run = null;
     };

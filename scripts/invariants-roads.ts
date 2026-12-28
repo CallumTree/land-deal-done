@@ -201,9 +201,9 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const accessAt = (at: BNGPoint) => boundary
     .map((a, i) => [a, boundary[(i + 1) % boundary.length]])
     .filter(([a, b]) => geo.distancePointToSegment(at, a, b) <= 0.5);
-  const acrossAccess = (q: BNGPoint, [a, b]: BNGPoint[]) => {
+  const acrossAccess = (q: BNGPoint, [a, b]: BNGPoint[], slackM: number) => {
     const left = ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b);
-    return (clockwise ? left : -left) > -0.05;
+    return (clockwise ? left : -left) > -slackM;
   };
   for (const at of comesInAt) {
     const onEdge = at ? Math.min(...boundary.map((a, i) => geo.distancePointToSegment(at, a, boundary[(i + 1) % boundary.length]))) : 0;
@@ -221,7 +221,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     // Kerbs on site; the main road's mouth may be skewed for one road width.
     // On a corner either edge may be the access, but only one of them: both kerbs are judged against the same one.
     let latest = 0; // how far in the slower kerb gets before it is on site
-    const outsideFrom = (edge: BNGPoint[] | null) => {
+    // A quarter of a metre sideways into the land next door is within the accuracy of any map, so it may be refused but needn't be.
+    const outsideFrom = (edge: BNGPoint[] | null, slackM: number) => {
       let outside = 0;
       for (const x of [-HALF, 0, HALF]) {
         let entered = false;
@@ -232,21 +233,28 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
           const inside = geo.pointInPolygon(q, boundary);
           if (inside && !entered) latest = Math.max(latest, along);
           entered ||= inside;
-          run = inside || (!entered && along <= rules.ROAD_WIDTH_M && edge && acrossAccess(q, edge)) ? 0 : run + 0.1;
+          run = inside || (!entered && along <= rules.ROAD_WIDTH_M && edge && acrossAccess(q, edge, slackM)) ? 0 : run + 0.1;
           outside = Math.max(outside, run);
         }
         if (!entered) outside = Infinity;
       }
       return outside;
     };
-    const outside = Math.min(...(access.length > 0 ? access : [null]).map(outsideFrom));
+    const outside = Math.min(...(access.length > 0 ? access : [null]).map((e) => outsideFrom(e, 0.05)));
+    const surelyOutside = Math.min(...(access.length > 0 ? access : [null]).map((e) => outsideFrom(e, 0.26)));
+    // Where a bend is drawn in short straights, the outer kerb goes furthest at the joints, which the walk steps past.
+    const joints = segments(line).slice(1).some(([p, b], k) => {
+      const [u, v] = [geo.normalize(geo.sub(p, line[k])), geo.normalize(geo.sub(b, p))];
+      const mid = geo.normalize(geo.add(u, v));
+      return [-HALF, HALF].some((x) => !geo.pointInPolygon([p[0] - (mid[1] * x) / geo.dot(mid, v), p[1] + (mid[0] * x) / geo.dot(mid, v)], boundary));
+    });
     const poke = boundary.some((c) => {
       const near = w.reduce((a, b) => (dist(a.p, c) < dist(b.p, c) ? a : b));
       return near.along > rules.ROAD_WIDTH_M - 0.5 && near.along < lengthM - 0.01 && toLine(c, line) < HALF - 0.2;
     });
     // The engine measures along the kerb, this along the centreline: on a bend the outer kerb is up to a seventh longer.
     if (inAt && latest > rules.ROAD_WIDTH_M * 0.85) fault(/outside the site|along the edge/, false, `${which} takes ${latest.toFixed(1)}m to get on site`);
-    if (outside > 0 || poke) fault(/outside the site|along the edge/, outside > 0.41, `${which} leaves the site`);
+    if (outside > 0 || poke || joints) fault(/outside the site|along the edge/, surelyOutside > 0.41, `${which} leaves the site`);
 
     // Room to walk beside it: 2m clear on one side or the other, past the mouth.
     const sideClear = ({ p, dir }: Walk, x: number) => geo.pointInPolygon([p[0] - dir[1] * x, p[1] + dir[0] * x], boundary);

@@ -43,6 +43,10 @@ good("a short side road needs no turning circle", addSideRoad(straight, 0, 0.6, 
 const circles = (sideM: number) => run(addSideRoad({ ...straight, end: at(80, 135) }, 0, 120 / 135, at(80 + sideM, 120))).layout.turningHeadsBng?.length;
 check("no turning circle just past a side road a lorry can turn in", circles(20) === 0, `${circles(20)} circles`);
 check("...but a stub too short for one doesn't count", circles(12) === 1, `${circles(12)} circles`);
+// Found by driving one (28 Dec 2026): where a road all but ends in a short side road there's only a bend, so the side road needs somewhere to turn.
+const turning = (pastM: number) => run(addSideRoad({ ...straight, end: at(80, 100 + pastM) }, 0, 100 / (100 + pastM), at(98, 100))).layout.turningHeadsBng?.length;
+check("a short side road off the end of a road gets a turning circle", turning(3) === 1, `${turning(3)} circles`);
+check("...and one with room to pull past it doesn't", turning(15) === 0, `${turning(15)} circles`);
 console.log(`      homes: straight ${plain}, bent ${bent}, one side road ${oneSide}, two ${twoSides}`);
 
 const zone = { polygon: [at(100, 80), at(110, 80), at(110, 90), at(100, 90)], label: "x", hardness: "hard" as const, reason: "choice" as const, bars: "everything" as const };

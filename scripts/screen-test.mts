@@ -798,6 +798,8 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
   await test("save: sign in on the spot, and it opens the same on another computer", async (page) => {
     await page.getByRole("button", { name: /Fern Rise/ }).click();
     await designed(page);
+    // A better design turning up here would be saved while the other computer is looking.
+    await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
     await settled(page);
     await page.getByRole("button", { name: "Save" }).click();
     await signIn(page);
