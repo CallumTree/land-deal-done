@@ -233,15 +233,13 @@ export interface EngineInputs {
    * all — identical behaviour to before this field existed.
    */
   restrictions?: Restriction[];
-  /**
-   * A second place a road may come in, on the boundary. The engine uses it
-   * only if that gives a better layout. It can't tell where the public
-   * road is, so it never makes one up.
-   */
+  /** A second place a road comes in, on the boundary. With no roads placed by hand, the engine uses it only if that gives a better layout. */
   secondEntrance?: BNGPoint;
+  /** Places a real road meets the red line, where a second way in could go. The engine picks one, or none. It never makes one up. */
+  otherWaysIn?: BNGPoint[];
   /**
    * The far end of a road the user has placed by hand: one straight road
-   * from the entrance to exactly this point, turning circle included.
+   * from the entrance to exactly this point, turning bay included.
    * The engine never moves it. If the position breaks a rule, the result
    * has no homes, the road as placed, and a plain reason
    * (Metrics.zeroHomesCause "road-breaks-rule"). Omit to let the engine
@@ -254,19 +252,22 @@ export interface EngineInputs {
   sideRoads?: SideRoad[];
 }
 
-/** A side road placed by hand, dead-ending at `end`. */
+/** A side road: a dead end at `end`, or a way through to another road. */
 export interface SideRoad {
   /** The road it leaves: 0 = the main road, n = the nth side road, always an earlier one. SECOND_ENTRANCE (-1) = none: it comes in from outside at EngineInputs.secondEntrance. */
   from: number;
   /** How far along that road it leaves, 0 to 1. */
   at: number;
+  /** Where it stops. When it `joins` another road, that road decides, and this is only where that came to. */
   end: BNGPoint;
   /** A point the middle of the road bends through; none = straight. */
   bend?: BNGPoint;
+  /** The road its far end runs into, and how far along that is, 0 to 1. Never one that leaves this road, directly or by way of others. */
+  joins?: { road: number; at: number };
 }
 
 /** Roads exactly as EngineInputs takes them, so a design can be handed straight back to be dragged or shared. */
-export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInputs, "roadBend" | "sideRoads">;
+export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInputs, "roadBend" | "sideRoads" | "secondEntrance">;
 
 /** One of the engine's own road designs. */
 export interface DesignOption {
@@ -314,7 +315,7 @@ export interface LayoutResult {
   plots: PlacedPlot[];
   roads: RoadSegment[];
   parkingSpacesBng: BNGPoint[];
-  /** The turning circle's square at each road's dead end. Absent for layouts whose circles aren't drawn (branching spurs). */
+  /** The turning bay at each dead end that needs one. Its first two corners are on the middle of the road: see turningBay.ts. */
   turningHeadsBng?: BNGPolygon[];
   /** Land kept as open space on purpose: the green first, then any plots given up for it. */
   greensBng?: BNGPolygon[];

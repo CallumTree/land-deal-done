@@ -32,7 +32,7 @@ for (const [name, out, words] of [
   ["a road pointing out of the site", run([200040, 199950]), "outside the site"],
   ["a road along the edge", run([200079, 200004]), "along the edge"],
   ["a road too short to turn in", run([200040, 200010]), "too short"],
-  ["a road with no room to turn", generateLayout([[200000, 200000], [200014, 200000], [200014, 200120], [200000, 200120]], [200007, 200000], { roadEnd: [200007, 200100] }), "turning circle"],
+  ["a road with no room to turn", generateLayout([[200000, 200000], [200014, 200000], [200014, 200120], [200000, 200120]], [200007, 200000], { roadEnd: [200007, 200100] }), "turning bay"],
   ["a road across “Nothing here” land", run([200040, 200100], { restrictions: [nothingHere] }), "Nothing here"],
   ["a road that no longer starts on the boundary", run([200040, 200100], {}, [200040, 200005]), "no longer starts on the boundary"],
 ] as const) {

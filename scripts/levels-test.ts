@@ -71,7 +71,7 @@ function check(l: Levels, layout: LayoutResult, ground: Heights, site: BNGPolygo
     assert.ok(Math.abs(h.floor - h.pad - 0.15) < 1e-9);
     const garden = geo.length(geo.sub(d, a)) - Math.max(...depths);
     assert.ok(Math.abs(h.rear - h.pad) <= garden / 12, `${h.id}'s garden is steeper than 1 in 12`);
-    // The street it meets is the nearest road's own level. Round a turning circle, that's the nearest to the circle's middle.
+    // The street it meets is the nearest road's own level. Round a turning bay, that's the nearest to the circle's middle.
     const front = geo.scale(geo.add(a, p.plotBng[1]), 0.5);
     let from = front;
     if (!layout.roads.some((r) => distanceToPath(r.centerlineBng, front) < 6.3)) {

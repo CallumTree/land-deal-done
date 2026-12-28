@@ -184,7 +184,7 @@ function appraise(
   const { wallM2, cutM3, fillM3 } = (totalUnits > 0 && inputs.groundworks) || { wallM2: 0, cutM3: 0, fillM3: 0 };
   const spare = cutM3 - fillM3;
   const outside = [
-    line("roads", road.heads > 0 ? "New roads and turning circles" : "New roads", road.asRoadM, "m", roadPerM),
+    line("roads", road.heads > 0 ? "New roads and turning bays" : "New roads", road.asRoadM, "m", roadPerM),
     line("externals", "Drives, gardens and connections", totalUnits, "home", rates.plotWorksPerHome),
     line("walls", "Retaining walls", wallM2, "m²", groundRates.wallPerSqm),
     line("earth", "Earth moved on site", Math.min(cutM3, fillM3), "m³", groundRates.earthPerM3),

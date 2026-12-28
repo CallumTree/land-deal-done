@@ -17,15 +17,16 @@ import { MISS_ELSEWHERE, MISS_PARK, MISS_PEMBROKESHIRE, priceHere, type Miss } f
 import type { FloodZoneLayer } from "@/lib/siteLayers/types";
 import { floodRestrictions } from "@/lib/siteLayers/floodPolicy";
 
-type Roads = Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads">;
+type Roads = Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads" | "secondEntrance">;
 
 /** The hand-placed roads as engine inputs; nothing at all when the engine chooses the road. */
-export function handRoadInputs(state: Roads): Pick<EngineInputs, "roadEnd" | "roadBend" | "sideRoads"> {
+export function handRoadInputs(state: Roads): Pick<EngineInputs, "roadEnd" | "roadBend" | "sideRoads" | "secondEntrance"> {
   if (!state.roadEnd) return {};
   return {
     roadEnd: state.roadEnd,
     ...(state.roadBend && { roadBend: state.roadBend }),
     ...(state.sideRoads.length > 0 && { sideRoads: state.sideRoads }),
+    ...(state.secondEntrance && { secondEntrance: state.secondEntrance }),
   };
 }
 
@@ -35,8 +36,8 @@ export function handRoadInputs(state: Roads): Pick<EngineInputs, "roadEnd" | "ro
  * left to design the site again could show a different number of homes.
  */
 export function roadsToShare(road: Roads, plan: RoadPlan | undefined): Roads {
-  if (road.roadEnd || !plan) return { roadEnd: road.roadEnd, roadBend: road.roadBend, sideRoads: road.sideRoads };
-  return { roadEnd: plan.roadEnd, roadBend: plan.roadBend ?? null, sideRoads: plan.sideRoads ?? [] };
+  if (road.roadEnd || !plan) return { roadEnd: road.roadEnd, roadBend: road.roadBend, sideRoads: road.sideRoads, secondEntrance: road.secondEntrance };
+  return { roadEnd: plan.roadEnd, roadBend: plan.roadBend ?? null, sideRoads: plan.sideRoads ?? [], secondEntrance: plan.secondEntrance ?? null };
 }
 
 /** The council whose own report we hold in full. */

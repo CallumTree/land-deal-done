@@ -16,7 +16,7 @@ import * as geo from "./geometry";
 import { heightAt } from "./ground";
 import { guessGroundworks, roughGroundworks, type Heights } from "./levels";
 import { buildMixNote } from "./mixNote";
-import { buildMixPlan, dueTypes, homesOffMix, HOUSE_TYPES, resolveEffectiveHouseMix, sharesWithNone } from "./mixPlan";
+import { buildMixPlan, dueTypes, homesOffMix, roomInMix, HOUSE_TYPES, resolveEffectiveHouseMix, sharesWithNone } from "./mixPlan";
 import { greenNeededM2, worksAsGreen, type OpenSpaceRule } from "./openSpace";
 import { layRoads } from "./roadPath";
 import * as rules from "./rules";
@@ -125,6 +125,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     mixCycle: mixPlan.cycle,
     dueTypes: (preferred, homes, leftOut) => dueTypes(mixPlan, preferred, homes, leftOut),
     sharesWithNone: (homes) => sharesWithNone(mixPlan, homes),
+    roomInMix: (t, homes, total, leftOut) => roomInMix(mixPlan, t, homes, total, leftOut),
     longestRun: (t) => Math.min(rules.MAX_BLOCK_UNITS[t], Math.max(2, Math.ceil(mixPlan.shares.find((g) => g.types.includes(t))!.share * roughHomes))),
     offMix: (homes) => homesOffMix(mixPlan, homes),
     // Types left out of a hand-picked mix are never placed, only tested, to say when one would have fitted.
@@ -137,28 +138,43 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   // ------------------------------------------------------ 2. the roads
   if (inputs.roadEnd) {
-    return build({ roadEnd: inputs.roadEnd, roadBend: inputs.roadBend, sideRoads: inputs.sideRoads }, true, draft ? (inputs.startFrom?.arrangement ?? { sideRoadsFirst: false, heads: [] }) : undefined);
+    return build({ roadEnd: inputs.roadEnd, roadBend: inputs.roadBend, sideRoads: inputs.sideRoads, secondEntrance: inputs.secondEntrance }, true, draft ? (inputs.startFrom?.arrangement ?? { sideRoadsFirst: false, heads: [] }) : undefined);
   }
 
+  const otherWaysIn = (inputs.secondEntrance ? [inputs.secondEntrance] : (inputs.otherWaysIn ?? [])).map(toLocal);
   const { tries, timeBudgetMs } = inputs.effort ?? EFFORT[draft ? "draft" : "full"];
   // On the grid that dragging and share links use, so nothing moves when a design is picked up or sent on.
   const snap = (p: BNGPoint): BNGPoint => toWorld(p).map((v) => Math.round(v * 10) / 10) as BNGPoint;
   const toPlan = (d: RoadDesign): RoadPlan => ({
     roadEnd: snap(d.end),
     ...(d.bend && { roadBend: snap(d.bend) }),
+    ...(d.second && { secondEntrance: snap(d.second) }),
     ...(d.sideRoads.length > 0 && {
-      sideRoads: d.sideRoads.map((s) => ({ from: s.from, at: Math.round(s.at * 1000) / 1000, end: snap(s.end), ...(s.bend && { bend: snap(s.bend) }) })),
+      sideRoads: d.sideRoads.map((s, i, all) => ({
+        from: s.from,
+        at: Math.round(s.at * 1000) / 1000,
+        // Where it runs into another road is up to that road, so it's worked out rather than carried along.
+        end: snap(s.joins ? layRoads([0, 0], d.end, d.bend, all, d.second)[i + 1].at(-1)! : s.end),
+        ...(s.bend && { bend: snap(s.bend) }),
+        ...(s.joins && { joins: { road: s.joins.road, at: Math.round(s.joins.at * 1000) / 1000 } }),
+      })),
     }),
   });
   const snapped = (d: RoadDesign): RoadDesign => {
     const p = toPlan(d);
-    return { end: toLocal(p.roadEnd), bend: p.roadBend ? toLocal(p.roadBend) : null, sideRoads: (p.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
+    return localPlan(p);
   };
+  const localPlan = (p: RoadPlan): RoadDesign => ({
+    end: toLocal(p.roadEnd),
+    bend: p.roadBend ? toLocal(p.roadBend) : null,
+    ...(p.secondEntrance && { second: toLocal(p.secondEntrance) }),
+    sideRoads: (p.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })),
+  });
   let start: RoadDesign | null = null;
   if (inputs.startFrom) {
     const { plan, boundary: was, entrance: from } = inputs.startFrom;
-    const local = { end: toLocal(plan.roadEnd), bend: plan.roadBend ? toLocal(plan.roadBend) : null, sideRoads: (plan.sideRoads ?? []).map((s) => ({ ...s, end: toLocal(s.end), ...(s.bend && { bend: toLocal(s.bend) }) })) };
-    start = followRoads({ ...local, entrance: toLocal(from), boundary: geo.stripClosingDuplicate(was).map(toLocal) }, { entrance: [0, 0], boundary: site, nothingHere, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
+    const now = { entrance: [0, 0] as BNGPoint, boundary: site, nothingHere };
+    start = followRoads({ ...localPlan(plan), entrance: toLocal(from), boundary: geo.stripClosingDuplicate(was).map(toLocal) }, now);
     if (start && draft) {
       const kept = build(toPlan(start), false, inputs.startFrom.arrangement ?? { sideRoadsFirst: false, heads: [] });
       if (kept.layout.plots.length > 0) return kept;
@@ -169,7 +185,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     guess: (paths: BNGPoint[][]) => guessGroundworks(paths, heights, GROUND_RATES) / HOME_WORTH,
     cost: (paths: BNGPoint[][], placed: Placement) => roughGroundworks(paths, placed.homes, placed.heads, heights, GROUND_RATES) / HOME_WORTH,
   };
-  const designs = designRoads({ start, onGround, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, secondEntrance: inputs.secondEntrance && toLocal(inputs.secondEntrance) });
+  const designs = designRoads({ start, onGround, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, otherWaysIn });
 
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
@@ -184,7 +200,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   // ------------------------------------------------------ 3. the homes
   function build(plan: RoadPlan, byHand: boolean, only?: Arrangement): EngineOutput {
     const sideRoads = plan.sideRoads ?? [];
-    const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads, inputs.secondEntrance);
+    const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads, plan.secondEntrance);
     const paths = worldPaths.map((p) => p.map(toLocal));
     const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere, placing.onSite);
     const roads: RoadSegment[] = worldPaths.map((centerlineBng, i) => ({
@@ -198,7 +214,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
       id: "user-road",
       label: "Road position",
       status: fault ? "fail" : "pass",
-      ruleRef: `Roads on site, clear of each other and of "Nothing here" land, bends of at least ${rules.MIN_BEND_RADIUS_M}m radius, a ${rules.TURNING_HEAD_DIAMETER_M}m turning circle at every dead end over ${rules.MAX_REVERSE_M}m`,
+      ruleRef: `Roads on site, clear of each other and of "Nothing here" land, bends of at least ${rules.MIN_BEND_RADIUS_M}m radius, a turning bay at every dead end over ${rules.MAX_REVERSE_M}m`,
       detail: fault?.reason ?? (byHand ? "The roads are where you put them, and they fit." : "The roads fit the site."),
     });
     if (fault) {
@@ -232,7 +248,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     // Every home was tested against each of these before it was placed;
     // scripts/invariants.ts checks them again from the finished shapes alone.
     if (roads.length > 0) {
-      pass("turning-head", "Turning head at road end", `Manual for Streets (DfT, 2007) 6.8.3 — ${rules.TURNING_HEAD_DIAMETER_M}m turning circle on dead ends over ${rules.MAX_REVERSE_M}m`, `${placed.heads.length} turning circle(s) fit.`);
+      pass("turning-head", "Turning head at road end", `Manual for Streets (DfT, 2007) 6.8.3 — somewhere to turn on dead ends over ${rules.MAX_REVERSE_M}m`, `${placed.heads.length} turning bay(s) fit.`);
       pass("road-width", "Road carriageway width", `Manual for Streets (DfT, 2007) — ${rules.ROAD_WIDTH_M}m`, `Every road is ${rules.ROAD_WIDTH_M}m wide.`);
       pass("pavement", "Pavements", `Manual for Streets (DfT, 2007) 6.3.22 — ${rules.PAVEMENT_WIDTH_M}m`, `Every new road has a ${rules.PAVEMENT_WIDTH_M}m pavement each side.`);
       pass("road-connects-entrance", "Road connects to entrance", "Brief requirement — road-to-entrance connector", "Every road starts at an entrance or joins a road that does.");
@@ -240,7 +256,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     if (plots.length > 0) {
       pass("plot-frontage", "Every plot has road frontage", "Brief requirement — every plot must front a road", `${plots.length} plot(s) front a road.`);
       pass("plots-inside-boundary", "All plots inside boundary, clear of setbacks", `Boundary + ${rules.BOUNDARY_OFFSET_M}m offset`, "Every plot is on the site, and every house clear of its edge.");
-      pass("no-overlaps", "No overlaps between plots, road and parking", "Brief requirement — geometric non-overlap", "No plot overlaps another plot, a road, a pavement or a turning circle.");
+      pass("no-overlaps", "No overlaps between plots, road and parking", "Brief requirement — geometric non-overlap", "No plot overlaps another plot, a road, a pavement or a turning bay.");
       pass("block-length", "Attached block length cap", "rules.ts MAX_BLOCK_UNITS", "Every block is within its house type's cap.");
       pass("attached-share-wall", "Attached units genuinely share a wall", "Brief requirement — terrace/semi units must be structurally adjacent", "Attached homes share walls.");
       pass("no-wasted-gaps", "No gap a home in the mix would fit", "Brief requirement — try every type still due before leaving a gap empty", "Every position along every road was tried.");

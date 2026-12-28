@@ -120,14 +120,19 @@ export const SECOND_ENTRANCE = -1;
 
 /** Centrelines of the main road (first) and every side road, in order. */
 export function layRoads(entrance: BNGPoint, end: BNGPoint, bend: BNGPoint | null | undefined, sideRoads: SideRoad[] = [], secondEntrance?: BNGPoint): BNGPoint[][] {
-  const paths = [roadPath(entrance, end, bend)];
-  for (const side of sideRoads) {
-    if (side.from === SECOND_ENTRANCE && secondEntrance) {
-      paths.push(roadPath(secondEntrance, side.end, side.bend));
-      continue;
-    }
-    const parent = paths[side.from] ?? paths[0];
-    paths.push(roadPath(pathAt(parent, side.at * pathLength(parent)).point, side.end, side.bend));
-  }
+  const paths: BNGPoint[][] = [roadPath(entrance, end, bend)];
+  const on = (road: number, at: number) => pathAt(lay(road), at * pathLength(lay(road))).point;
+  // A road that runs into a later one has to wait for it, so each is laid when it's first needed.
+  const laying = new Set<number>();
+  const lay = (road: number): BNGPoint[] => {
+    const side = sideRoads[road - 1];
+    if (paths[road] || !side) return paths[road] ?? paths[0];
+    laying.add(road);
+    const start = side.from === SECOND_ENTRANCE && secondEntrance ? secondEntrance : on(Math.max(0, side.from), side.at);
+    const far = side.joins && !laying.has(side.joins.road) ? on(side.joins.road, side.joins.at) : side.end;
+    laying.delete(road);
+    return (paths[road] = roadPath(start, far, side.bend));
+  };
+  for (let i = 1; i <= sideRoads.length; i++) lay(i);
   return paths;
 }

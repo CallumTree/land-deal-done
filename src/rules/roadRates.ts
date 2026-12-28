@@ -19,18 +19,18 @@ const IN_2024 = CARRIAGEWAY_PER_M2 * rules.ROAD_WIDTH_M + 2 * PAVEMENT_PER_M + L
 /** £ for each metre of new road, with a pavement each side. */
 export const ROAD_PER_M = Math.round((IN_2024 * ROAD_COST_RISE) / 10) * 10;
 
-/** A turning circle, as metres of road costing the same: the part that isn't already the road running through it. */
-const HEAD = rules.TURNING_HEAD_DIAMETER_M;
-export const HEAD_AS_ROAD_M = (HEAD * (HEAD - rules.ROAD_WIDTH_M - 2 * rules.PAVEMENT_WIDTH_M) * CARRIAGEWAY_PER_M2) / IN_2024;
+/** A turning bay, as metres of road costing the same: the stub itself, its two rounded corners (4m), and the pavement round it less the piece it replaces. */
+const STUB_M = rules.TURNING_BAY_M - rules.ROAD_WIDTH_M / 2;
+export const HEAD_AS_ROAD_M = ((STUB_M * rules.ROAD_WIDTH_M + 2 * 4 * 4 * (1 - Math.PI / 4)) * CARRIAGEWAY_PER_M2 + 2 * STUB_M * PAVEMENT_PER_M) / IN_2024;
 
-/** How much road this layout needs, turning circles included. */
+/** How much road this layout needs, turning bays included. */
 export function roadToBuild(roads: RoadSegment[], heads: number): { roadM: number; heads: number; asRoadM: number } {
   const roadM = roads.reduce((sum, r) => sum + r.centerlineBng.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - r.centerlineBng[i][0], p[1] - r.centerlineBng[i][1]), 0), 0);
   return { roadM, heads, asRoadM: roadM + heads * HEAD_AS_ROAD_M };
 }
 
 /**
- * Metres of road a home usually needs, turning circles included: the four
+ * Metres of road a home usually needs, turning bays included: the four
  * real schemes in test-sites with their own mix of homes, laid out by the
  * engine. Only used to split the council's one figure for "external works"
  * into roads and everything else, so a scheme with a usual amount of road

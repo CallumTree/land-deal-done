@@ -71,9 +71,21 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
               ))}
             </div>
           )}
+          {s.streets && (
+            <dl className="mb-2">
+              <Line label="New road">{s.streets.lengthM.toLocaleString("en-GB")} m</Line>
+              <Line label="Ways in">{s.streets.waysIn}</Line>
+              <Line label="Dead ends">{s.streets.deadEnds || "None"}</Line>
+            </dl>
+          )}
           <p className="text-ink-2">
-            {s.roadsAreTheirs ? "The roads stay as they are now, whatever else you change." : "Drag any road by its ends to move it, or by its middle to bend it."}
+            {s.roadsAreTheirs ? "The roads stay as they are now, whatever else you change." : "Drag any road by its ends to move it, or by its middle to bend it. Let an end go on another road and they join up."}
           </p>
+          {s.secondWayIn.possible && !s.roadsAreTheirs && (
+            <div className="mt-2">
+              <Switch checked={!s.site.oneWayIn} onChange={(v) => s.edit({ oneWayIn: !v })} label="Two ways in" note={s.secondWayIn.used || s.site.oneWayIn ? "Through from one road to another. The council’s highways officer has to agree the second" : "Not needed on this design, but it would be used if it helped"} />
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             {s.roads && s.roads.sideRoads.length < MAX_SIDE_ROADS && (
               <Button
@@ -88,11 +100,6 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
               </Button>
             )}
             {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
-            {s.roads && (
-              <Button icon="lorry" aria-pressed={showing.on === "lorry"} onClick={() => showing.ask("lorry")}>
-                Send a bin lorry round
-              </Button>
-            )}
           </div>
         </Block>
       )}
@@ -345,8 +352,7 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
   const order = { fail: 0, warn: 1, pass: 2 };
   const sorted = [...s.checks].sort((a, b) => order[a.status] - order[b.status]);
   const loud = sorted.filter((c) => c.status !== "pass");
-  const hasRoads = (layout?.roads.length ?? 0) > 0 && s.homes > 0;
-  const inRows = new Set([...rows.flatMap((r) => BEHIND[r.id]), ...(hasRoads ? ["turning-head"] : [])]);
+  const inRows = new Set(rows.flatMap((r) => BEHIND[r.id]));
   const met = sorted.filter((c) => c.status === "pass" && !inRows.has(c.id));
   const verdictOf = (ids: string[]) => sorted.find((c) => ids.includes(c.id))?.status ?? "pass";
   return (
@@ -354,7 +360,6 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
       {loud.map((c) => (
         <Rule key={c.id} check={c} />
       ))}
-      {hasRoads && <FigureRow title="Bin lorry" icon="lorry" verdict={showing.lorry?.verdict ?? verdictOf(["turning-head"])} figure={showing.lorry?.figure ?? <span className="text-blue">Send one round</span>} looking={showing.on === "lorry"} onLook={() => showing.ask("lorry")} />}
       {rows.map((r) => (
         <FigureRow key={r.id} title={r.title} figure={r.figure} verdict={verdictOf(BEHIND[r.id])} looking={showing.on === r.id} onLook={() => showing.ask(r.id)} />
       ))}

@@ -27,7 +27,7 @@ export const PICTURES = {
   field: { wide: fieldWide, tall: fieldTall, alt: "An empty field by an estuary at sunset, with a glowing red line round its edge" },
   plan: { wide: planWide, tall: planTall, alt: "The same field at dusk, with its new roads, plots and homes drawn on the grass in lines of light" },
   homes: { wide: homesWide, tall: homesTall, alt: "The same field after dark, now a street of homes with their windows lit" },
-  lines: { wide: linesWide, tall: linesTall, alt: "The layout from straight above, drawn in lines of light: roads, turning circles, plots and homes" },
+  lines: { wide: linesWide, tall: linesTall, alt: "The layout from straight above, drawn in lines of light: roads, turning bays, plots and homes" },
   above: { wide: aboveWide, tall: aboveTall, alt: "The same view with the homes built: roofs, gardens, parked cars and street lamps" },
   street: { wide: streetWide, tall: streetTall, alt: "The new street from just above the rooftops at nightfall, its windows lit" },
 } satisfies Record<string, Picture>;

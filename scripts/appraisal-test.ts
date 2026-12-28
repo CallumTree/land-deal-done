@@ -78,7 +78,7 @@ const withRoad = (metres: number, circles: number, inputs: EngineInputs = {}) =>
 };
 const line = (m: ReturnType<typeof money>, id: string) => m.costLines.find((l) => l.id === id)?.amount ?? 0;
 check("a road is charged by the metre", near(line(withRoad(100, 0, { roadCostPerM: 1000 }), "roads"), 100_000), String(line(withRoad(100, 0, { roadCostPerM: 1000 }), "roads")));
-check("a turning circle costs extra", line(withRoad(100, 1), "roads") > line(withRoad(100, 0), "roads"));
+check("a turning bay costs extra", line(withRoad(100, 1), "roads") > line(withRoad(100, 0), "roads"));
 check("no road, no road cost", line(withRoad(0, 0), "roads") === 0);
 check("more road leaves less for the land", withRoad(200, 0).residualLandValue < withRoad(100, 0).residualLandValue);
 const usual = withRoad(12 * 6.8, 0);

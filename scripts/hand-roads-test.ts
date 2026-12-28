@@ -38,15 +38,15 @@ const bent = good("homes follow a bend", { ...straight, bend: at(100, 75) });
 const oneSide = good("a side road carries homes", addSideRoad(straight, 0, 0.6, at(150, 84)));
 const twoSides = good("two side roads carry homes", addSideRoad(addSideRoad(straight, 0, 0.6, at(150, 84)), 0, 0.6, at(10, 84)));
 good("a side road off a side road", addSideRoad(addSideRoad(straight, 0, 0.35, at(150, 49)), 1, 0.6, at(122, 120)));
-good("a short side road needs no turning circle", addSideRoad(straight, 0, 0.6, at(102, 84)));
+good("a short side road needs no turning bay", addSideRoad(straight, 0, 0.6, at(102, 84)));
 // The road runs 15m past the side road. A lorry can back up that far, but only turns if the side road takes all of it.
 const circles = (sideM: number) => run(addSideRoad({ ...straight, end: at(80, 135) }, 0, 120 / 135, at(80 + sideM, 120))).layout.turningHeadsBng?.length;
-check("no turning circle just past a side road a lorry can turn in", circles(20) === 0, `${circles(20)} circles`);
-check("...but a stub too short for one doesn't count", circles(12) === 1, `${circles(12)} circles`);
+check("no turning bay just past a side road a lorry can turn in", circles(20) === 0, `${circles(20)} bays`);
+check("...but a stub too short for one doesn't count", circles(12) === 1, `${circles(12)} bays`);
 // Found by driving one (28 Dec 2026): where a road all but ends in a short side road there's only a bend, so the side road needs somewhere to turn.
 const turning = (pastM: number) => run(addSideRoad({ ...straight, end: at(80, 100 + pastM) }, 0, 100 / (100 + pastM), at(98, 100))).layout.turningHeadsBng?.length;
-check("a short side road off the end of a road gets a turning circle", turning(3) === 1, `${turning(3)} circles`);
-check("...and one with room to pull past it doesn't", turning(15) === 0, `${turning(15)} circles`);
+check("a short side road off the end of a road gets a turning bay", turning(3) === 1, `${turning(3)} bays`);
+check("...and one with room to pull past it doesn't", turning(15) === 0, `${turning(15)} bays`);
 console.log(`      homes: straight ${plain}, bent ${bent}, one side road ${oneSide}, two ${twoSides}`);
 
 const zone = { polygon: [at(100, 80), at(110, 80), at(110, 90), at(100, 90)], label: "x", hardness: "hard" as const, reason: "choice" as const, bars: "everything" as const };
@@ -60,7 +60,7 @@ for (const [name, r, words, extra] of [
   ["side roads side by side", addSideRoad(addSideRoad(straight, 0, 0.6, at(150, 84)), 0, 0.64, at(150, 90)), "runs into another road", {}],
   ["a side road that swings back", { ...straight, sideRoads: [{ from: 0, at: 0.2, end: at(80, 108), bend: at(116, 68) }] }, "runs into another road", {}],
   ["a side road across “Nothing here” land", addSideRoad(straight, 0, 0.6, at(150, 84)), "Nothing here", { restrictions: [zone] }],
-  ["a side road with no room to turn", addSideRoad(straight, 0, 0.6, at(140, 84)), "turning circle", { restrictions: [strip(90), strip(73)] }],
+  ["a side road with no room to turn", addSideRoad(straight, 0, 0.6, at(140, 84)), "turning bay", { restrictions: [strip(90), strip(73)] }],
 ] as [string, HandRoads, string, EngineInputs][]) {
   const out = run(r, extra);
   const p = problems(out, site, r, inputsOf(r, extra));

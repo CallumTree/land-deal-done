@@ -221,7 +221,7 @@ function Register({ email }: { email: string }) {
 
 function Row({ href, name, site, detail, changed, action }: { href: string; name: string; site: SiteState | null; detail: string; changed?: string; action?: ReactNode }) {
   const palette = mapPalette(useTheme());
-  const roads = site?.entrance && site.roadEnd ? handRoadPaths({ entrance: site.entrance, end: site.roadEnd, bend: site.roadBend, sideRoads: site.sideRoads }) : [];
+  const roads = site?.entrance && site.roadEnd ? handRoadPaths({ entrance: site.entrance, end: site.roadEnd, bend: site.roadBend, sideRoads: site.sideRoads, second: site.secondEntrance }) : [];
   return (
     <li className="relative flex items-center gap-4 border-b border-rule py-4 md:gap-6">
       <span className="grid h-20 w-24 shrink-0 place-items-center rounded-md bg-sheet p-2 md:w-28">{site && site.boundary.length >= 3 && <RoadsSvg boundary={site.boundary} roads={roads} palette={palette} className="h-full w-full" />}</span>

@@ -132,7 +132,8 @@ export const MAX_REVERSE_M = s(20, "Manual for Streets (DfT, 2007), para 6.7.2 a
 export const PAST_JUNCTION_M = s(13, "Our own test: an 11.2m refuse lorry driven at junctions from 60° to 90° (src/lib/lorry). Less than 9m and it can’t turn at all; from 13m it takes three moves");
 /** Sharpest angle a side road may leave at. */
 export const MIN_JUNCTION_ANGLE_DEG: Sourced<number> = { value: 60, source: UNSOURCED };
-export const TURNING_HEAD_DIAMETER_M = s(16, "Manual for Streets (DfT, 2007) — commonly cited minimum turning circle");
+/** How far a turning bay reaches from the middle of the road, and how much road carries on past the middle of it. */
+export const TURNING_BAY_M = s(12, "Our own test: the smallest an 11.2m refuse lorry turns round in in three moves (src/lib/lorry). The approved bays at Slade Lane, Haverfordwest (23/0545/NM) measure about 13m and 12m");
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling entrance. Source: Approved Document B / common UK fire & rescue access convention. */
 export const MAX_FIRE_ACCESS_DISTANCE_M = s(45, "Approved Document B (fire safety) / common UK fire & rescue 45m hose-run convention");
@@ -150,7 +151,7 @@ export const NATIONAL_PLANNING_BASELINE: NationalPlanningBaseline = {
   minGardenDepthM: MIN_GARDEN_DEPTH_M,
   roadWidthM: ROAD_WIDTH_M,
   pavementWidthM: PAVEMENT_WIDTH_M,
-  turningHeadDiameterM: TURNING_HEAD_DIAMETER_M,
+  turningBayM: TURNING_BAY_M,
   maxFireAccessDistanceM: MAX_FIRE_ACCESS_DISTANCE_M,
   parkingSpacesPerUnit: PARKING_SPACES_PER_UNIT,
   parkingSpaceWidthM: PARKING_SPACE_WIDTH_M,

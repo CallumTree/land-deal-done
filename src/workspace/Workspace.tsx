@@ -382,13 +382,8 @@ function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; show
     text = <span className="font-medium text-red">{s.roadProblem}</span>;
     buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
   } else if (showing.on) {
-    text = <span className={showing.isWorking ? "working" : ""}>{showing.say}</span>;
-    buttons = (
-      <>
-        {showing.again && <Button onClick={showing.again}>Again</Button>}
-        <IconButton icon="close" label="Close" onClick={onPutAway} />
-      </>
-    );
+    text = showing.say;
+    buttons = <IconButton icon="close" label="Close" onClick={onPutAway} />;
   } else if (s.selectedRoad) {
     text = "Side road selected";
     buttons = (

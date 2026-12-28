@@ -138,7 +138,7 @@ export function planningProvenance(jurisdiction: ResolvedJurisdiction): Provenan
   push("back-to-back", "Between backs of homes", `${np.backToBackM.value}m`, np.backToBackM.source);
   push("garden-depth", "Garden depth, at least", `${np.minGardenDepthM.value}m`, np.minGardenDepthM.source);
   push("road-width", "Road width", `${np.roadWidthM.value}m`, np.roadWidthM.source);
-  push("turning-head", "Turning circle", `${np.turningHeadDiameterM.value}m`, np.turningHeadDiameterM.source);
+  push("turning-head", "Turning bay", `${np.turningBayM.value}m from the middle of the road`, np.turningBayM.source);
   push("fire-access", "Fire engine reach", `${np.maxFireAccessDistanceM.value}m`, np.maxFireAccessDistanceM.source);
   push("parking", "Parking spaces a home", `${np.parkingSpacesPerUnit.value}`, np.parkingSpacesPerUnit.source);
 

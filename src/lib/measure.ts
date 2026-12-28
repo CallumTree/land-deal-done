@@ -38,26 +38,40 @@ function between(p: BNGPolygon, q: BNGPolygon): Gap {
   return Math.abs(long - m) < 0.03 ? { ...mid, m } : near[0];
 }
 
-/** The nearest two homes that back onto each other, wall to wall. Null when none do. */
+/** The nearest two homes that back onto each other. Null when none do. */
 export function nearestBacks(layout: LayoutResult): (Gap & { homes: [string, string] }) | null {
   const all = layout.plots.map((p) => ({ id: p.id, f: frameOf(p), house: p.footprintBng }));
-  let best: { m: number; i: number; j: number } | null = null;
-  all.forEach((a, i) => {
-    for (let j = i + 1; j < all.length; j++) {
-      const b = all[j];
-      if (geo.dot(a.f.v, b.f.v) > -0.7) continue;
-      const back = a.f.at(a.f.widthM / 2, a.f.houseBackM);
-      const ahead = b.house.map((p) => geo.dot(geo.sub(p, back), a.f.v));
-      const across = b.house.map((p) => geo.dot(geo.sub(p, a.f.at(0, 0)), a.f.u));
-      if (Math.min(...ahead) <= 0 || Math.max(...across) <= 0 || Math.min(...across) >= a.f.widthM) continue;
-      const m = geo.minDistanceBetweenPolygons(a.house, b.house);
-      if (!best || m < best.m) best = { m, i, j };
+  let best: (Gap & { homes: [string, string] }) | null = null;
+  for (const { id, f, house } of all) {
+    // Measured as the rule is: straight out from the back wall, to whatever part of the next house is in the way.
+    const measuredFrom = (p: BNGPoint): BNGPoint => [geo.dot(geo.sub(p, f.at(0, 0)), f.u), geo.dot(geo.sub(p, f.at(0, 0)), f.v)];
+    const across = house.map((p) => measuredFrom(p)[0]);
+    const [from, to] = [Math.min(...across), Math.max(...across)];
+    for (const other of all) {
+      if (other.id === id || geo.dot(f.v, other.f.v) > -0.7) continue;
+      const seen = within(other.house.map(measuredFrom), from, to);
+      const nearest = Math.min(...seen.map((p) => p[1]));
+      const m = nearest - f.houseBackM;
+      // Further apart than 60m and they aren't neighbours over a back fence.
+      if (seen.length === 0 || m <= 0 || m >= Math.min(60, best?.m ?? Infinity)) continue;
+      // Where the two run level, halfway along.
+      const level = seen.filter((p) => p[1] < nearest + 0.02).map((p) => p[0]);
+      const x = (Math.min(...level) + Math.max(...level)) / 2;
+      best = { a: f.at(x, f.houseBackM), b: f.at(x, nearest), m, homes: [id, other.id] };
     }
-  });
-  if (best === null) return null;
-  const { m, i, j } = best as { m: number; i: number; j: number };
-  // Further apart than this and they aren't neighbours over a back fence.
-  return m < 60 ? { ...between(all[i].house, all[j].house), homes: [all[i].id, all[j].id] } : null;
+  }
+  return best;
+}
+
+/** The part of a convex shape between two values of x. */
+function within(shape: BNGPolygon, from: number, to: number): BNGPolygon {
+  const cut = (ring: BNGPolygon, keep: (x: number) => boolean, at: number) =>
+    ring.flatMap((p, i) => {
+      const q = ring[(i + 1) % ring.length];
+      const crossing: BNGPolygon = keep(p[0]) !== keep(q[0]) ? [[at, p[1] + ((q[1] - p[1]) * (at - p[0])) / (q[0] - p[0])]] : [];
+      return keep(p[0]) ? [p, ...crossing] : crossing;
+    });
+  return cut(cut(shape, (x) => x >= from, from), (x) => x <= to, to);
 }
 
 /** The home nearest the red line, and the gap. */

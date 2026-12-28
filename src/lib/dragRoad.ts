@@ -7,8 +7,8 @@ import { clearanceMap, type Clearance } from "@/engine/clearance";
 import * as geo from "@/engine/geometry";
 import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import { checkRoads, MIN_SIDE_ROAD_M } from "@/engine/userRoads";
-import type { BNGPoint, BNGPolygon, SideRoad } from "@/engine/types";
-import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
+import type { BNGPoint, BNGPolygon } from "@/engine/types";
+import { addSideRoad, dependsOn, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
 
 export interface Land {
   boundary: BNGPolygon;
@@ -56,7 +56,8 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
   const road = isNew ? base.sideRoads.length + 1 : grip.road;
   const part = isNew ? "end" : grip.part;
   const paths = handRoadPaths(base);
-  const parent = isNew ? paths[grip.from] : road > 0 ? paths[base.sideRoads[road - 1].from] : null;
+  // A road that comes in from outside has none, whichever way in it uses.
+  const parent = isNew ? paths[grip.from] : road > 0 ? (paths[base.sideRoads[road - 1].from] ?? null) : null;
   const put = (p: BNGPoint) => (isNew ? addSideRoad(base, grip.from, grip.at, p) : moveHandle(base, grip, p));
   const faultIn = ruler(land);
   let checks = 0;
@@ -67,7 +68,7 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
   const settle = (p: BNGPoint) => makeRoom(put(p), road, check);
   // Everything but the held road and those that leave it stays put, so it only has to be checked against them.
   const wasFine = !faultIn(base);
-  const still = (i: number) => wasFine && i !== road && !leaves(base.sideRoads, i, road);
+  const still = (i: number) => wasFine && i !== road && !dependsOn(base.sideRoads, i, road);
 
   /** The last place it worked: the hand can go anywhere, the road only from there. */
   let last: { at: BNGPoint; roads: HandRoads } | null = null;
@@ -167,15 +168,12 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
   }
 }
 
-/** Whether `road` leaves `from`, directly or by way of others. */
-const leaves = (sideRoads: SideRoad[], road: number, from: number): boolean => road > 0 && road <= sideRoads.length && (sideRoads[road - 1].from === from || leaves(sideRoads, sideRoads[road - 1].from, from));
-
-/** The roads with any that leave the held one shortened to fit, or null when that isn't enough. */
+/** The roads with any that leave the held one shortened to fit, or null when that isn't enough. One that joins two others can't be shortened, so it holds the road where it is. */
 function makeRoom(roads: HandRoads, held: number, check: (r: HandRoads) => ReturnType<typeof breaksARule>): HandRoads | null {
   let fault = check(roads);
   while (fault) {
     const { road } = fault;
-    if (road === held || !leaves(roads.sideRoads, road, held)) return null;
+    if (road === held || !dependsOn(roads.sideRoads, road, held) || roads.sideRoads[road - 1].joins) return null;
     let shorter: HandRoads | null = null;
     for (const k of [0.9, 0.7, 0.5, 0.35]) {
       const [start] = handRoadPaths(roads)[road];

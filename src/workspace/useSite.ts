@@ -14,6 +14,8 @@ import { levelsOf } from "@/engine/levels";
 import { slopeOf } from "@/lib/ground/slope";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
+import { pathLength } from "@/engine/roadPath";
+import { streetsThatStop } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
@@ -22,7 +24,7 @@ import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
-import { addSideRoad, fromPlan, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
+import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
 import { moneyInputs, PEMBROKESHIRE, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
@@ -33,7 +35,7 @@ import { entranceView } from "@/lib/roads/entranceView";
 import { landRange } from "@/lib/landRange";
 import { CREDITS, findings, keepOffLand, needsCredits, standingOn, welshFlooding } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
-import { BESIDE_M, metresToRoad, roadsBeside } from "@/lib/roads/besideRoad";
+import { BESIDE_M, metresToRoad, roadsBeside, waysInBesides } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import { groundPicture as drawGround } from "@/map/groundPicture";
 import { ARRIVAL_MS } from "@/map/drawing/arrival";
@@ -59,6 +61,8 @@ export const EMPTY_SITE: SiteState = {
   roadEnd: null,
   roadBend: null,
   sideRoads: [],
+  secondEntrance: null,
+  oneWayIn: false,
 };
 /** The land has a new edge: the entrance stays on its side, and any roads that were set grow or shrink with it. */
 function onMovedLand(was: SiteState, boundary: BNGPolygon): SiteState {
@@ -66,7 +70,7 @@ function onMovedLand(was: SiteState, boundary: BNGPolygon): SiteState {
   const entrance = quantizePoint(followEntrance(was.entrance, was.boundary, boundary));
   if (!was.roadEnd) return { ...was, boundary, entrance };
   const nothingHere = was.restrictions.filter((z) => z.bars !== "buildings").map((z) => z.polygon);
-  const roads = followRoads({ entrance: was.entrance, boundary: was.boundary, end: was.roadEnd, bend: was.roadBend, sideRoads: was.sideRoads }, { entrance, boundary, nothingHere });
+  const roads = followRoads({ entrance: was.entrance, boundary: was.boundary, end: was.roadEnd, bend: was.roadBend, sideRoads: was.sideRoads, ...(was.secondEntrance && { second: was.secondEntrance }) }, { entrance, boundary, nothingHere });
   if (!roads) return { ...was, boundary, entrance };
   return {
     ...was,
@@ -74,10 +78,11 @@ function onMovedLand(was: SiteState, boundary: BNGPolygon): SiteState {
     entrance,
     roadEnd: quantizePoint(roads.end),
     roadBend: roads.bend && quantizePoint(roads.bend),
-    sideRoads: roads.sideRoads.map((r) => ({ ...r, at: Math.round(r.at * 1000) / 1000, end: quantizePoint(r.end), ...(r.bend && { bend: quantizePoint(r.bend) }) })),
+    sideRoads: roads.sideRoads.map((r) => ({ ...r, at: Math.round(r.at * 1000) / 1000, end: quantizePoint(r.end), ...(r.bend && { bend: quantizePoint(r.bend) }), ...(r.joins && { joins: { ...r.joins, at: Math.round(r.joins.at * 1000) / 1000 } }) })),
+    secondEntrance: roads.second ? quantizePoint(roads.second) : null,
   };
 }
-const NO_ROADS: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads"> = { roadEnd: null, roadBend: null, sideRoads: [] };
+const NO_ROADS: Pick<SiteState, "roadEnd" | "roadBend" | "sideRoads" | "secondEntrance"> = { roadEnd: null, roadBend: null, sideRoads: [], secondEntrance: null };
 
 /** The biggest real scheme the engine has been checked against is 4.55 ha. */
 const CHECKED_UP_TO_HA = 5;
@@ -323,15 +328,18 @@ export function useSite() {
   const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
 
   // --- The design ---
-  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads } = site;
-  const inputs = useMemo(
-    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads }, floodZones, beside?.streets, hits, ground, localAuthority),
-    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, floodZones, beside, hits, ground, localAuthority]
+  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads, secondEntrance, oneWayIn } = site;
+  const landInputs = useMemo(
+    () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, secondEntrance }, floodZones, beside?.streets, hits, ground, localAuthority),
+    [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, secondEntrance, floodZones, beside, hits, ground, localAuthority]
   );
-  const suggested = useAutoEntrance(boundary, inputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && !isWaitingForGround && entrance === null, isDragging });
+  const suggested = useAutoEntrance(boundary, landInputs, beside?.waysIn ?? NOWHERE, { enabled: hasSite && !roadsNear.isWaiting && !isWaitingForGround && entrance === null, isDragging });
   // Snapped like everything else, so the share link carries exactly this point.
   const suggestedEntrance = useMemo(() => (suggested.entrance ? quantizePoint(suggested.entrance) : null), [suggested.entrance]);
   const entranceShown = entrance ?? suggestedEntrance;
+  /** Where a second road could come in: where a real one meets the red line, well clear of the first. */
+  const otherWaysIn = useMemo(() => (beside && entranceShown ? waysInBesides(entranceShown, beside).map(quantizePoint) : NOWHERE), [beside, entranceShown]);
+  const inputs = useMemo(() => (otherWaysIn.length > 0 && !oneWayIn && !roadEnd ? { ...landInputs, otherWaysIn } : landInputs), [landInputs, otherWaysIn, oneWayIn, roadEnd]);
   /** How far the way in is from a real road: past a pavement and a verge, there's somebody's land to cross. */
   const wayInM = useMemo(() => (roadsNear.shapes && entranceShown ? metresToRoad(entranceShown, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown]);
   const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
@@ -401,9 +409,14 @@ export function useSite() {
   // --- Roads ---
   const roads = useMemo((): HandRoads | null => {
     if (!entranceShown) return null;
-    if (roadEnd) return { entrance: entranceShown, end: roadEnd, bend: roadBend, sideRoads };
+    if (roadEnd) return { entrance: entranceShown, end: roadEnd, bend: roadBend, sideRoads, second: secondEntrance };
     return output?.plan && output.metrics.totalUnits > 0 ? fromPlan(entranceShown, output.plan) : null;
-  }, [entranceShown, roadEnd, roadBend, sideRoads, output]);
+  }, [entranceShown, roadEnd, roadBend, sideRoads, secondEntrance, output]);
+  const streets = useMemo(() => {
+    if (!roads) return null;
+    const paths = handRoadPaths(roads);
+    return { lengthM: Math.round(paths.reduce((sum, p) => sum + pathLength(p), 0)), waysIn: roads.second ? 2 : 1, deadEnds: streetsThatStop(roads.sideRoads, paths) };
+  }, [roads]);
   const roadProblem = roadEnd && metrics?.zeroHomesCause === "road-breaks-rule" ? metrics.zeroHomesReason : null;
   const [selectedRoad, setSelectedRoad] = useState<number | null>(null);
   const [addingSideRoad, setAddingSideRoad] = useState(false);
@@ -411,7 +424,7 @@ export function useSite() {
   const noRoads = useMemo(() => inputs.restrictions.filter((z) => z.hardness === "hard" && z.bars !== "buildings").map((z) => z.polygon), [inputs]);
   // An edit fixes every road: the parts not being held must stay where they can be seen.
   const setRoads = useCallback(
-    (r: HandRoads, quiet = false) => edit((s) => ({ ...s, entrance: r.entrance, roadEnd: r.end, roadBend: r.bend, sideRoads: r.sideRoads }), quiet),
+    (r: HandRoads, quiet = false) => edit((s) => ({ ...s, entrance: r.entrance, roadEnd: r.end, roadBend: r.bend, sideRoads: r.sideRoads, secondEntrance: r.second ?? null }), quiet),
     [edit]
   );
   const sideRoadAdded = useCallback(
@@ -434,13 +447,13 @@ export function useSite() {
   );
 
   // The engine's designs for this land, kept while the user tries them out or drags one about.
-  const landKey = useMemo(() => questionKey(boundary, entranceShown, { ...inputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined }), [boundary, entranceShown, inputs]);
+  const landKey = useMemo(() => questionKey(boundary, entranceShown, { ...landInputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined, secondEntrance: undefined, otherWaysIn: oneWayIn ? [] : otherWaysIn }), [boundary, entranceShown, landInputs, oneWayIn, otherWaysIn]);
   const [designs, setDesigns] = useState<{ key: string; boundary: BNGPolygon; entrance: BNGPoint; options: DesignOption[] } | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (output?.options && live.answers === landKey && entranceShown) setDesigns({ key: landKey, boundary, entrance: entranceShown, options: output.options });
   }, [output, landKey, live.answers, boundary, entranceShown]);
-  const planOnScreen: RoadPlan | undefined = roadEnd ? { roadEnd, ...(roadBend && { roadBend }), ...(sideRoads.length > 0 && { sideRoads }) } : output?.plan;
+  const planOnScreen: RoadPlan | undefined = roadEnd ? { roadEnd, ...(roadBend && { roadBend }), ...(secondEntrance && { secondEntrance }), ...(sideRoads.length > 0 && { sideRoads }) } : output?.plan;
   // After a change the last ones stay in place, greyed, until the new ones come: a panel that jumps about is hard to use.
   const optionsAreOld = designs !== null && designs.key !== landKey && !roadEnd && sameLand(designs.boundary, boundary);
   const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
@@ -531,6 +544,10 @@ export function useSite() {
     asks: elsewhere && COUNCIL_ASKS[localAuthority] ? { ...COUNCIL_ASKS[localAuthority], ours: theAsk(COUNCIL_ASKS[localAuthority].asks) } : null,
     local,
     /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
+    /** The roads on screen in three figures. */
+    streets,
+    /** Whether a second way in is possible at all, and whether the roads on screen use one. */
+    secondWayIn: { possible: otherWaysIn.length > 0 || !!roads?.second, used: !!roads?.second },
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
     nation,

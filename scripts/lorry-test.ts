@@ -7,8 +7,8 @@ import { generateLayout, geo } from "../src/engine";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "../src/engine/types";
 import { roundsOf, type Round } from "../src/lib/lorry/drive";
 import { lorryResult } from "../src/lib/lorry/result";
+import { BAY, baysOn } from "../src/engine/turningBay";
 import { roadShapes } from "../src/map/drawing/land";
-import { timesOf } from "../src/map/lorryShow";
 
 /** Off the drawings the councils publish: 11.2 m long, 2.53 m wide, first axle 1.67 m back, 6.2 m to the last axle but turning about the middle of the pair, 9.5 m kerb to kerb. */
 const LONG = 11.2;
@@ -69,9 +69,6 @@ for (const id of ["fern-rise-neyland", "sageston-hays-lane", "l-shaped", "cul-de
     for (const r of rounds) {
       const start = layout.roads.map((x) => x.centerlineBng[0]).reduce((a, b) => (Math.hypot(b[0] - r.poses[0].x, b[1] - r.poses[0].y) < Math.hypot(a[0] - r.poses[0].x, a[1] - r.poses[0].y) ? b : a));
       assert.deepEqual(faults(r, layout, start), [], id);
-      const times = timesOf(r);
-      assert.equal(times.length, r.poses.length);
-      assert.ok(times.every((t, i) => i === 0 || t > times[i - 1] - 1e-9), `${id}: time ran backwards`);
     }
     console.log(`PASS  ${id}, ${layout.roads.length} roads: ${stops.map((s) => s.moves).join(", ") || "nothing to turn round in"}`);
   }
@@ -90,14 +87,27 @@ console.log("PASS  bends, side roads and Ts");
 // The way the site points mustn't matter.
 for (const deg of [0, 17, 45, 90, 133]) {
   const turn = (p: BNGPoint): BNGPoint => geo.rotateAround([p[0] + 200000, p[1] + 200000], [200000, 200000], (deg * Math.PI) / 180);
-  // Everywhere the engine puts a turning place: nearly in the middle, or off to one side.
-  for (const x of [1.5, -2, 4, 8, -8]) {
-    const square: BNGPoint[] = [[x - 8, 54], [x + 8, 54], [x + 8, 70], [x - 8, 70]];
-    const l = { ...layoutOf(([[0, 0], [0, 70]] as BNGPoint[]).map(turn)), turningHeadsBng: [square.map(turn)] };
-    assert.deepEqual(movesOf(l), [3], `turned ${deg}°, ${x} m to the side`);
+  // Everywhere the engine puts a turning bay: either side of the road, 12m from its end or a little further back.
+  const road: BNGPoint[] = [[0, 0], [0, 70]];
+  const places = baysOn(road);
+  assert.equal(places.length, 4);
+  for (const bay of places) {
+    const l = { ...layoutOf(road.map(turn)), turningHeadsBng: [bay.map(turn)] };
+    assert.deepEqual(movesOf(l), [3], `turned ${deg}°, a bay at ${bay[2]}`);
   }
 }
-console.log("PASS  the same whichever way the site points");
+console.log("PASS  a turning bay is big enough, on either side, whichever way the site points");
+
+// It's as small as it can be: a bay any shorter, or nearer the end of the road, takes more than three moves one side or the other.
+const stub = (side: number, reach: number, past: number) => movesOf(layoutOf([[0, 0], [0, 60 + past]], [[0, 60], [side * reach, 60]]))[0] ?? null;
+const worst = (reach: number, past: number) => Math.max(...[1, -1].map((side) => stub(side, reach, past) ?? Infinity));
+assert.equal(worst(BAY, BAY), 3);
+assert.ok(worst(BAY - 2, BAY) > 3 && worst(BAY, BAY - 2) > 3, "a smaller bay would do");
+console.log("PASS  and no bigger than it has to be");
+
+// Roads that join up need no turning at all.
+assert.deepEqual(movesOf(layoutOf([[0, 0], [0, 60]], [[0, 60], [60, 60]], [[60, 60], [60, 0]], [[60, 0], [0, 0.5]])), [], "it turned round on a loop");
+console.log("PASS  a way round needs no turning");
 
 const say = (...moves: (number | null)[]) => lorryResult([{ poses: [], stops: moves.map((m) => ({ at: [0, 0], moves: m, from: 0, to: 0 })) }]);
 assert.deepEqual([say(3, 3).verdict, say(3, 5).verdict, say(3, null).verdict, lorryResult([]).verdict], ["pass", "warn", "fail", "pass"]);

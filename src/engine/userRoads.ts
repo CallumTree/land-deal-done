@@ -1,6 +1,6 @@
 // Homes along any set of roads, designed by the engine or placed by hand:
 // a main road and side roads, straight or bent. Works from the road shapes alone,
-// so every home is tested against every road, turning circle, keep-clear
+// so every home is tested against every road, turning bay, keep-clear
 // zone and other home, whatever angle they meet at.
 //
 // Everything here is in the engine's local frame.
@@ -11,13 +11,13 @@ import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutl
 import type { Clearance } from "./clearance";
 import type { MixShare } from "./mixPlan";
 import { leaveOpenSpace, type OpenSpaceRule } from "./openSpace";
+import { BAY, BAY_WITH_PAVEMENT_M2, bayLine, baysOn, bayWithPavement, LEAST_DEAD_END_M } from "./turningBay";
 import type { BNGPoint, BNGPolygon, HouseTypeId, SideRoad } from "./types";
 
 const HALF_ROAD = rules.ROAD_WIDTH_M / 2;
 /** Road centreline to the front of a plot. */
 const PLOT_FRONT = HALF_ROAD + rules.PAVEMENT_WIDTH_M;
-const HEAD = rules.TURNING_HEAD_DIAMETER_M;
-/** Places tried for each turning circle: as near the middle of the road as fits, then the next two. */
+/** Places tried for each turning bay: either side of the road, near its end, then a little further back. */
 const HEAD_CHOICES = 3;
 /** A straight terrace on a bend leaves its ends set back; no home may be set back more than this behind the pavement. */
 export const MAX_SET_BACK_M = 1;
@@ -33,51 +33,108 @@ export interface RoadFault {
 
 export interface CheckedRoads {
   fault: RoadFault | null;
-  /** Every place each road's turning circle could go; null = the road is short enough not to need one. */
+  /** Every place each road's turning bay could go; null = the road is short enough not to need one. */
   headChoices: (BNGPolygon[] | null)[];
 }
 
 /**
- * Does this road need a turning circle? Vehicles may reverse up to 20m
- * (Manual for Streets 6.7.2), measured from the kerb of the last road they
- * can turn in (`turnsOn`), or for a side road the one it leaves, if they can
- * turn there (`turnsWhereItLeaves`).
+ * The stretches of each road that are part of a way round: a loop, or a way
+ * through from one entrance to the other. A lorry there never has to turn
+ * round. It just keeps going.
  */
-export function needsTurningCircle(turnsAtStart: boolean, lengthM: number, turnsAt: number[]): boolean {
-  const lastJunction = Math.max(turnsAtStart ? 0 : -1, ...turnsAt);
-  return lastJunction < 0 || lengthM * (1 - lastJunction) - HALF_ROAD > rules.MAX_REVERSE_M;
-}
-
-/**
- * Where along road `i` (0 to 1) a lorry can turn in a side road. A stub won't
- * do: it has to be at least as long as a turning circle is wide (our own
- * choice), so the whole lorry can back into it.
- */
-export const turnsOn = (i: number, sideRoads: SideRoad[], paths: BNGPoint[][]): number[] => sideRoads.filter((s, k) => s.from === i && pathLength(paths[k + 1]) >= HEAD - 1e-6).map((s) => s.at);
-
-/**
- * Can a lorry that has gone up side road `k` back out and turn where it
- * leaves? Only with room to pull past the junction. Where the road before it
- * just ends there, it's a bend, and there's nowhere to turn, unless another
- * road goes off the other way.
- */
-export function turnsWhereItLeaves(k: number, sideRoads: SideRoad[], paths: BNGPoint[][]): boolean {
-  const { from, at } = sideRoads[k];
-  const parent = paths[from];
-  if (!parent) return false;
-  const total = pathLength(parent);
-  if ((1 - at) * total >= rules.PAST_JUNCTION_M - 1e-6) return true;
-  // The end of the road before it is close by: a turning circle there will do.
-  if (needsTurningCircle(from > 0 && turnsWhereItLeaves(from - 1, sideRoads, paths), total, turnsOn(from, sideRoads, paths))) return true;
-  const { dir } = pathAt(parent, at * total);
-  const side = (path: BNGPoint[]) => {
-    const off = pathAt(path, 0).dir;
-    return dir[0] * off[1] - dir[1] * off[0] > 0;
+function waysRound(sideRoads: SideRoad[]): [number, number][][] {
+  const round: [number, number][][] = [[], ...sideRoads.map((): [number, number][] => [])];
+  /** From a spot on a road back to the way in: each road on the way, and how far along it. */
+  const back = (road: number, at: number): [number, number][] => {
+    const out: [number, number][] = [];
+    while (road !== SECOND_ENTRANCE) {
+      out.push([road, at]);
+      if (road === 0) break;
+      ({ from: road, at } = sideRoads[road - 1]);
+    }
+    return out;
   };
-  return sideRoads.some((s, o) => o !== k && s.from === from && Math.abs(s.at - at) * total < 1 && side(paths[o + 1]) !== side(paths[k + 1]));
+  sideRoads.forEach(({ from, at, joins }, i) => {
+    if (!joins) return;
+    const [a, b] = [back(from, at), back(joins.road, joins.at)];
+    round[i + 1].push([0, 1]);
+    // Up to the first road the two ways back have in common. With none, they come in at different entrances.
+    const met = a.findIndex(([r]) => b.some(([q]) => q === r));
+    const met2 = met < 0 ? -1 : b.findIndex(([q]) => q === a[met][0]);
+    for (const [r, m] of [...(met < 0 ? a : a.slice(0, met)), ...(met < 0 ? b : b.slice(0, met2))]) round[r].push([0, m]);
+    if (met >= 0) round[a[met][0]].push([Math.min(a[met][1], b[met2][1]), Math.max(a[met][1], b[met2][1])]);
+  });
+  return round;
 }
 
-/** The first rule any hand-placed road breaks, in plain English, or where its turning circles can go. */
+/**
+ * Which roads need a turning bay at the end. Vehicles may reverse up to
+ * 20m (Manual for Streets 6.7.2), measured from the kerb of the last place
+ * they can turn: a way round, a side road, or for a side road the road it
+ * leaves.
+ */
+export function deadEnds(sideRoads: SideRoad[], paths: BNGPoint[][]): boolean[] {
+  const round = sideRoads.some((s) => s.joins) ? waysRound(sideRoads) : null;
+  const lengths = paths.map(pathLength);
+  /** Where along road `i` a lorry can turn in a side road: one at least as long as a turning bay. */
+  const turnsOn = (i: number): number[] => [
+    ...sideRoads.flatMap((s, k) => (s.from === i && lengths[k + 1] >= BAY - 1e-6 ? [s.at] : [])),
+    ...(round?.[i].map(([, to]) => to) ?? []),
+  ];
+  const known: (boolean | undefined)[] = [];
+  const isDeadEnd = (i: number): boolean => (known[i] ??= work(i));
+  const work = (i: number): boolean => {
+    const side = sideRoads[i - 1];
+    if (side?.joins) return false;
+    const lastJunction = Math.max(side && side.from !== SECOND_ENTRANCE && turnsWhereItLeaves(i - 1) ? 0 : -1, ...turnsOn(i));
+    return lastJunction < 0 || lengths[i] * (1 - lastJunction) - HALF_ROAD > rules.MAX_REVERSE_M;
+  };
+  /**
+   * Can a lorry that has gone up side road `k` back out and turn where it
+   * leaves? Only with room to pull past the junction. Where the road before it
+   * just ends there, it's a bend, and there's nowhere to turn, unless another
+   * road goes off the other way.
+   */
+  const turnsWhereItLeaves = (k: number): boolean => {
+    const { from, at } = sideRoads[k];
+    const parent = paths[from];
+    if (!parent) return false;
+    if ((1 - at) * lengths[from] >= rules.PAST_JUNCTION_M - 1e-6) return true;
+    if (round?.[from].some(([a, b]) => at >= a - 1e-6 && at <= b + 1e-6)) return true;
+    // The end of the road before it is close by: a turning bay there will do.
+    if (isDeadEnd(from)) return true;
+    const { dir } = pathAt(parent, at * lengths[from]);
+    const side = (path: BNGPoint[]) => {
+      const off = pathAt(path, 0).dir;
+      return dir[0] * off[1] - dir[1] * off[0] > 0;
+    };
+    return sideRoads.some((s, o) => o !== k && s.from === from && Math.abs(s.at - at) * lengths[from] < 1 && side(paths[o + 1]) !== side(paths[k + 1]));
+  };
+  return paths.map((_, i) => isDeadEnd(i));
+}
+
+/**
+ * How many streets just stop: more than 20m past the last real junction,
+ * however the lorry turns. A stub off the side doesn't make a street any less
+ * of a dead end, and nor does a corner in it.
+ */
+export function streetsThatStop(sideRoads: SideRoad[], paths: BNGPoint[][]): number {
+  const round = waysRound(sideRoads);
+  const lengths = paths.map(pathLength);
+  const isStreet = (k: number) => lengths[k + 1] > rules.MAX_REVERSE_M;
+  const atEnd = (road: number, at: number) => (1 - at) * lengths[road] < 1;
+  /** From the end of road `i` back to the last junction. */
+  const back = (i: number): number => {
+    const met = [...round[i].map(([, to]) => to), ...sideRoads.flatMap((s, k) => (s.from === i && isStreet(k) && !atEnd(i, s.at) ? [s.at] : []))];
+    if (met.length > 0) return lengths[i] * (1 - Math.max(...met));
+    const side = sideRoads[i - 1];
+    if (!side || side.from === SECOND_ENTRANCE || !atEnd(side.from, side.at) || sideRoads.some((s, k) => k !== i - 1 && s.from === side.from && atEnd(s.from, s.at) && isStreet(k))) return lengths[i];
+    return lengths[i] + back(side.from);
+  };
+  return paths.filter((_, i) => !sideRoads[i - 1]?.joins && !sideRoads.some((s, k) => s.from === i && atEnd(i, s.at) && isStreet(k)) && back(i) - HALF_ROAD > rules.MAX_REVERSE_M).length;
+}
+
+/** The first rule any hand-placed road breaks, in plain English, or where its turning bays can go. */
 export function checkRoads(
   paths: BNGPoint[][],
   sideRoads: SideRoad[],
@@ -96,6 +153,7 @@ export function checkRoads(
   } = {}
 ): CheckedRoads {
   const headChoices: (BNGPolygon[] | null)[] = [];
+  let turning: boolean[] | null = null;
   for (let i = 0; i < paths.length; i++) {
     const reason = still(i) ? newlyInTheWay(i) : roadFault(i);
     if (reason) return { fault: { road: i, reason }, headChoices: [] };
@@ -106,7 +164,8 @@ export function checkRoads(
   function newlyInTheWay(i: number): string | null {
     const end = paths[i][paths[i].length - 1];
     // Its own side roads count wherever they are, and so does the road it leaves: a lorry may have been turning there.
-    const near = paths.some((other, j) => !still(j) && ((j > 0 && sideRoads[j - 1].from === i) || (i > 0 && sideRoads[i - 1].from === j) || (i > 0 && j > 0 && sideRoads[j - 1].from === sideRoads[i - 1].from) || (j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 2 * HEAD));
+    // One way round can make another road's turning bay unnecessary from right across the site.
+    const near = paths.some((other, j) => !still(j) && (related(i, j) || meetsSame(i, j) || sideRoads.some((s) => s.joins) || (j < i && roadsCollide(i, j)) || distanceToPath(other, end) < 3 * BAY));
     return near ? roadFault(i) : null;
   }
 
@@ -125,7 +184,7 @@ export function checkRoads(
       if (onEdge > 0.5) return "The road no longer starts on the boundary. Drag its start back to the edge, or reset the road.";
     }
     if (side && lengthM < MIN_SIDE_ROAD_M) return "This side road is too short. Drag it out further.";
-    if (!side && lengthM < HEAD) return `This road is too short. It needs at least ${HEAD}m to fit a turning circle.`;
+    if (!side && !sideRoads[i - 1]?.joins && lengthM < LEAST_DEAD_END_M) return `This road is too short. It needs at least ${Math.ceil(LEAST_DEAD_END_M)}m to fit a turning bay.`;
 
     const inside = staysOnSite(path, boundary, !side, clearance);
     if (!inside.ok) {
@@ -142,45 +201,81 @@ export function checkRoads(
 
     if (side) {
       const parent = paths[side.from] ?? paths[0];
-      const along = pathAt(parent, side.at * pathLength(parent)).dir;
-      if (Math.abs(geo.dot(along, pathAt(path, 0).dir)) > Math.cos((rules.MIN_JUNCTION_ANGLE_DEG * Math.PI) / 180) + 1e-6) {
+      const across = geo.dot(pathAt(parent, side.at * pathLength(parent)).dir, pathAt(path, 0).dir);
+      // From the very end of a road it carries on, so only doubling back is too sharp.
+      const carriesOn = side.at * pathLength(parent) > pathLength(parent) - 0.05;
+      if ((carriesOn ? -across : Math.abs(across)) > Math.cos((rules.MIN_JUNCTION_ANGLE_DEG * Math.PI) / 180) + 1e-6) {
         return "This side road leaves at too sharp an angle. Swing it round.";
       }
     }
+    const joins = sideRoads[i - 1]?.joins;
+    if (joins) {
+      if (!paths[joins.road] || joins.road === i || geo.length(geo.sub(end, on(joins))) > 0.05) return `${The} can't join a road that leaves it.`;
+      const across = geo.dot(pathAt(paths[joins.road], joins.at * pathLength(paths[joins.road])).dir, pathAt(path, lengthM).dir);
+      // The same where two roads meet end to end.
+      const carriesOn = joins.at * pathLength(paths[joins.road]) > pathLength(paths[joins.road]) - 0.05;
+      if ((carriesOn ? across : Math.abs(across)) > Math.cos((rules.MIN_JUNCTION_ANGLE_DEG * Math.PI) / 180) + 1e-6) return `${The} joins at too sharp an angle. Swing it round.`;
+    }
     for (let j = 0; j < i; j++) if (roadsCollide(i, j)) return `${The} runs into another road here.`;
 
-    if (turningLater || !needsTurningCircle(side !== null && turnsWhereItLeaves(i - 1, sideRoads, paths), lengthM, turnsOn(i, sideRoads, paths))) headChoices.push(null);
+    if (turningLater || !(turning ??= deadEnds(sideRoads, paths))[i]) headChoices.push(null);
     else {
       const choices: BNGPolygon[] = [];
-      for (const sq of headPositions(path)) {
-        const centre = geo.scale(geo.add(sq[0], sq[2]), 0.5);
-        if (!((clearance?.atLeast(centre) ?? 0) > HEAD * 0.71 || geo.convexPolygonFullyInside(sq, boundary))) continue;
-        if (nothingHere.some((z) => geo.convexPolygonsOverlap(sq, z))) continue;
-        // It may merge into the road it leaves or its own side roads, not into any other.
-        if (paths.some((other, j) => j !== i && !related(i, j) && distanceToPath(other, centre) < HEAD * 0.71 + PLOT_FRONT + 0.01 && pathTouches(other, sq))) continue;
-        if (choices.push(sq) === HEAD_CHOICES) break;
+      for (const bay of baysOn(path)) {
+        const centre = geo.scale(geo.add(bay[0], bay[2]), 0.5);
+        if (!((clearance?.atLeast(centre) ?? 0) > BAY || geo.convexPolygonFullyInside(bay, boundary))) continue;
+        if (nothingHere.some((z) => geo.convexPolygonsOverlap(bay, z))) continue;
+        if (paths.some((other, j) => j !== i && distanceToPath(other, centre) < BAY + PLOT_FRONT && pathTouches(other, bay))) continue;
+        if (choices.push(bay) === HEAD_CHOICES) break;
       }
-      if (choices.length === 0) return `There's no room for the ${HEAD}m turning circle at this end of the road.`;
+      if (choices.length === 0) return `There's no room for a turning bay at this end of the road.`;
       headChoices.push(choices);
     }
     return null;
   }
 
-  function related(i: number, j: number): boolean {
-    return (i > 0 && sideRoads[i - 1].from === j) || (j > 0 && sideRoads[j - 1].from === i);
+  function on({ road, at }: { road: number; at: number }): BNGPoint {
+    return pathAt(paths[road], at * pathLength(paths[road])).point;
   }
 
-  /** Two roads need both their widths and both pavements between them, except where one leaves the other. */
+  /** Whether road `i` starts from road `j`, and whether it runs into it. */
+  function meets(i: number, j: number): [boolean, boolean] {
+    const side = sideRoads[i - 1];
+    return side ? [side.from === j, side.joins?.road === j] : [false, false];
+  }
+
+  function related(i: number, j: number): boolean {
+    return meets(i, j).includes(true) || meets(j, i).includes(true);
+  }
+
+  /** Which ends of road `i` meet a road that road `j` also meets: two may leave the same one opposite each other. */
+  function sharedEnds(i: number, j: number): [boolean, boolean] {
+    const [a, b] = [sideRoads[i - 1], sideRoads[j - 1]];
+    if (!a || !b) return [false, false];
+    const met = (road: number | undefined) => road !== undefined && road !== SECOND_ENTRANCE && (road === b.from || road === b.joins?.road);
+    return [met(a.from), met(a.joins?.road)];
+  }
+
+  function meetsSame(i: number, j: number): boolean {
+    return sharedEnds(i, j).includes(true);
+  }
+
+  /** Two roads need both their widths and both pavements between them, except where one meets the other. */
   function roadsCollide(i: number, j: number): boolean {
     const clear = 2 * PLOT_FRONT - 0.05;
-    const child = i > 0 && sideRoads[i - 1].from === j;
-    // Two side roads may leave the same road opposite each other.
-    const siblings = i > 0 && j > 0 && sideRoads[i - 1].from === sideRoads[j - 1].from;
     // At the sharpest junction allowed, this far out the two are clear of each other.
-    const skipM = child ? clear / Math.sin((rules.MIN_JUNCTION_ANGLE_DEG * Math.PI) / 180) + 1 : siblings ? 5.5 : 0;
-    const other = siblings ? trimStart(paths[j], 5.5) : paths[j];
-    const lengthM = pathLength(paths[i]);
-    for (let d = skipM; ; ) {
+    const junctionM = clear / Math.sin((rules.MIN_JUNCTION_ANGLE_DEG * Math.PI) / 180) + 1;
+    /** How much of each end of road `a` to leave out against road `b`. */
+    const skip = (a: number, b: number): [number, number] => {
+      const [meet, shared] = [meets(a, b), sharedEnds(a, b)];
+      return [0, 1].map((e) => (meet[e] ? junctionM : shared[e] ? 5.5 : 0)) as [number, number];
+    };
+    const [a, b] = [skip(i, j), skip(j, i)];
+    const other = b[0] + b[1] > 0 ? trimmed(paths[j], b[0], b[1]) : paths[j];
+    const child = a[0] === junctionM;
+    const lengthM = pathLength(paths[i]) - a[1];
+    if (!other || a[0] > lengthM) return false;
+    for (let d = a[0]; ; ) {
       const apartM = distanceToPath(other, pathAt(paths[i], Math.min(d, lengthM)).point);
       if (apartM < clear) return d <= lengthM || !child;
       if (d >= lengthM) return false;
@@ -206,15 +301,17 @@ function roomToWalk(path: BNGPoint[], boundary: BNGPolygon, clearance?: Clearanc
   return true;
 }
 
-function trimStart(path: BNGPoint[], byM: number): BNGPoint[] {
+/** A path without its first `startM` and last `endM`, or null when that's all of it. */
+function trimmed(path: BNGPoint[], startM: number, endM: number): BNGPoint[] | null {
   const total = pathLength(path);
-  const kept = [pathAt(path, byM).point];
+  if (total <= startM + endM) return null;
+  const kept = [pathAt(path, startM).point];
   let along = 0;
   for (let i = 1; i < path.length; i++) {
     along += geo.length(geo.sub(path[i], path[i - 1]));
-    if (along > byM) kept.push(path[i]);
+    if (along > startM && along < total - endM) kept.push(path[i]);
   }
-  return total > byM ? kept : [path[path.length - 1], path[path.length - 1]];
+  return [...kept, pathAt(path, total - endM).point];
 }
 
 function pathTouches(path: BNGPoint[], polygon: BNGPolygon): boolean {
@@ -286,22 +383,6 @@ function staysOnSiteFrom(path: BNGPoint[], boundary: BNGPolygon, edge: readonly 
   return { ok: !poked, hugsEdge: false };
 }
 
-/** Squares over the road's last stretch, nearly in the middle first, then slid to either side. */
-function headPositions(path: BNGPoint[]): BNGPolygon[] {
-  const end = path[path.length - 1];
-  const { dir } = pathAt(path, pathLength(path));
-  const n: BNGPoint = [-dir[1], dir[0]];
-  const at = (x: number, back: number): BNGPoint => geo.add(end, geo.add(geo.scale(n, x), geo.scale(dir, -back)));
-  // Never dead centre: a lorry can only just turn there in three moves, and a
-  // little to its right gives it room to spare (`npm run test:lorry`).
-  return [-1.5, HEAD / 2, -HEAD / 2, 2, -2, 4, -4, 6, -6].map((o) => [
-    at(o - HEAD / 2, HEAD),
-    at(o + HEAD / 2, HEAD),
-    at(o + HEAD / 2, 0),
-    at(o - HEAD / 2, 0),
-  ]);
-}
-
 // ------------------------------------------------------------ placement
 
 export interface HomeShape {
@@ -342,6 +423,8 @@ export interface PlacementRules {
   dueTypes: (preferred: HouseTypeId, homes: PlacedHome[], leftOut: MixShare[]) => HouseTypeId[];
   /** Parts of the mix with no home placed. */
   sharesWithNone: (homes: PlacedHome[]) => MixShare[];
+  /** How many more of this type there may be out of `total` homes. */
+  roomInMix: (t: HouseTypeId, homes: PlacedHome[], total: number, leftOut: MixShare[]) => number;
   /** Longest run of joined homes of this type: its block limit, or less when the mix only wants a few of them. */
   longestRun: (t: HouseTypeId) => number;
   /** Homes beyond their share of the mix. They count for nothing when layouts are compared. */
@@ -377,7 +460,7 @@ export interface Placement {
   arrangement?: Arrangement;
 }
 
-/** Which of the ways of filling these roads was kept: filling order, where each turning circle bulges, and which dead end the bungalows gather round. */
+/** Which of the ways of filling these roads was kept: filling order, where each turning bay goes, and which dead end the bungalows gather round. */
 export interface Arrangement {
   sideRoadsFirst: boolean;
   heads: number[];
@@ -488,15 +571,32 @@ export function entranceSide(site: BNGPolygon): [BNGPoint, BNGPoint] {
   return [ccw[i], ccw[(i + 1) % ccw.length]];
 }
 
-/** The three sides of a turning circle that homes can face: all but the one the road comes in on. */
-function headRows(head: BNGPolygon): Row[] {
-  const centre = geo.scale(geo.add(head[0], head[2]), 0.5);
-  return ([[1, 2], [2, 3], [3, 0]] as const).map(([i, j]) => {
-    const out = geo.scale(geo.normalize(geo.sub(geo.scale(geo.add(head[i], head[j]), 0.5), centre)), rules.PAVEMENT_WIDTH_M);
-    const line = [geo.add(head[i], out), geo.add(head[j], out)];
-    const d = geo.sub(line[1], line[0]);
-    return { ...rowOf(line, d[0] * out[1] - d[1] * out[0] > 0 ? 1 : -1), along: [0, HEAD], lengthM: HEAD };
-  });
+/** A straight row facing the line from `a` to `b`, on the side `out` points to. */
+function rowFacing(a: BNGPoint, b: BNGPoint, out: BNGPoint): Row {
+  const back = geo.scale(out, rules.PAVEMENT_WIDTH_M);
+  const d = geo.sub(b, a);
+  return rowOf([geo.add(a, back), geo.add(b, back)], d[0] * out[1] - d[1] * out[0] > 0 ? 1 : -1);
+}
+
+/** Homes can face a turning bay from its far end and from both sides, clear of the road's own pavement. */
+function bayRows(bay: BNGPolygon): Row[] {
+  const [from, to] = bayLine(bay);
+  const out = geo.normalize(geo.sub(to, from));
+  const along = geo.normalize(geo.sub(bay[1], bay[0]));
+  const past = geo.scale(along, rules.PAVEMENT_WIDTH_M);
+  const near = geo.scale(out, PLOT_FRONT);
+  return [
+    rowFacing(geo.sub(bay[3], past), geo.add(bay[2], past), out),
+    rowFacing(geo.add(bay[1], near), bay[2], along),
+    rowFacing(geo.add(bay[0], near), bay[3], geo.scale(along, -1)),
+  ];
+}
+
+/** And look back down a road from its end. Where it runs into another there's no room, so none do. */
+function endRow(path: BNGPoint[]): Row[] {
+  const { point, dir } = pathAt(path, pathLength(path));
+  const across: BNGPoint = [-dir[1] * PLOT_FRONT, dir[0] * PLOT_FRONT];
+  return [rowFacing(geo.sub(point, across), geo.add(point, across), dir)];
 }
 
 /** Where a straight block `widthM` long sits with its first corner about `startM` along the row, or null if the bend would leave a home too far back. */
@@ -548,6 +648,9 @@ const NEXT_DOOR = 0.1;
 const OVERLOOKED = 0.15;
 /** And when a bungalow ends up with no other near it. */
 const ALONE = 3;
+
+/** This many homes over their share and it's worth filling the roads again. */
+const SPARE_IN_MIX = 2;
 
 const isLow = (t: HouseTypeId) => rules.STOREYS[t] === 1;
 const middleOf = (p: BNGPolygon): BNGPoint => [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2];
@@ -603,14 +706,14 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
   );
 
   const worth = (p: Placement) => p.homes.length - rule.offMix(p.homes);
+  const bothKinds = !rule.countOnly && rule.mixCycle.some(isLow) && rule.mixCycle.some((t) => !isLow(t));
   // Where bungalows could gather: the dead ends, furthest from the way in
   // first, because they're the quietest. Then by the entrance, more dead
   // ends, and the ends of a row on the road outside.
   // Compared to the nearest 10cm: the same roads come through here in frames
   // that differ in the ninth decimal, and must always come out the same.
-  const ends = paths.map((p) => p[p.length - 1]).sort((a, b) => Math.round(geo.length(b) * 10) - Math.round(geo.length(a) * 10));
+  const ends = paths.map((p) => p[p.length - 1]).filter((end, i) => bothKinds && !paths.some((o, j) => j !== i && distanceToPath(o, end) < 0.05)).sort((a, b) => Math.round(geo.length(b) * 10) - Math.round(geo.length(a) * 10));
   const quiet = [...ends.slice(0, 2), ...paths.slice(0, 1).map((p) => p[0]), ...ends.slice(2), ...frontRow.flatMap(([r]) => [r.line[0], r.line[r.line.length - 1]])];
-  const bothKinds = !rule.countOnly && rule.mixCycle.some(isLow) && rule.mixCycle.some((t) => !isLow(t));
   let corner = Math.min(only?.bungalowsAt ?? 0, Math.max(0, quiet.length - 1));
   let kept: { order: number[]; heads: (BNGPolygon | null)[] } | null = null;
   let best: Placement | null = null;
@@ -618,10 +721,9 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     let picked = headChoices.map((c, i) => Math.min(only?.heads[i] ?? 0, (c?.length ?? 1) - 1));
     let heads = headChoices.map((c, i) => c?.[picked[i]] ?? null);
     let result = solve(order, heads, Math.max(rule.mustBeat ?? -1, best ? worth(best) : -1));
-    // Each turning circle in turn: is there a better side for it to bulge?
+    // Each turning bay in turn: is it better on the other side?
     if (!rule.draft && !only) {
       headChoices.forEach((choices, i) => {
-        // Hard over to each side, where that fits, leaves the other side free for homes.
         for (let c = 1; c < (choices?.length ?? 0); c++) {
           const tryHeads = heads.map((h, k) => (k === i ? choices![c] : h));
           const other = solve(order, tryHeads, worth(result));
@@ -643,12 +745,24 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       if (liked(other) > liked(best!) + 1e-9) best = { ...other, arrangement: { ...best!.arrangement!, bungalowsAt: c } };
     }
   }
+  // A row of six started when one more was due leaves too many of that type.
+  // Filled once more, now it's known what it comes to, a row stops at its share.
+  if (!rule.countOnly && !rule.draft && kept && rule.offMix(best!.homes) >= SPARE_IN_MIX) {
+    corner = best!.arrangement!.bungalowsAt ?? 0;
+    const held = solve(kept.order, kept.heads, -1, best!.bungalows || undefined, best!.homes.length);
+    // Worth a home or two of the right kind to lose twice as many of the wrong one.
+    if (rule.offMix(held.homes) < rule.offMix(best!.homes) && worth(held) >= worth(best!) - rule.offMix(best!.homes) / 2) best = { ...held, arrangement: best!.arrangement };
+  }
   return best!;
 
-  /** Gives up early, with no homes, once it can't place more than `beat` homes. `bungalows`: how many there are to be, when that's already known. */
-  function solve(order: number[], headList: (BNGPolygon | null)[], beat: number, bungalows?: number): Placement {
+  /**
+   * Gives up early, with no homes, once it can't place more than `beat` homes.
+   * `bungalows`: how many there are to be, when that's already known.
+   * `total`: about how many homes it will come to, to hold every type to its share of them.
+   */
+  function solve(order: number[], headList: (BNGPolygon | null)[], beat: number, bungalows?: number, total = Infinity): Placement {
     const heads = headList.filter((h): h is BNGPolygon => h !== null);
-    const headBoxes = heads.map((h) => box(geo.scale(geo.add(h[0], h[2]), 0.5), geo.normalize(geo.sub(h[1], h[0])), HEAD / 2, HEAD / 2));
+    const headBoxes = heads.map((h) => box(geo.scale(geo.add(h[0], h[2]), 0.5), geo.normalize(geo.sub(h[1], h[0])), HALF_ROAD, BAY / 2));
     let homes: PlacedHome[] = [];
     let blocks: Block[] = [];
     let roomForOtherTypes = false;
@@ -671,12 +785,12 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       const { point, dir } = rowAt(r, startM + leastW / 2);
       const least = box([point[0] - (dir[1] * r.side * leastD) / 2, point[1] + (dir[0] * r.side * leastD) / 2], dir, leastW / 2, leastD / 2, leastR);
       if (rule.onSite.atMost(least.c) < Math.min(least.hw, least.hd) - 0.01) return true;
-      for (const h of headBoxes) if (closer(least, h, -1e-5)) return true;
+      for (const h of headBoxes) if (closer(least, h, rules.PAVEMENT_WIDTH_M - 1e-5)) return true;
       for (const b of roadBoxes) if (closer(least, b, -0.006)) return true;
       for (const b of blocks) if (closer(least, b.whole, rule.sideGapM - 1e-5)) return true;
       return false;
     };
-    const pairs = [...order.map((i) => rows[i]), ...heads.map(headRows), ...frontRow];
+    const pairs = [...order.map((i) => rows[i]), ...heads.map(bayRows), ...paths.map(endRow), ...frontRow];
 
     // Homes are only ever added while a site is being filled, so a spot that
     // fails once has failed for good. Later rounds ask about the same spots,
@@ -702,8 +816,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       const at = (depth: number) => geo.add(s.front, geo.scale(s.back, depth));
       const whole = box(at(shape.totalDepthM / 2), s.u, widthM / 2, shape.totalDepthM / 2);
       if (rule.onSite.atMost(whole.c) < Math.min(whole.hw, whole.hd) - 0.01) return null;
-      // Just touching is fine, and has to be every time: plots spaced back from a dead end meet its turning circle exactly.
-      for (const h of headBoxes) if (closer(whole, h, -1e-6)) return null;
+      for (const h of headBoxes) if (closer(whole, h, rules.PAVEMENT_WIDTH_M - 1e-6)) return null;
       for (const b of blocks) if (closer(whole, b.whole, rule.sideGapM - 1e-6)) return null;
       // 5mm: its own road touches it along the whole front.
       for (const b of roadBoxes) if (closer(whole, b, -0.005)) return null;
@@ -728,7 +841,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
       }
       if (r.outside) return { whole, house, back: s.back, view };
       const pavement = box(at(-rules.PAVEMENT_WIDTH_M / 2), s.u, widthM / 2, rules.PAVEMENT_WIDTH_M / 2);
-      // A home facing a turning circle has its pavement right against it, so touching is fine.
+      // A home facing a turning bay has its pavement right against it, so touching is fine.
       if (headBoxes.some((h) => closer(pavement, h, -1e-7))) return null;
       const strip = corners(pavement);
       if ((rule.onSite.atLeast(pavement.c) < pavement.r && !geo.convexPolygonFullyInside(strip, rule.boundary)) || rule.nothingHere.some((z) => geo.convexPolygonsOverlap(strip, z))) return null;
@@ -829,7 +942,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
               const shape = rule.shapeOf(t);
               const alone = one(shape);
               if (!alone) continue;
-              for (let count = rule.longestRun(t); count >= 1; count--) {
+              for (let count = total === Infinity ? rule.longestRun(t) : Math.min(rule.longestRun(t), rule.roomInMix(t, homes, total, leftOut)); count >= 1; count--) {
                 const block = count === 1 ? alone : fits(r, shape, count, startM);
                 if (!block) continue;
                 place(block, shape, count, r, startM);
@@ -902,7 +1015,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     const roadM = paths.reduce((sum, p) => sum + pathLength(p), 0);
     const kept = leaveOpenSpace(
       homes,
-      { shapes: [...roadBoxes.map(corners), ...heads], areaM2: roadM * 2 * PLOT_FRONT + heads.length * HEAD * (HEAD - 2 * PLOT_FRONT) },
+      { shapes: [...roadBoxes.map(corners), ...heads.map(bayWithPavement)], areaM2: roadM * 2 * PLOT_FRONT + heads.length * BAY_WITH_PAVEMENT_M2 },
       rule.boundary,
       rule.nothingHere,
       rule.openSpace,

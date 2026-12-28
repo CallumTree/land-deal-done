@@ -9,6 +9,7 @@
 // before, which keeps links short.
 
 import type { BNGPoint, BNGPolygon, OtherRates, Restriction, RestrictionBars, SideRoad } from "@/engine/types";
+import { SECOND_ENTRANCE } from "@/engine/roadPath";
 import { MAX_SIDE_ROADS } from "@/lib/handRoads";
 import { PIPE_KINDS, type Pipe } from "@/lib/pipes";
 import { SIZE_TIERS, type SizeTier } from "@/engine/sizeTiers";
@@ -47,8 +48,12 @@ export interface SiteState {
   roadEnd: BNGPoint | null;
   /** Point the middle of that road bends through; null = straight. Added in v7. */
   roadBend: BNGPoint | null;
-  /** Side roads the user added. Added in v7. */
+  /** Side roads the user added. Added in v7, and what they run into in v15. */
   sideRoads: SideRoad[];
+  /** Where the road from a second way in starts, when one of those roads has one. Added in v15. */
+  secondEntrance: BNGPoint | null;
+  /** The user wants one way in, even where a second would help. Added in v15. */
+  oneWayIn: boolean;
 }
 
 /** null = our own figure. The other rates were added in v13, and the levy in v14. */
@@ -225,6 +230,14 @@ function packSiteState(state: SiteState): number[] {
   // v14: the levy, after them.
   for (const k of [...V12_MONEY, ...OTHER_RATES, ...LATER_RATES]) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
 
+  // v15: whether there's only to be one way in, where the second one is as
+  // [given, dE, dN], and the side roads that run into another, each as
+  // [which side road, the road it joins, how far along that x 1000].
+  const second = state.roadEnd && state.boundary.length > 0 ? state.secondEntrance : null;
+  out.push(state.oneWayIn ? 1 : 0, ...(second ? [1, ...[0, 1].map((k) => round10(second[k]) - round10(state.boundary[0][k]))] : [0]));
+  const joined = state.roadEnd ? state.sideRoads.flatMap((r, i) => (r.joins ? [[i, r.joins.road, Math.round(r.joins.at * 1000)]] : [])) : [];
+  out.push(joined.length, ...joined.flat());
+
   return out;
 }
 
@@ -356,7 +369,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
           const [parent, at, e, n] = [next(), next(), next(), next()];
           const sideBend = readBend();
           if (n === undefined || sideBend === undefined) return null;
-          if (!Number.isInteger(parent) || parent < 0 || parent > i || at < 0 || at > 1000) return null;
+          if (!Number.isInteger(parent) || parent < (formatVersion >= 15 ? SECOND_ENTRANCE : 0) || parent > i || at < 0 || at > 1000) return null;
           sideRoads.push({ from: parent, at: at / 1000, end: from(e, n), ...(sideBend && { bend: sideBend }) });
         }
       }
@@ -415,6 +428,26 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     }
   }
 
+  let secondEntrance: BNGPoint | null = null;
+  let oneWayIn = false;
+  // Nothing left = an older auto-save.
+  if (formatVersion >= 15 && rest[cursor] !== undefined) {
+    const next = () => rest[cursor++];
+    oneWayIn = next() === 1;
+    if (next() === 1) {
+      secondEntrance = [(round10(boundary[0][0]) + next()) / COORD_SCALE, (round10(boundary[0][1]) + next()) / COORD_SCALE];
+      if (!Number.isFinite(secondEntrance[0] + secondEntrance[1])) return null;
+    }
+    const count = next();
+    if (!(count >= 0 && count <= sideRoads.length)) return null;
+    for (let k = 0; k < count; k++) {
+      const [i, road, at] = [next(), next(), next()];
+      if (!sideRoads[i] || !Number.isInteger(road) || road < 0 || road > sideRoads.length || road === i + 1 || !(at >= 0 && at <= 1000)) return null;
+      sideRoads[i] = { ...sideRoads[i], joins: { road, at: at / 1000 } };
+    }
+  }
+  if (!secondEntrance && sideRoads.some((r) => r.from === SECOND_ENTRANCE)) return null;
+
   return {
     boundary,
     entrance,
@@ -430,6 +463,8 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     roadEnd,
     roadBend,
     sideRoads,
+    secondEntrance,
+    oneWayIn,
   };
 }
 
@@ -475,8 +510,9 @@ function base64UrlDecode(s: string): string {
 // 12 = pipes, and what walls, earth and anything else cost, appended last.
 // 13 = every other rate in the appraisal, appended last.
 // 14 = the Community Infrastructure Levy, appended last.
+// 15 = a second way in, and roads that join others at their far end, appended last.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 14;
+export const HASH_FORMAT_VERSION = 15;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

@@ -42,7 +42,7 @@ const radius = (r: BNGPolygon) => geo.length(geo.sub(r[0], r[2])) / 2;
  */
 export function leaveOpenSpace(
   homes: PlacedHome[],
-  /** Roads, pavements and turning circles, as rectangles, and their total area. */
+  /** Roads, pavements and turning bays, as rectangles, and their total area. */
   paved: { shapes: BNGPolygon[]; areaM2: number },
   site: BNGPolygon,
   barred: BNGPolygon[],

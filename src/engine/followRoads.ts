@@ -14,6 +14,8 @@ interface Roads {
   end: BNGPoint;
   bend: BNGPoint | null;
   sideRoads: SideRoad[];
+  /** Where the road from a second way in starts. It moves with the edge it's on. */
+  second?: BNGPoint;
 }
 
 /** A road ending further than this from the edge was stopped for some other reason, so the edge moving doesn't stretch it. */
@@ -61,9 +63,10 @@ export function followEntrance(entrance: BNGPoint, was: BNGPolygon, now: BNGPoly
  */
 export function followRoads(
   was: Roads & { entrance: BNGPoint; boundary: BNGPolygon },
-  now: { entrance: BNGPoint; boundary: BNGPolygon; nothingHere: BNGPolygon[]; secondEntrance?: BNGPoint }
+  now: { entrance: BNGPoint; boundary: BNGPolygon; nothingHere: BNGPolygon[] }
 ): Roads | null {
-  const oldPaths = layRoads(was.entrance, was.end, was.bend, was.sideRoads, now.secondEntrance);
+  const second = was.second && followEntrance(was.second, was.boundary, now.boundary);
+  const oldPaths = layRoads(was.entrance, was.end, was.bend, was.sideRoads, was.second);
   const oldEdges = [was.boundary, ...now.nothingHere];
   const newEdges = [now.boundary, ...now.nothingHere];
 
@@ -88,7 +91,7 @@ export function followRoads(
     return { end: geo.add(start, geo.scale(dir, newM)), bend: geo.add(start, geo.scale([b[0] * c - b[1] * s, b[0] * s + b[1] * c], size)) };
   };
   const fits = (r: Roads, turningLater = false) =>
-    checkRoads(layRoads(now.entrance, r.end, r.bend, r.sideRoads, now.secondEntrance), r.sideRoads, now.boundary, now.nothingHere, undefined, { turningLater }).fault === null;
+    checkRoads(layRoads(now.entrance, r.end, r.bend, r.sideRoads, second), r.sideRoads, now.boundary, now.nothingHere, undefined, { turningLater }).fault === null;
 
   // A lorry may turn in a side road, so a road may only pass once its side roads are back on it.
   // Leave that check to the end, and start again without them to lean on if it fails.
@@ -98,7 +101,7 @@ export function followRoads(
   function rebuild(turningLater: boolean): Roads | null {
     let roads: Roads | null = null;
     for (const how of ADJUST) {
-      const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [] };
+      const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [], ...(second && { second }) };
       if (fits(main, turningLater)) {
         roads = main;
         break;
@@ -111,13 +114,26 @@ export function followRoads(
     for (let i = 0; i < was.sideRoads.length; i++) {
       const old = was.sideRoads[i];
       const from = index.get(old.from);
-      if (from === undefined || (from === SECOND_ENTRANCE && !now.secondEntrance)) continue;
-      const parent: BNGPoint[] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, now.secondEntrance)[Math.max(0, from)];
-      // Keep its place on the ground, not its fraction, when the road it leaves grows or shrinks.
-      const oldParent = oldPaths[Math.max(0, old.from)];
-      const alongM = old.at * pathLength(oldParent);
-      const at = old.at >= 0.999 ? 1 : Math.min(1, alongM / pathLength(parent));
-      const start = from === SECOND_ENTRANCE ? now.secondEntrance! : pathAt(parent, at * pathLength(parent)).point;
+      if (from === undefined || (from === SECOND_ENTRANCE && !second)) continue;
+      const laid: BNGPoint[][] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, second);
+      const parent = laid[Math.max(0, from)];
+      /** Keep a junction's place on the ground, not its fraction, when the road it's on grows or shrinks. */
+      const stays = (road: number, at: number, path: BNGPoint[]) => (at >= 0.999 ? 1 : Math.min(1, (at * pathLength(oldPaths[Math.max(0, road)])) / pathLength(path)));
+      const at = stays(old.from, old.at, parent);
+      const start = from === SECOND_ENTRANCE ? second! : pathAt(parent, at * pathLength(parent)).point;
+      // Still running into the same road, if that's still there and it can.
+      const into = old.joins && index.get(old.joins.road);
+      if (old.joins && into !== undefined) {
+        const joins = { road: into, at: stays(old.joins.road, old.joins.at, laid[into]) };
+        const end = pathAt(laid[into], joins.at * pathLength(laid[into])).point;
+        const moved = geo.scale(geo.add(geo.sub(start, oldPaths[i + 1][0]), geo.sub(end, oldPaths[i + 1][oldPaths[i + 1].length - 1])), 0.5);
+        const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, { from, at, end, joins, ...(old.bend && { bend: geo.add(old.bend, moved) }) }] };
+        if (fits(tried, turningLater)) {
+          roads = tried;
+          index.set(i + 1, roads.sideRoads.length);
+          continue;
+        }
+      }
       for (const how of ADJUST) {
         const next: SideRoad = { from, at, ...bare(carry(oldPaths[i + 1], old.bend ?? null, start, false, how)) };
         if (geo.length(geo.sub(next.end, start)) < MIN_SIDE_ROAD_M) continue;
@@ -128,6 +144,14 @@ export function followRoads(
         break;
       }
     }
+    // One that ran into a road further down the list, which wasn't there yet when its turn came.
+    was.sideRoads.forEach(({ joins }, i) => {
+      const [road, into] = [index.get(i + 1), joins && index.get(joins.road)];
+      if (!joins || !road || into === undefined || roads!.sideRoads[road - 1].joins) return;
+      const tried: Roads = { ...roads!, sideRoads: roads!.sideRoads.map((s, k) => (k === road - 1 ? { ...s, joins: { road: into, at: joins.at } } : s)) };
+      if (fits(tried, turningLater)) roads = tried;
+    });
+    if (roads.second && !roads.sideRoads.some((s) => s.from === SECOND_ENTRANCE)) delete roads.second;
     return roads;
   }
 }

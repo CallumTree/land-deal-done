@@ -8,12 +8,11 @@
 
 import * as rules from "./rules";
 import { greenNeededM2 } from "./openSpace";
-import { SECOND_ENTRANCE } from "./roadPath";
-import { needsTurningCircle, turnsOn, turnsWhereItLeaves, type PlacementRules } from "./userRoads";
+import { BAY, BAY_WITH_PAVEMENT_M2 } from "./turningBay";
+import { deadEnds, streetsThatStop, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 const FRONT = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M;
-const HEAD = rules.TURNING_HEAD_DIAMETER_M;
 const BARRED = 255;
 
 export interface AveragePlot {
@@ -27,7 +26,14 @@ export interface Estimator {
   unused: (rand: () => number) => BNGPoint | null;
 }
 
-export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: number, headCost: number): Estimator {
+/** What each metre of road, turning bay and dead end after the first counts against a layout, in homes. */
+export interface RoadCosts {
+  perM: number;
+  bay: number;
+  deadEnd: number;
+}
+
+export function estimator(rule: PlacementRules, plot: AveragePlot, cost: RoadCosts): Estimator {
   const site = rule.boundary;
   const xs = site.map((p) => p[0]);
   const ys = site.map((p) => p[1]);
@@ -67,11 +73,18 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: num
     now.set(ground);
     let pavedM2 = 0;
     let roadM = 0;
-    const heads: { c: BNGPoint; d: BNGPoint }[] = [];
+    /** Each turning bay: the spot in the road it leaves from, the way the road runs, and the way it goes off. */
+    const heads: { c: BNGPoint; d: BNGPoint; n: BNGPoint }[] = [];
+    const turning = deadEnds(sideRoads, paths);
     const bar = (x: number, y: number) => {
       const i = Math.floor((x - x0) / cell);
       const j = Math.floor((y - y0) / cell);
       if (i >= 0 && j >= 0 && i < w && j < h) now[j * w + i] = BARRED;
+    };
+    const free = (x: number, y: number) => {
+      const i = Math.floor((x - x0) / cell);
+      const j = Math.floor((y - y0) / cell);
+      return i >= 0 && j >= 0 && i < w && j < h && ground[j * w + i] === 0;
     };
     for (let r = 0; r < paths.length; r++) {
       const path = paths[r];
@@ -91,13 +104,14 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: num
         lengthM += len;
       }
       roadM += lengthM;
-      const side = r > 0 && sideRoads[r - 1].from !== SECOND_ENTRANCE;
-      if (needsTurningCircle(side && turnsWhereItLeaves(r - 1, sideRoads, paths), lengthM, turnsOn(r, sideRoads, paths))) {
+      if (turning[r]) {
         const end = path[path.length - 1];
-        const c: BNGPoint = [end[0] - (d[0] * HEAD) / 2, end[1] - (d[1] * HEAD) / 2];
-        heads.push({ c, d });
-        for (let a = -HEAD / 2 + cell / 2; a < HEAD / 2; a += cell) for (let b = -HEAD / 2 + cell / 2; b < HEAD / 2; b += cell) bar(c[0] + d[0] * a - d[1] * b, c[1] + d[1] * a + d[0] * b);
-        pavedM2 += HEAD * (HEAD - 2 * FRONT);
+        // The side it goes on is the one that's on the site, or the left.
+        const c: BNGPoint = [end[0] - d[0] * BAY, end[1] - d[1] * BAY];
+        const n = [1, -1].map((s): BNGPoint => [-d[1] * s, d[0] * s]).find((v) => free(c[0] + v[0] * BAY, c[1] + v[1] * BAY)) ?? [-d[1], d[0]];
+        heads.push({ c, d, n });
+        for (let a = -FRONT + cell / 2; a < FRONT; a += cell) for (let b = FRONT; b < BAY + rules.PAVEMENT_WIDTH_M; b += cell) bar(c[0] + d[0] * a + n[0] * b, c[1] + d[1] * a + n[1] * b);
+        pavedM2 += BAY_WITH_PAVEMENT_M2;
       }
     }
     pavedM2 += roadM * 2 * FRONT;
@@ -160,23 +174,28 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, roadCost: num
       }
       endRun();
     }
-    for (const { c, d } of heads) {
-      for (const [nx, ny] of [d, [-d[1], d[0]], [d[1], -d[0]]]) {
-        id = Math.min(254, id + 1);
-        for (let a = -HEAD / 2 + step / 2; a < HEAD / 2; a += step) {
-          const out = HEAD / 2 + rules.PAVEMENT_WIDTH_M;
-          if (column(c[0] + nx * out - ny * a, c[1] + ny * out + nx * a, nx, ny)) run++;
-          else endRun();
-        }
-        endRun();
+    // Homes looking down each road from its end, and at each bay from its far end.
+    const facing = (x: number, y: number, [nx, ny]: BNGPoint) => {
+      id = Math.min(254, id + 1);
+      for (let a = -FRONT + step / 2; a < FRONT; a += step) {
+        if (column(x - ny * a, y + nx * a, nx, ny)) run++;
+        else endRun();
       }
+      endRun();
+    };
+    for (const path of paths) {
+      const [p, q] = [path[path.length - 2], path[path.length - 1]];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const d: BNGPoint = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+      facing(q[0] + d[0] * rules.PAVEMENT_WIDTH_M, q[1] + d[1] * rules.PAVEMENT_WIDTH_M, d);
     }
+    for (const { c, n } of heads) facing(c[0] + n[0] * (BAY + rules.PAVEMENT_WIDTH_M), c[1] + n[1] * (BAY + rules.PAVEMENT_WIDTH_M), n);
     // Land that has to stay open comes out of the plots if the leftovers aren't enough.
     const plotM2 = plot.widthM * plot.depthM;
     const openM2 = rule.openSpace.siteM2 - pavedM2 - homes * plotM2;
     const short = Math.max(rule.openSpace.leastOpenM2, green(homes)) - openM2;
     if (short > 0) homes -= short / plotM2;
-    return homes - roadCost * roadM - headCost * heads.length;
+    return homes - cost.perM * roadM - cost.bay * heads.length - cost.deadEnd * Math.max(0, streetsThatStop(sideRoads, paths) - 1);
   };
 
   /** How many squares in each direction must be free for a spot to be worth a road. */

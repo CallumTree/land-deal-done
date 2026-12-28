@@ -154,6 +154,16 @@ export function dueTypes(plan: MixPlan, preferred: HouseTypeId, homes: { houseTy
   return behind.includes(preferred) ? [preferred, ...behind.filter((t) => t !== preferred)] : behind;
 }
 
+/** How many more of this type there may be, out of `total` homes: its share, and the one over that lets every type be started. */
+export function roomInMix(plan: MixPlan, type: HouseTypeId, homes: { houseType: HouseTypeId }[], total: number, leftOut: MixShare[] = []): number {
+  const shares = plan.shares.filter((g) => !leftOut.includes(g));
+  const g = shares.find((s) => s.types.includes(type));
+  if (!g) return 0;
+  // What's left out may have had its homes already: bungalows go in first.
+  const rest = total - leftOut.reduce((sum, s) => sum + countOf(s, homes), 0);
+  return Math.ceil((g.share / shares.reduce((sum, s) => sum + s.share, 0)) * rest) + 1 - countOf(g, homes);
+}
+
 /** Shares with no home at all: they don't fit this site. */
 export const sharesWithNone = (plan: MixPlan, homes: { houseType: HouseTypeId }[]): MixShare[] => plan.shares.filter((g) => countOf(g, homes) === 0);
 

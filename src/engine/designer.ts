@@ -13,14 +13,18 @@ import * as geo from "./geometry";
 import * as rules from "./rules";
 import { HEAD_AS_ROAD_M } from "../rules/roadRates";
 import { averagePlot, estimator } from "./estimate";
-import { layRoads, nearestOnPath, pathAt, pathLength, SECOND_ENTRANCE } from "./roadPath";
-import { checkRoads, MIN_SIDE_ROAD_M, placeHomes, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
+import { clipToSite } from "./clip";
+import { layRoads, nearestOnPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE } from "./roadPath";
+import { BAY_WITH_PAVEMENT_M2, LEAST_DEAD_END_M } from "./turningBay";
+import { checkRoads, deadEnds, MIN_SIDE_ROAD_M, placeHomes, streetsThatStop, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 export interface RoadDesign {
   end: BNGPoint;
   bend: BNGPoint | null;
   sideRoads: SideRoad[];
+  /** Where the road from the second way in starts, when there is one. */
+  second?: BNGPoint;
 }
 
 export interface Designed {
@@ -49,8 +53,8 @@ export interface DesignerInput {
   /** A design to try alongside the rest, and to stay with unless something is clearly better. */
   start?: RoadDesign | null;
   seed?: number;
-  /** Another place a road may come in. Only used where it helps. */
-  secondEntrance?: BNGPoint;
+  /** Other places a road may come in. One is used at most, and only where it helps. */
+  otherWaysIn: BNGPoint[];
   /** What a layout costs in walls and earth on the real ground, in homes. None on a flat site. */
   onGround?: {
     /** From the roads alone, quickly. */
@@ -67,10 +71,20 @@ const ORIGIN: BNGPoint = [0, 0];
  * cost, in homes. A metre of road costs about £1,360 (rules/roadRates.ts),
  * or £1,530 with contingency and interest. A home at Pembrokeshire's prices
  * leaves about £34,000 before any road is paid for. So a road has to earn its
- * keep: 100m of it, or seven turning circles, wipes out four or five homes.
+ * keep: 100m of it, or ten turning bays, wipes out four or five homes.
  */
 const ROAD_COST = 0.045;
-const HEAD_COST = ROAD_COST * HEAD_AS_ROAD_M;
+/**
+ * What each dead end after the first counts against a layout, in homes, on
+ * top of what its turning bay costs. One is how most small sites are built.
+ * On bigger ones councils want streets that join up: England's national
+ * policy asks for "permeable street networks" (NPPF 2026, TR4), and guides
+ * such as Surrey's allow a cul-de-sac only where nothing else works. Two is
+ * our own choice: it sends the search looking for a way round, which it
+ * otherwise seldom finds.
+ */
+const DEAD_END = 2;
+const COSTS = { perM: ROAD_COST, bay: ROAD_COST * HEAD_AS_ROAD_M, deadEnd: DEAD_END };
 /** How much of the search goes on quick guesses before anything is worked out properly. */
 const GUESSES_PER_TRY = 5;
 const GUESSING_SHARE = 0.5;
@@ -78,6 +92,8 @@ const GUESSING_SHARE = 0.5;
 const INTO = 0.2;
 /** How much better a new design has to be before the search leaves the one it was given to start from. */
 const WORTH_MOVING = 0.02;
+/** How often a change joins one road to another. */
+const LINKING = 0.15;
 
 /** Repeatable random numbers, so the same site always gets the same design. */
 function random(seed: number) {
@@ -124,20 +140,20 @@ export function designRoads(input: DesignerInput): Designed[] {
     return hit === Infinity ? 0 : hit;
   };
 
-  const second = input.secondEntrance;
   const rough: PlacementRules = { ...rule, probeStepM: 2, draft: true, countOnly: true, unchosenTypes: [] };
   const seen = new Map<string, number>();
   let tried = 0;
 
-  const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, second);
-  const score = (homes: number, roadM: number, heads: number, ground: number) => homes - ROAD_COST * roadM - HEAD_COST * heads - ground;
+  const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, d.second);
+  const score = (got: { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement }) =>
+    got.homes - got.offMix - COSTS.perM * got.roadM - COSTS.bay * got.placed.heads.length - COSTS.deadEnd * got.stops - got.ground;
 
-  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; ground: number; placed: Placement } | null => {
+  const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement } | null => {
     const paths = lay(d);
     const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite);
     if (fault) return null;
     const placed = placeHomes(paths, headChoices, how);
-    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed) ?? 0, placed };
+    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed) ?? 0, stops: Math.max(0, streetsThatStop(d.sideRoads, paths) - 1), placed };
   };
 
   interface Entry {
@@ -153,11 +169,11 @@ export function designRoads(input: DesignerInput): Designed[] {
     into.splice(i, 0, e);
     if (into.length > most) into.pop();
   };
-  const nameOf = (d: RoadDesign) => [d.end, d.bend ?? [], ...d.sideRoads.flatMap((s) => [[s.from, s.at], s.end, s.bend ?? []])].map((p) => p.map((v) => v.toFixed(1)).join()).join("|");
+  const nameOf = (d: RoadDesign) => [d.end, d.bend ?? [], d.second ?? [], ...d.sideRoads.flatMap((s) => [[s.from, s.at], s.joins ? [s.joins.road, s.joins.at, 0] : s.end, s.bend ?? []])].map((p) => p.map((v) => v.toFixed(1)).join()).join("|");
 
   // Two ways to judge a design. `guess` takes about a thirtieth of the time
   // of `consider`, and puts designs in very nearly the same order.
-  const estimate = estimator(rule, averagePlot(rule), ROAD_COST, HEAD_COST);
+  const estimate = estimator(rule, averagePlot(rule), COSTS);
   const guessed = new Set<string>();
   let guesses = 0;
   const guess = (d: RoadDesign) => {
@@ -175,13 +191,15 @@ export function designRoads(input: DesignerInput): Designed[] {
   };
   /** The designs with most homes, however much road they take: kept to offer as another option. */
   const fullest: Entry[] = [];
-  const consider = (d: RoadDesign): number => {
+  const consider = (drawn: RoadDesign): number => {
+    // On the grid it will be saved on, or a road that only just fits here can only just fail there.
+    const d = input.snapped(drawn);
     const key = nameOf(d);
     const known = seen.get(key);
     if (known !== undefined) return known;
     tried++;
     const got = attempt(d, pool.length < POOL || fullest.length < 4 ? rough : { ...rough, mustBeat: Math.floor(Math.min(pool[POOL - 1].value, fullest[3].value)) });
-    const value = got ? score(got.homes - got.offMix, got.roadM, got.placed.heads.length, got.ground) : -Infinity;
+    const value = got ? score(got) : -Infinity;
     seen.set(key, value);
     if (got && got.homes > 0 && !rule.draft) {
       keep(fullest, { design: d, value: got.homes - got.offMix - got.roadM * 0.01 }, 4);
@@ -196,6 +214,94 @@ export function designRoads(input: DesignerInput): Designed[] {
     const start = pathAt(parent, at * pathLength(parent)).point;
     const lengthM = run(start, dir) - short;
     return lengthM < MIN_SIDE_ROAD_M ? null : { from, at, end: geo.add(start, geo.scale(dir, lengthM)) };
+  };
+
+  /** Whether road `i` leaves road `j`, or runs into it, directly or by way of others. */
+  const dependsOn = (d: RoadDesign, i: number, j: number): boolean => {
+    const s = d.sideRoads[i - 1];
+    return s !== undefined && [s.from, s.joins?.road ?? 0].some((r) => r === j || (r > 0 && dependsOn(d, r, j)));
+  };
+  /** Road `i` carried on to the nearest place on road `j`, or null where it can't be. */
+  const carriedTo = (d: RoadDesign, paths: BNGPoint[][], i: number, j: number): RoadDesign | null => {
+    const s = d.sideRoads[i - 1];
+    if (!s || s.joins || i === j || s.from === j || dependsOn(d, j, i)) return null;
+    const joins = { road: j, at: nearly(nearestOnPath(paths[j], paths[i][paths[i].length - 1]).at, paths[j]) };
+    return { ...d, sideRoads: d.sideRoads.map((o, k) => (k === i - 1 ? { from: s.from, at: s.at, end: pathAt(paths[j], joins.at * pathLength(paths[j])).point, joins } : o)) };
+  };
+  /** A new road from road `i` at `at` to road `j`. */
+  const linked = (d: RoadDesign, paths: BNGPoint[][], i: number, at: number, j: number, to: number): RoadDesign | null => {
+    if (i === j || d.sideRoads.length >= MAX_SIDE_ROADS) return null;
+    return { ...d, sideRoads: [...d.sideRoads, { from: i, at, end: pathAt(paths[j], to * pathLength(paths[j])).point, joins: { road: j, at: to } }] };
+  };
+  /** On the grid, and right at the end of a road when it's nearly there. */
+  const nearly = (at: number, path: BNGPoint[]) => ((1 - at) * pathLength(path) < rules.PAST_JUNCTION_M ? 1 : Math.round(at * 1000) / 1000);
+  /** Dead ends joined to each other, nearest pairs first, until none are left that can be. */
+  const joinedUp = (d: RoadDesign): RoadDesign[] => {
+    const out: RoadDesign[] = [];
+    for (let now = d; now.sideRoads.length < MAX_SIDE_ROADS; ) {
+      const paths = lay(now);
+      const dead = deadEnds(now.sideRoads, paths).flatMap((is, i) => (is ? [i] : []));
+      const ways = dead.flatMap((i) => {
+        const end = paths[i][paths[i].length - 1];
+        return paths.flatMap((p, j) => {
+          if (j === i) return [];
+          const near = nearestOnPath(p, end);
+          const at = dead.includes(j) && geo.length(geo.sub(p[p.length - 1], end)) < near.distanceM * 1.6 ? 1 : nearly(near.at, p);
+          return [{ m: geo.length(geo.sub(pathAt(p, at * pathLength(p)).point, end)), to: () => linked(now, paths, i, 1, j, at) ?? null }, { m: near.distanceM, to: () => carriedTo(now, paths, i, j) }];
+        });
+      });
+      let next: RoadDesign | null = null;
+      for (const w of ways.sort((a, b) => a.m - b.m).slice(0, 12)) {
+        const tried = w.m > 8 && w.m < 120 ? w.to() : null;
+        if (tried && checkRoads(lay(tried), tried.sideRoads, boundary, barred, rule.onSite).fault === null) {
+          next = tried;
+          break;
+        }
+      }
+      if (!next) break;
+      out.push((now = next));
+    }
+    return out;
+  };
+
+  /**
+   * One street all the way round, `inM` from the edge: homes on its outside
+   * back onto the boundary, and those inside back onto each other.
+   */
+  const rings = (inM: number, mostCorners: number): RoadDesign[] => {
+    const site = geo.ensureCCW(boundary);
+    const strips = site.flatMap((a, i) => {
+      const b = site[(i + 1) % site.length];
+      const m = geo.length(geo.sub(b, a));
+      if (m < 0.1) return [];
+      const past = geo.scale(geo.sub(b, a), inM / 2 / m);
+      return [roadOutline([geo.sub(a, past), geo.add(b, past)], 2 * inM)!];
+    });
+    const inside = (clipToSite([site], site, [...strips, ...barred]) ?? []).map(([outer]) => geo.stripClosingDuplicate(outer)).sort((a, b) => geo.area(b) - geo.area(a))[0];
+    if (!inside || inside.length < 3) return [];
+    // Only the corners that matter.
+    let ring = geo.ensureCCW(inside);
+    for (;;) {
+      const least = ring.map((p, i) => ({ i, m: geo.distancePointToSegment(p, ring[(i - 1 + ring.length) % ring.length], ring[(i + 1) % ring.length]) })).reduce((a, b) => (b.m < a.m ? b : a));
+      if (ring.length <= 3 || (least.m > 6 && ring.length <= mostCorners)) break;
+      ring = ring.filter((_, i) => i !== least.i);
+    }
+    // In from the entrance to the nearest place on it, or to a corner.
+    const loop = [...ring, ring[0]];
+    const near = nearestOnPath(loop, ORIGIN);
+    const gates = [pathAt(loop, near.at * pathLength(loop)).point, ...ring.filter((p) => geo.length(p) < near.distanceM * 1.5 + 20)];
+    return gates.flatMap((gate) => {
+      if (geo.length(gate) < MIN_SIDE_ROAD_M) return [];
+      const from = Math.floor(ring.findIndex((p, i) => geo.distancePointToSegment(gate, p, ring[(i + 1) % ring.length]) < 0.1));
+      if (from < 0) return [];
+      // Once each way round, because the last piece is the one that has to fit.
+      const corners = Array.from({ length: ring.length }, (_, k) => ring[(from + 1 + k) % ring.length]).filter((p) => geo.length(geo.sub(p, gate)) > 12);
+      return [corners, [...corners].reverse()].map((way): RoadDesign => ({
+        end: gate,
+        bend: null,
+        sideRoads: [...way.map((end, k): SideRoad => ({ from: k, at: 1, end })), { from: way.length, at: 1, end: gate, joins: { road: 0, at: 1 } }],
+      }));
+    }).filter((d) => d.sideRoads.length <= MAX_SIDE_ROADS);
   };
 
   // ------------------------------------------------ 1. complete patterns
@@ -214,7 +320,7 @@ export function designRoads(input: DesignerInput): Designed[] {
   const seedMain = (heading: number, frac: number, bow: number) => {
     const dir = unit(heading);
     const lengthM = run(ORIGIN, dir) * frac - 0.5;
-    if (lengthM < rules.TURNING_HEAD_DIAMETER_M) return;
+    if (lengthM < LEAST_DEAD_END_M) return;
     const end = geo.scale(dir, lengthM);
     seeds.push({ end, bend: bow === 0 ? null : geo.add(geo.scale(end, 0.5), geo.scale([dir[1], -dir[0]], bow * lengthM)), sideRoads: [] });
   };
@@ -231,7 +337,7 @@ export function designRoads(input: DesignerInput): Designed[] {
 
   // Combs: side roads square to the main road, or parallel to a long side.
   for (const main of seeds) {
-    if (doneGuessing(0.5)) break;
+    if (doneGuessing(0.45)) break;
     const path = layRoads(ORIGIN, main.end, main.bend)[0];
     const lengthM = pathLength(path);
     for (const first of [0.5, 0.75, 1]) {
@@ -252,9 +358,15 @@ export function designRoads(input: DesignerInput): Designed[] {
     }
   }
 
-  // The second entrance: its road tried on top of the best patterns so far.
-  const secondRoads: SideRoad[] = [];
-  if (second) {
+  for (const more of [0, 6, 14, 24]) {
+    for (const corners of [7, 5, 4]) for (const d of doneGuessing(0.47) ? [] : rings(front + depthM + more, corners)) guess(d);
+  }
+
+  // A second way in: its road tried on top of the best patterns so far.
+  const secondRoads: { second: BNGPoint; road: SideRoad }[] = [];
+  const withSecond = (d: RoadDesign, second: BNGPoint, road: SideRoad): RoadDesign => ({ ...d, second, sideRoads: [...d.sideRoads, road] });
+  const patternsSoFar = [...pool];
+  for (const second of input.otherWaysIn) {
     const into = geo.entranceEdgeFrame(boundary, second, Infinity).normal;
     const straight = Math.atan2(into[0], into[1]);
     const ways = [straight];
@@ -270,12 +382,23 @@ export function designRoads(input: DesignerInput): Designed[] {
       const far = run(second, unit(h));
       for (const f of [0.2, 0.35, 0.5, 0.7, 0.9, 1]) {
         const lengthM = far * f - 0.5;
-        if (lengthM >= rules.TURNING_HEAD_DIAMETER_M) secondRoads.push({ from: SECOND_ENTRANCE, at: 0, end: geo.add(second, geo.scale(unit(h), lengthM)) });
+        if (lengthM >= LEAST_DEAD_END_M) secondRoads.push({ second, road: { from: SECOND_ENTRANCE, at: 0, end: geo.add(second, geo.scale(unit(h), lengthM)) } });
       }
     }
-    for (const { design } of [...pool]) {
-      if (design.sideRoads.length < MAX_SIDE_ROADS) for (const s of secondRoads) guess({ ...design, sideRoads: [...design.sideRoads, s] });
+    for (const { design } of patternsSoFar) {
+      if (design.sideRoads.length >= MAX_SIDE_ROADS) continue;
+      for (const s of secondRoads) if (s.second === second) guess(withSecond(design, second, s.road));
+      // And as a way through: straight to the end of the main road, or to the nearest place on any road.
+      const paths = lay(design);
+      paths.forEach((p, road) => {
+        for (const at of new Set([1, nearly(nearestOnPath(p, second).at, p), 0.5])) guess(withSecond(design, second, { from: SECOND_ENTRANCE, at: 0, end: pathAt(p, at * pathLength(p)).point, joins: { road, at } }));
+      });
     }
+  }
+  // The best so far with their dead ends joined up.
+  for (const { design } of [...pool]) {
+    if (doneGuessing(0.5)) break;
+    joinedUp(design).forEach(guess);
   }
 
   // ------------------------------------------------ 2. keep improving
@@ -290,13 +413,29 @@ export function designRoads(input: DesignerInput): Designed[] {
       sideRoads.push({ ...s, from });
       index.set(i + 1, sideRoads.length);
     });
-    return { ...d, sideRoads };
+    // One that ran into a road that's gone stops where it was.
+    const { second, ...rest } = d;
+    return { ...rest, ...(second && sideRoads.some((s) => s.from === SECOND_ENTRANCE) && { second }), sideRoads: sideRoads.map(({ joins, ...s }) => (joins && index.has(joins.road) ? { ...s, joins: { ...joins, road: index.get(joins.road)! } } : s)) };
   };
   const change = (d: RoadDesign): RoadDesign | null => {
     const roll = rand();
     const step = pick([1.5, 4, 10, 25]);
     const n = d.sideRoads.length;
-    if (secondRoads.length > 0 && n < MAX_SIDE_ROADS && !d.sideRoads.some((s) => s.from === SECOND_ENTRANCE) && rand() < 0.15) return { ...d, sideRoads: [...d.sideRoads, pick(secondRoads)] };
+    if (secondRoads.length > 0 && n < MAX_SIDE_ROADS && !d.second && rand() < 0.15) {
+      const { second, road } = pick(secondRoads);
+      const added = withSecond(d, second, road);
+      // Straight on to whichever road it's heading for, more often than not.
+      return rand() < 0.6 ? (carriedTo(added, lay(added), n + 1, Math.floor(rand() * (n + 1))) ?? added) : added;
+    }
+    if (n > 0 && rand() < LINKING) {
+      const paths = lay(d);
+      const [i, j] = [Math.floor(rand() * (n + 1)), Math.floor(rand() * (n + 1))];
+      if (i === j) return null;
+      if (rand() < 0.4) return carriedTo(d, paths, i, j);
+      const at = rand() < 0.7 ? 1 : Math.round((0.6 + 0.4 * rand()) * 1000) / 1000;
+      const from = pathAt(paths[i], at * pathLength(paths[i])).point;
+      return linked(d, paths, i, at, j, rand() < 0.4 ? 1 : nearly(nearestOnPath(paths[j], from).at, paths[j]));
+    }
     const swap = (i: number, s: SideRoad) => ({ ...d, sideRoads: d.sideRoads.map((o, k) => (k === i ? s : o)) });
     if (roll < 0.12) return { ...d, end: nudge(d.end, step) };
     if (roll < 0.2) {
@@ -335,11 +474,20 @@ export function designRoads(input: DesignerInput): Designed[] {
     const s = d.sideRoads[i];
     if (roll < 0.56) return drop(d, i + 1);
     const start = lay(d)[i + 1][0];
+    if (s.joins && roll > 0.63) {
+      // Its far end slides along the road it runs into, or lets go of it.
+      const { road, at } = s.joins;
+      const { joins: _, ...free } = s;
+      if (roll > 0.95) return swap(i, free);
+      if (roll > 0.88) return swap(i, s.bend ? { ...s, bend: undefined } : { ...s, bend: nudge(geo.scale(geo.add(start, s.end), 0.5), step) });
+      const path = lay(d)[road];
+      return swap(i, { ...s, joins: { road, at: nearly(Math.max(0, Math.min(1, at + ((rand() - 0.5) * 2 * step) / Math.max(20, pathLength(path)))), path) } });
+    }
     if (roll < 0.7) {
       // Slide the whole side road along the road it leaves. The second entrance stays put.
       if (s.from === SECOND_ENTRANCE) return swap(i, { ...s, end: nudge(s.end, step) });
       const at = Math.max(0, Math.min(1, s.at + ((rand() - 0.5) * 2 * step) / Math.max(20, pathLength(lay(d)[s.from]))));
-      const moved = layRoads(ORIGIN, d.end, d.bend, [...d.sideRoads.slice(0, i), { ...s, at }], second)[i + 1][0];
+      const moved = lay(swap(i, { ...s, at }))[i + 1][0];
       const by = geo.sub(moved, start);
       return swap(i, { ...s, at, end: geo.add(s.end, by), ...(s.bend && { bend: geo.add(s.bend, by) }) });
     }
@@ -387,8 +535,6 @@ export function designRoads(input: DesignerInput): Designed[] {
   improve(consider, () => outOfTime() || tried >= input.tries);
 
   // ------------------------------------------------ 3. finish properly
-  // On the saved grid a road can end up a hair out of place and break a rule,
-  // so keep going down the list until enough of them hold.
   const finish = (list: Entry[], most: number) => {
     const out: Omit<Designed, "label">[] = [];
     for (const e of list) {
@@ -396,9 +542,9 @@ export function designRoads(input: DesignerInput): Designed[] {
       const design = input.snapped(e.design);
       const got = attempt(design, rule);
       if (!got || got.homes === 0) continue;
-      const paved = got.roadM * 2 * front + got.placed.heads.length * rules.TURNING_HEAD_DIAMETER_M * (rules.TURNING_HEAD_DIAMETER_M - 2 * front);
+      const paved = got.roadM * 2 * front + got.placed.heads.length * BAY_WITH_PAVEMENT_M2;
       const plots = got.placed.homes.reduce((sum, h) => sum + geo.area(h.plot), 0);
-      out.push({ design, arrangement: got.placed.arrangement, homes: got.homes, offMix: got.offMix, roadM: got.roadM, score: score(got.homes - got.offMix, got.roadM, got.placed.heads.length, got.ground), openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 });
+      out.push({ design, arrangement: got.placed.arrangement, homes: got.homes, offMix: got.offMix, roadM: got.roadM, score: score(got), openPercent: (1 - (paved + plots) / rule.openSpace.siteM2) * 100 });
     }
     return out;
   };

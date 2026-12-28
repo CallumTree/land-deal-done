@@ -26,7 +26,9 @@ export interface CheckContext {
 
 const HALF = rules.ROAD_WIDTH_M / 2;
 const FRONT = HALF + rules.PAVEMENT_WIDTH_M;
-const HEAD = rules.TURNING_HEAD_DIAMETER_M;
+/** A turning bay reaches 12m from the middle of the road, with at least 12m of road past the middle of it. */
+const BAY = 12;
+const BACK_UP_M = 20;
 const isLow = (t: HouseTypeId) => rules.STOREYS[t] === 1;
 const dist = (a: BNGPoint, b: BNGPoint) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const mean = (r: BNGPolygon): BNGPoint => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
@@ -101,7 +103,7 @@ export function checkOpenSpace(output: EngineOutput, boundary: BNGPolygon, share
       const p: BNGPoint = [x, y];
       if (!geo.pointInPolygon(p, boundary)) continue;
       on++;
-      if (lines.some((l) => toLine(p, l) < FRONT) || heads.some((h) => inside(p, h)) || plots.some((q) => inside(p, q.plotBng))) continue;
+      if (lines.some((l) => toLine(p, l) < FRONT) || heads.some((h) => inside(p, h) || toLine(p, [...h, h[0]]) < rules.PAVEMENT_WIDTH_M) || plots.some((q) => inside(p, q.plotBng))) continue;
       open++;
     }
   }
@@ -118,11 +120,12 @@ export function checkOpenSpace(output: EngineOutput, boundary: BNGPolygon, share
   const already = nothingHere.filter((z) => width(z) >= rules.MIN_GREEN_WIDTH_M).reduce((s, z) => s + geo.area(z), 0);
   const needed = geo.area(boundary) * rules.GREEN_SHARE - already;
   if (needed < rules.MIN_GREEN_WIDTH_M ** 2) return done(null);
-  // Reachable: the edge of a pavement or turning circle is right beside it.
+  // Reachable: the edge of a pavement is right beside it.
   const onStreet = (g: BNGPolygon) =>
     lines.length === 0 ||
     lines.some((l) => segments(l).some((s) => geo.minDistanceBetweenPolygons(g, s) <= FRONT + rules.GREEN_TO_STREET_M + 0.01)) ||
-    heads.some((h) => geo.minDistanceBetweenPolygons(g, h) <= rules.GREEN_TO_STREET_M + 0.01);
+    // A square corner of pavement sticks out further than its width.
+    heads.some((h) => geo.minDistanceBetweenPolygons(g, h) <= rules.GREEN_TO_STREET_M + rules.PAVEMENT_WIDTH_M * Math.SQRT2 + 0.01);
   const biggest = greens.filter((g) => width(g) >= rules.MIN_GREEN_WIDTH_M - 0.01 && onStreet(g)).reduce((m, g) => Math.max(m, geo.area(g)), 0);
   return done(biggest >= needed - 0.5 ? null : `The biggest green on a street is ${biggest.toFixed(0)}m²; ${needed.toFixed(0)}m² is needed.`);
 }
@@ -143,7 +146,16 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const wanted = [{ end: inputs.roadEnd!, bend: inputs.roadBend }, ...sides];
   lines.forEach((l, i) => {
     if (moved) return;
-    if (dist(l[l.length - 1], wanted[i].end) > 1e-6) moved = `Road ${i + 1} ends somewhere else.`;
+    const joins = i > 0 ? sides[i - 1].joins : undefined;
+    if (!joins && dist(l[l.length - 1], wanted[i].end) > 1e-6) moved = `Road ${i + 1} ends somewhere else.`;
+    if (joins) {
+      const onto = walks[joins.road];
+      if (!onto || toLine(l[l.length - 1], lines[joins.road]) > 1e-3) moved = `Road ${i + 1} doesn't reach the road it runs into.`;
+      else {
+        const m = onto.reduce((a, b) => (dist(a.p, l[l.length - 1]) < dist(b.p, l[l.length - 1]) ? a : b)).along;
+        if (Math.abs(m - joins.at * lengths[joins.road]) > 0.6) moved = `Road ${i + 1} runs into road ${joins.road + 1} at the wrong place.`;
+      }
+    }
     if (wanted[i].bend && toLine(wanted[i].bend!, l) > 0.25) moved = `Road ${i + 1} misses its bend.`;
     const inAt = comesInAt[i];
     if (inAt ? dist(l[0], inAt) > 1e-6 : !lines[sides[i - 1].from] || toLine(l[0], lines[sides[i - 1].from]) > 1e-3) moved = `Road ${i + 1} starts somewhere else.`;
@@ -173,23 +185,75 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     });
     return met;
   };
+  /** The road each end of road `i` meets, as drawn: where it starts from, then what it runs into. */
+  const meets = (i: number): [number | null, number | null] => (i === 0 ? [null, null] : [comesInAt[i] ? null : sides[i - 1].from, sides[i - 1].joins?.road ?? null]);
+  /**
+   * Could a lorry at this place just keep going? Found by cutting the road
+   * there: if both sides of the cut are still joined up, by other roads or
+   * by the road outside between two entrances, there's a way round.
+   */
+  const keepsGoing = ((): ((i: number, m: number) => boolean) => {
+    if (!sides.some((x) => x.joins)) return () => false;
+    const spots: { i: number; m: number; p: BNGPoint }[] = [];
+    const first: number[] = [];
+    walks.forEach((w, i) => {
+      first.push(spots.length);
+      w.filter((_, k) => k % 4 === 0 || k === w.length - 1).forEach((a) => spots.push({ i, m: a.along, p: a.p }));
+    });
+    first.push(spots.length);
+    const outside = spots.length;
+    const next: number[][] = Array.from({ length: outside + 1 }, () => []);
+    const link = (a: number, b: number) => (next[a].push(b), next[b].push(a));
+    const nearest = (road: number, p: BNGPoint) => {
+      let best = first[road];
+      for (let k = first[road]; k < first[road + 1]; k++) if (dist(spots[k].p, p) < dist(spots[best].p, p)) best = k;
+      return best;
+    };
+    lines.forEach((l, i) => {
+      for (let k = first[i] + 1; k < first[i + 1]; k++) link(k - 1, k);
+      const [from, into] = meets(i);
+      link(first[i], from === null ? outside : nearest(from, l[0]));
+      if (into !== null) link(first[i + 1] - 1, nearest(into, l[l.length - 1]));
+    });
+    const known = new Map<number, boolean>();
+    /** With the piece from spot `a` to the next one taken out. */
+    const stillJoined = (a: number): boolean => {
+      const had = known.get(a);
+      if (had !== undefined) return had;
+      const seen = new Uint8Array(outside + 1);
+      const todo = [a];
+      seen[a] = 1;
+      while (todo.length > 0) {
+        const at = todo.pop()!;
+        for (const b of next[at]) if (!seen[b] && !(at === a && b === a + 1) && !(at === a + 1 && b === a)) (seen[b] = 1), todo.push(b);
+      }
+      known.set(a, seen[a + 1] === 1);
+      return seen[a + 1] === 1;
+    };
+    return (i, m) => {
+      for (let k = first[i]; k + 1 < first[i + 1]; k++) if (spots[k + 1].m >= m - 0.3 && spots[k].m <= m + 0.3 && stillJoined(k)) return true;
+      return false;
+    };
+  })();
   /**
    * How far a lorry would have to reverse: from the end of the road back to the last place it can turn. That's another road
-   * at least 16m long, or the road it leaves. But where that road stops within 13m of the junction there's only a bend, unless
-   * another goes off the other way or it has a turning circle of its own at the end. The whole way for a road from outside with none.
+   * at least 12m long, somewhere it can just keep going, or the road it leaves. But where that road stops within 13m of the junction there's only a bend, unless
+   * another goes off the other way, it can keep going round there, or that road has a turning bay of its own. The whole way for a road from outside with none.
    */
   const deadEndM = (i: number): number => {
     const total = lineM(i);
+    if (keepsGoing(i, total)) return 0;
     let last = -Infinity;
+    if (sides.some((x) => x.joins)) for (let m = 0; m < total; m += 0.5) if (keepsGoing(i, m)) last = m;
     if (!comesInAt[i]) {
       const parent = sides[i - 1].from;
       const met = leaving(parent);
       const mine = met.find((o) => o.j === i);
       if (!mine) return Infinity;
       const past = lineM(parent) - mine.m;
-      if (past >= 12.99 || met.some((o) => o.left !== mine.left && Math.abs(o.m - mine.m) < 1.01) || deadEndM(parent) - HALF > rules.MAX_REVERSE_M) last = 0;
+      if (past >= 12.99 || keepsGoing(parent, mine.m) || met.some((o) => o.left !== mine.left && Math.abs(o.m - mine.m) < 1.01) || deadEndM(parent) - HALF > BACK_UP_M) last = Math.max(last, 0);
     }
-    for (const { j, m } of leaving(i)) if (lineM(j) >= HEAD - 1e-6) last = Math.max(last, m);
+    for (const { j, m } of leaving(i)) if (lineM(j) >= BAY - 1e-6) last = Math.max(last, m);
     return total - last;
   };
 
@@ -216,7 +280,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     const inAt = comesInAt[i];
     const access = inAt ? accessAt(inAt) : [];
     if (!inAt && lengthM < 10.1) fault(/too short/, lengthM < 9.9, `${which} is very short`);
-    if (inAt && lengthM < HEAD + 0.1) fault(/too short/, lengthM < HEAD - 0.1, `${which} is too short to turn in`);
+    const [, runsInto] = meets(i);
+    if (inAt && runsInto === null && lengthM < BAY + FRONT + 0.1) fault(/too short/, lengthM < BAY + FRONT - 0.1, `${which} is too short to turn in`);
 
     // Kerbs on site; the main road's mouth may be skewed for one road width.
     // On a corner either edge may be the access, but only one of them: both kerbs are judged against the same one.
@@ -284,33 +349,53 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       const parent = walks[from];
       const near = parent.reduce((best, b, k) => (dist(b.p, line[0]) < dist(parent[best].p, line[0]) ? k : best), 0);
       const parentDir = geo.normalize(geo.sub(parent[Math.min(parent.length - 1, near + 4)].p, parent[Math.max(0, near - 4)].p));
-      const angle = (Math.acos(Math.min(1, Math.abs(geo.dot(parentDir, w[0].dir)))) * 180) / Math.PI;
+      // From the very end of a road it carries on, so only doubling back is too sharp.
+      const cos = geo.dot(parentDir, w[0].dir);
+      const carriesOn = dist(parent[parent.length - 1].p, line[0]) < 0.06;
+      const angle = (Math.acos(Math.min(1, Math.max(-1, carriesOn ? -cos : Math.abs(cos)))) * 180) / Math.PI;
       if (angle < rules.MIN_JUNCTION_ANGLE_DEG + 4) fault(/too sharp/, angle < rules.MIN_JUNCTION_ANGLE_DEG - 4, `${which} leaves at ${angle.toFixed(0)}°`);
     }
+    if (runsInto !== null && lines[runsInto]) {
+      const onto = walks[runsInto];
+      const end = line[line.length - 1];
+      const near = onto.reduce((best, b, k) => (dist(b.p, end) < dist(onto[best].p, end) ? k : best), 0);
+      const along = geo.normalize(geo.sub(onto[Math.min(onto.length - 1, near + 4)].p, onto[Math.max(0, near - 4)].p));
+      const cos = geo.dot(along, w[w.length - 1].dir);
+      // Meeting at the end of it is carrying on, so only doubling back is too sharp.
+      const atItsEnd = dist(onto[onto.length - 1].p, end) < 0.06;
+      const angle = (Math.acos(Math.min(1, Math.max(-1, atItsEnd ? cos : Math.abs(cos)))) * 180) / Math.PI;
+      if (angle < rules.MIN_JUNCTION_ANGLE_DEG + 4) fault(/too sharp/, angle < rules.MIN_JUNCTION_ANGLE_DEG - 4, `${which} joins at ${angle.toFixed(0)}°`);
+    }
     for (let j = 0; j < i; j++) {
-      const child = sides[i - 1].from === j;
-      const siblings = j > 0 && sides[j - 1].from === sides[i - 1].from;
+      /** How much to leave out at each end of road `a`: more where it meets road `b`, a little where both meet the same road. */
+      const spare = (a: number, b: number) => meets(a).map((m) => (m === b ? 12.5 : m !== null && meets(b).includes(m) ? 5.6 : 0));
+      const [mine, theirs] = [spare(i, j), spare(j, i)];
+      const kept = (a: Walk, [start, end]: number[], total: number) => (start === 0 || a.along >= start) && (end === 0 || a.along <= total - end);
       let least = Infinity;
-      for (const a of w) {
-        if (child ? a.along < 12.5 : siblings && a.along < 5.6) continue;
-        for (const b of walks[j]) if (!siblings || b.along >= 5.6) least = Math.min(least, dist(a.p, b.p));
-      }
+      for (const a of w) if (kept(a, mine, lengthM)) for (const b of walks[j]) if (kept(b, theirs, lengths[j])) least = Math.min(least, dist(a.p, b.p));
       if (least < 2 * FRONT + 0.6) fault(/runs into/, least < 2 * FRONT - 0.6, `${which} comes within ${least.toFixed(1)}m of road ${j + 1}`);
       // Nearer the junction the exact skip differs, so a clash there is possible, not certain.
-      if (child && w.some((a) => a.along > 9.5 && toLine(a.p, lines[j]) < 2 * FRONT)) fault(/runs into/, false, `${which} hugs road ${j + 1}`);
+      const hugs = (from: number, onto: number, [start, end]: number[]) => walks[from].some((a) => (start === 0 || a.along > 9.5) && (end === 0 || a.along < lengths[from] - 9.5) && toLine(a.p, lines[onto]) < 2 * FRONT);
+      if ((mine.includes(12.5) && hugs(i, j, mine)) || (theirs.includes(12.5) && hugs(j, i, theirs))) fault(/runs into/, false, `${which} hugs road ${j + 1}`);
     }
 
-    // Is there anywhere for a turning circle at the end?
-    if (deadEndM(i) > 20 + HALF) {
-      const { p: end, dir } = w[w.length - 1];
-      const spot = (x: number, back: number): BNGPoint => [end[0] - dir[1] * x - dir[0] * back, end[1] + dir[0] * x - dir[1] * back];
+    // Is there anywhere for a turning bay near the end?
+    if (deadEndM(i) > BACK_UP_M + HALF) {
       let found = false;
-      for (let x = -HEAD / 2; x <= HEAD / 2 && !found; x += 0.5) {
-        const sq = [spot(x - HEAD / 2, HEAD), spot(x + HEAD / 2, HEAD), spot(x + HEAD / 2, 0), spot(x - HEAD / 2, 0)];
-        found = geo.convexPolygonFullyInside(sq, boundary) && !ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(sq, z));
+      const fromEnd = walk([...line].reverse(), 0.25).map((a) => ({ ...a, dir: geo.scale(a.dir, -1) }));
+      for (const a of fromEnd) {
+        if (a.along < BAY - 0.01 || a.along > BACK_UP_M || lengthM - a.along < HALF) continue;
+        for (const x of [1, -1]) {
+          const spot = (along: number, across: number): BNGPoint => [a.p[0] + a.dir[0] * along - a.dir[1] * across * x, a.p[1] + a.dir[1] * along + a.dir[0] * across * x];
+          // Ten centimetres less all round: the engine may only just have fitted one, on a bend measured from the other end.
+          const [wide, long] = [HALF - 0.1, BAY - 0.1];
+          const bay = [spot(-wide, 0), spot(wide, 0), spot(wide, long), spot(-wide, long)];
+          found ||= geo.convexPolygonFullyInside(bay, boundary) && !ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(bay, z));
+        }
+        if (found) break;
       }
-      // Circles may also be refused for touching another road, or fit only between the engine's 2m steps.
-      fault(/turning circle/, !found, `${which} has no room to turn`);
+      // It may also be refused for touching another road, or fit only between the places the engine tries.
+      fault(/turning bay/, !found, `${which} has no room to turn`);
     }
   });
 
@@ -323,19 +408,27 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   const missed = output.metrics.zeroHomesCause === "boundary-too-complex" ? undefined : faults.find((f) => f.certain);
   report("user-road", "Every road rule kept, or reported", missed ? `Not reported: ${missed.text}.` : null);
 
-  // 3. Turning circles that were built.
-  let headProblem: string | null = null;
-  lines.forEach((l, i) => {
-    if (deadEndM(i) <= 20 + HALF) return;
-    const end = l[l.length - 1];
-    if (output.metrics.zeroHomesCause !== "boundary-too-complex" && !heads.some((h) => Math.min(...segments([...h, h[0]]).map(([a, b]) => geo.distancePointToSegment(end, a, b))) < 0.01)) headProblem = `Road ${i + 1} has no turning circle.`;
+  // 3. Turning bays that were built.
+  let bayProblem: string | null = null;
+  /** The road a bay is on, and how much road there is past it. */
+  const bayOn = heads.map((h) => {
+    const mouth: BNGPoint = [(h[0][0] + h[1][0]) / 2, (h[0][1] + h[1][1]) / 2];
+    const i = lines.reduce((best, l, k) => (toLine(mouth, l) < toLine(mouth, lines[best]) ? k : best), 0);
+    const at = walks[i]?.reduce((a, b) => (dist(a.p, mouth) < dist(b.p, mouth) ? a : b));
+    return { i, offM: lines[i] ? toLine(mouth, lines[i]) : Infinity, pastM: at ? lengths[i] - at.along : 0, square: at ? Math.abs(geo.dot(at.dir, geo.normalize(geo.sub(h[3], h[0])))) : 1 };
   });
-  for (const h of heads) {
-    if (Math.abs(geo.area(h) - HEAD * HEAD) > 0.01) headProblem = "A turning circle is the wrong size.";
-    if (!geo.convexPolygonFullyInside(h, boundary)) headProblem = "A turning circle leaves the site.";
-    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(h, z))) headProblem = 'A turning circle is on "Nothing here" land.';
-  }
-  report("turning-circles", "A turning circle at every dead end that needs one", headProblem);
+  lines.forEach((_, i) => {
+    if (deadEndM(i) <= BACK_UP_M + HALF) return;
+    if (output.metrics.zeroHomesCause !== "boundary-too-complex" && !bayOn.some((b) => b.i === i && b.offM < 0.01 && b.pastM > BAY - 0.3 && b.pastM < BACK_UP_M + 0.3)) bayProblem = `Road ${i + 1} has no turning bay.`;
+  });
+  heads.forEach((h, k) => {
+    if (Math.abs(geo.area(h) - BAY * 2 * HALF) > 0.01 || Math.abs(dist(h[0], h[1]) - 2 * HALF) > 0.01) bayProblem = "A turning bay is the wrong size.";
+    if (bayOn[k].offM > 0.01 || bayOn[k].square > 0.1) bayProblem = "A turning bay isn't square to its road.";
+    if (!geo.convexPolygonFullyInside(h, boundary)) bayProblem = "A turning bay leaves the site.";
+    if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(h, z))) bayProblem = 'A turning bay is on "Nothing here" land.';
+    if (lines.some((l, i) => i !== bayOn[k].i && corridor(l).some((c) => geo.convexPolygonsOverlap(c, h)))) bayProblem = "A turning bay runs into another road.";
+  });
+  report("turning-bays", "A turning bay at every dead end that needs one", bayProblem);
 
   if (plots.length === 0) {
     report("has-plots", "A plain reason for no homes", output.metrics.zeroHomesReason ? null : "No homes and no reason.");
@@ -402,13 +495,20 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       const reach = segments([door, geo.add(door, geo.scale(forward, FRONT + 1 + 0.3))])[0];
       if (d < FRONT + 1.02 && roadPieces[r].some((s) => geo.convexPolygonsOverlap(reach, s) || geo.minDistanceBetweenPolygons(reach, s) < 0.02)) fronts = true;
     });
-    // Or a turning circle, straight ahead across its pavement.
     const doorstep = mean(beyond(p.plotBng, forward, 0));
+    // Or looks back down a road from its end, across a pavement.
+    if (lines.some((l) => {
+      const [from, end] = segments(l)[l.length - 2];
+      const along = geo.normalize(geo.sub(end, from));
+      const off = geo.sub(doorstep, end);
+      return geo.dot(along, forward) < -0.999 && Math.abs(geo.dot(off, along) - rules.PAVEMENT_WIDTH_M) < 0.02 && Math.abs(off[0] * along[1] - off[1] * along[0]) < HALF;
+    })) fronts = true;
+    // Or a turning bay, straight ahead across its pavement.
     if (heads.some((h) => geo.minDistanceBetweenPolygons(h, [doorstep, geo.add(doorstep, geo.scale(forward, rules.PAVEMENT_WIDTH_M))]) < 0.02)) fronts = true;
     if (!fronts) front = `${p.id} doesn't front a road.`;
     for (const h of heads) {
-      if (geo.convexPolygonsOverlap(p.plotBng, h)) overlap = `${p.id} is on a turning circle.`;
-      if (!facesOutside && geo.convexPolygonsOverlap(strip, h)) pavement = `The pavement outside ${p.id} is on a turning circle.`;
+      if (nearer(p.plotBng, h, rules.PAVEMENT_WIDTH_M - 0.01)) overlap = `${p.id} is on a turning bay or its pavement.`;
+      if (!facesOutside && geo.convexPolygonsOverlap(strip, h)) pavement = `The pavement outside ${p.id} is on a turning bay.`;
     }
     if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(p.plotBng, z) || (!facesOutside && geo.convexPolygonsOverlap(strip, z)))) zones = `${p.id} is on "Nothing here" land.`;
     if (ctx.noHomes.some((z) => geo.convexPolygonsOverlap(p.footprintBng, z))) zones = `${p.id}'s house is in a keep-clear zone.`;
@@ -449,7 +549,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     });
   });
   report("inside-boundary", "Every plot on the site, every house clear of its edge", site);
-  report("no-overlaps", "No home on another home, a road, a pavement or a turning circle", overlap);
+  report("no-overlaps", "No home on another home, a road, a pavement or a turning bay", overlap);
   report("frontage", "Every home fronts a road, right behind its pavement", front);
   report("pavement", "Full-width pavement outside every home", pavement);
   report("homes", "Every home: right type, size, garden, drive and parking", home);
@@ -488,7 +588,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     const back1 = houseFront + f.depthM + garden + SPARE;
     const plot = rect(FRONT, back1);
     const withPavement = rect(HALF, back1);
-    if (!geo.convexPolygonFullyInside(withPavement, boundary) || heads.some((h) => geo.convexPolygonsOverlap(withPavement, h))) return false;
+    if (!geo.convexPolygonFullyInside(withPavement, boundary) || heads.some((h) => geo.convexPolygonsOverlap(withPavement, h) || nearer(plot, h, rules.PAVEMENT_WIDTH_M))) return false;
     if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(withPavement, z))) return false;
     const house = rect(houseFront - SPARE, houseFront + f.depthM + SPARE);
     if (!geo.convexPolygonFullyInside(house, ctx.buildable)) return false;

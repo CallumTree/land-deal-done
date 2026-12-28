@@ -26,6 +26,25 @@ export interface RoadsBeside {
   streets: Stretch[];
   /** Places a way in would meet a road, best spread first. Where none touches the site, the closest places. */
   waysIn: BNGPoint[];
+  /** The road really comes up to the red line at those places. */
+  touches: boolean;
+}
+
+/** Two ways in off the same road have to be this far apart: Worcestershire asks for 60m between neighbouring junctions, Birmingham 40m, others less. */
+const APART_M = 60;
+/** Enough to choose from. */
+const MOST_OTHERS = 4;
+
+/** Where a second road could come in: the places furthest from the first and from each other. */
+export function waysInBesides(first: BNGPoint, { waysIn, touches }: RoadsBeside): BNGPoint[] {
+  const out: BNGPoint[] = [];
+  const awayM = (p: BNGPoint) => Math.min(...[first, ...out].map((q) => geo.length(geo.sub(p, q))));
+  while (touches && out.length < MOST_OTHERS) {
+    const next = waysIn.reduce<BNGPoint | null>((a, b) => (a === null || awayM(b) > awayM(a) ? b : a), null);
+    if (next === null || geo.length(geo.sub(next, first)) < APART_M || awayM(next) < 10) break;
+    out.push(next);
+  }
+  return out;
 }
 
 interface Shape {
@@ -77,7 +96,7 @@ export function roadsBeside(boundary: BNGPolygon, roads: BNGPolygon[][]): RoadsB
       if (e - s >= STREET_M || e - s >= sideM * 0.8) streets.push([s === 0 ? a : at(s), e === sideM ? b : at(e)]);
     }
   });
-  return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all) };
+  return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all), touches: waysIn.length > 0 };
 }
 
 /** The parts of a side, from and to in metres, where `holds` is true. Tried once a metre, each try standing for the metre round it. */

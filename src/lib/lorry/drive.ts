@@ -14,6 +14,7 @@
 
 import * as geo from "@/engine/geometry";
 import { nearestOnPath, pathAt, pathLength, roadOutline } from "@/engine/roadPath";
+import { bayLine } from "@/engine/turningBay";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "@/engine/types";
 import { roadShapes } from "@/map/drawing/land";
 import { AHEAD_M, BEHIND_M, LORRY, MOVES_ALLOWED, SWING_M, TIGHTEST_M, type Pose } from "./lorry";
@@ -409,12 +410,11 @@ function follow(grid: Grid, line: Line, start: Pose, to: number): Pose[] | null 
   return null;
 }
 
-const middle = (r: BNGPolygon): BNGPoint => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 const metres = (a: BNGPoint, b: BNGPoint) => geo.length(geo.sub(a, b));
 
 /** Every bin lorry round a layout needs: one for each way in. Empty when the roads are short enough to back out of. */
 export function roundsOf(layout: LayoutResult): Round[] {
-  const heads = (layout.turningHeadsBng ?? []).map(middle);
+  const bays = (layout.turningHeadsBng ?? []).map(bayLine);
   const like = layout.roads[0];
   if (!like) return [];
   const lines = layout.roads.map((r) => r.centerlineBng).filter((l) => l.length > 1);
@@ -455,12 +455,14 @@ export function roundsOf(layout: LayoutResult): Round[] {
     return tidy.filter((p, i) => i === 0 || metres(p, tidy[i - 1]) > 0.01);
   };
 
-  const stopsAt = heads.map((at) => {
-    const road = lines.map((l, i) => ({ i, m: metres(l[l.length - 1], at) })).reduce((x, y) => (y.m < x.m ? y : x)).i;
-    return { at, ...wayIn(road), short: 12 };
+  const stopsAt = bays.map(([mouth, end]) => {
+    const road = lines.map((l, i) => ({ i, m: nearestOnPath(l, mouth).distanceM })).reduce((x, y) => (y.m < x.m ? y : x)).i;
+    return { at: [(mouth[0] + end[0]) / 2, (mouth[1] + end[1]) / 2] as BNGPoint, ...wayIn(road), short: 0.5 };
   });
-  // With no turning place it goes to the end, backs up and turns in the last side road.
+  // With no turning place it goes to the end, backs up and turns in the last side road. Unless there's a way round: then it just keeps going.
+  const wayRound = lines.some((l, i) => lines.some((o, j) => j !== i && metres(o[0], l[l.length - 1]) > 0.3 && nearestOnPath(o, l[l.length - 1]).distanceM < 0.3));
   roots.forEach((road, root) => {
+    if (wayRound) return;
     if (stopsAt.some((s) => s.root === root) || pathLength(lines[road]) <= BACK_UP_M || !parents.includes(road)) return;
     stopsAt.push({ at: lines[road][lines[road].length - 1], ...wayIn(road), short: 0.5 });
   });

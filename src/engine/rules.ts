@@ -142,7 +142,7 @@ export const MIN_BEND_RADIUS_M = national.MIN_BEND_RADIUS_M.value;
 export const MAX_REVERSE_M = national.MAX_REVERSE_M.value;
 export const PAST_JUNCTION_M = national.PAST_JUNCTION_M.value;
 export const MIN_JUNCTION_ANGLE_DEG = national.MIN_JUNCTION_ANGLE_DEG.value;
-export const TURNING_HEAD_DIAMETER_M = national.TURNING_HEAD_DIAMETER_M.value;
+export const TURNING_BAY_M = national.TURNING_BAY_M.value;
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling's entrance. See national.ts for source. */
 export const MAX_FIRE_ACCESS_DISTANCE_M = national.MAX_FIRE_ACCESS_DISTANCE_M.value;

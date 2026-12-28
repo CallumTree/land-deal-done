@@ -91,7 +91,7 @@ export interface Levels {
 
 // ---------------------------------------------------------------- roads
 
-/** Levels for a set of roads that join up, each starting on the edge of the site or on an earlier one. */
+/** Levels for a set of roads that join up, each starting on the edge of the site or on an earlier one. One that runs into another meets it at the same level. */
 export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STATION_M): RoadLevels[] {
   const lengths = paths.map(pathLength);
   // Which road each one leaves, and where.
@@ -102,11 +102,21 @@ export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STAT
     }
     return null;
   });
+  // And which it runs into at its far end, unless that road starts there.
+  const ends = paths.map((path, i) => {
+    for (let j = 0; j < paths.length; j++) {
+      if (j === i || (joins[j]?.road === i && joins[j]!.at > lengths[i] - 0.3)) continue;
+      const n = nearestOnPath(paths[j], path[path.length - 1]);
+      if (n.distanceM < 0.3) return { road: j, at: n.at > 0.9999 ? lengths[j] : n.at * lengths[j] };
+    }
+    return null;
+  });
+  const loops = ends.some((e) => e !== null);
   // Stations at even steps, and one exactly at every junction, so roads meet at the same level.
   const ats = lengths.map((long, i) => {
     const n = Math.max(1, Math.ceil(long / stationM));
     const even = Array.from({ length: n + 1 }, (_, k) => (k / n) * long);
-    const met = [...new Set(joins.flatMap((j) => (j?.road === i ? [j.at] : [])))];
+    const met = [...new Set([...joins, ...ends].flatMap((j) => (j?.road === i ? [j.at] : [])))];
     return [...even.filter((at, k) => k === 0 || !met.some((m) => Math.abs(m - at) < 0.3)), ...met.filter((m) => m > 0)].sort((a, b) => a - b);
   });
   const raw = ats.map((list, i) =>
@@ -133,6 +143,37 @@ export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STAT
     if (!j) smooth[i][0] = raw[i][0].z;
   });
 
+  const spot = (j: { road: number; at: number } | null) => (j ? Math.max(0, ats[j.road].indexOf(j.at)) : -1);
+  const [starts, finishes] = [joins.map(spot), ends.map(spot)];
+  /** Lets every place pull down those it's joined to, until none is more than `slope` a metre above another. Roads that branch need one go. A way round needs a few. */
+  const settle = (lower: (i: number, k: number, v: number) => void, now: (i: number, k: number) => number, slope: number) => {
+    for (let go = 0; go < (loops ? 3 + paths.length : 1); go++) {
+      let before = 0;
+      if (loops) for (let i = 0; i < paths.length; i++) for (let k = 0; k < ats[i].length; k++) before += now(i, k);
+      const meetEnds = () => ends.forEach((e, i) => {
+        if (!e) return;
+        lower(e.road, finishes[i], now(i, ats[i].length - 1));
+        lower(i, ats[i].length - 1, now(e.road, finishes[i]));
+      });
+      if (loops) meetEnds();
+      for (let i = paths.length - 1; i >= 0; i--) {
+        for (let k = ats[i].length - 2; k >= 0; k--) lower(i, k, now(i, k + 1) + slope * (ats[i][k + 1] - ats[i][k]));
+        const j = joins[i];
+        if (j) lower(j.road, starts[i], now(i, 0));
+      }
+      for (let i = 0; i < paths.length; i++) {
+        const j = joins[i];
+        if (j) lower(i, 0, now(j.road, starts[i]));
+        for (let k = 1; k < ats[i].length; k++) lower(i, k, now(i, k - 1) + slope * (ats[i][k] - ats[i][k - 1]));
+      }
+      if (!loops) break;
+      meetEnds();
+      let after = 0;
+      for (let i = 0; i < paths.length; i++) for (let k = 0; k < ats[i].length; k++) after += now(i, k);
+      if (before - after < 1e-6) break;
+    }
+  };
+
   // The highest and lowest lines that never break the steepest slope and
   // still touch the ground somewhere. Halfway between is as close to the
   // ground as any legal road can stay.
@@ -141,32 +182,31 @@ export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STAT
     const lower = (i: number, k: number, v: number) => {
       if (v < line[i][k]) line[i][k] = v;
     };
-    const joint = joins.map((j) => (j ? Math.max(0, ats[j.road].indexOf(j.at)) : -1));
-    for (let i = paths.length - 1; i >= 0; i--) {
-      for (let k = line[i].length - 2; k >= 0; k--) lower(i, k, line[i][k + 1] + STEEPEST_ROAD * (ats[i][k + 1] - ats[i][k]));
-      const j = joins[i];
-      if (j) lower(j.road, joint[i], line[i][0]);
-    }
-    for (let i = 0; i < paths.length; i++) {
-      const j = joins[i];
-      if (j) lower(i, 0, line[j.road][joint[i]]);
-      for (let k = 1; k < line[i].length; k++) lower(i, k, line[i][k - 1] + STEEPEST_ROAD * (ats[i][k] - ats[i][k - 1]));
-    }
+    settle(lower, (i, k) => line[i][k], STEEPEST_ROAD);
     return line.map((l) => l.map((z) => z * sign));
   };
   const under = reach(1);
   const over = reach(-1);
-  // How far the level can have moved from the road outside by each place.
-  const fromMouth: { m: number; z: number }[] = [];
+  // How far each place is from each way in, along the roads, and so how far its level can have moved from the road outside.
+  const mouths = joins.flatMap((j, i) => (j ? [] : [i])).map((mouth) => {
+    const away = ats.map((list, i) => list.map((_, k) => (i === mouth && k === 0 ? 0 : Infinity)));
+    settle((i, k, m) => {
+      if (m < away[i][k]) away[i][k] = m;
+    }, (i, k) => away[i][k], 1);
+    return { z: raw[mouth][0].z, away };
+  });
   const out: RoadLevels[] = [];
   for (let i = 0; i < paths.length; i++) {
-    const j = joins[i];
-    const start = j ? { m: fromMouth[j.road].m + j.at, z: fromMouth[j.road].z } : { m: 0, z: raw[i][0].z };
-    fromMouth.push(start);
     const stations = ats[i].map((at, k): Station => {
-      const m = start.m + at;
-      const slack = Math.min(m, MOUTH_M) * EASY_ROAD + Math.max(0, m - MOUTH_M) * STEEPEST_ROAD;
-      const z = Math.min(start.z + slack, Math.max(start.z - slack, (under[i][k] + over[i][k]) / 2));
+      let [least, most] = [-Infinity, Infinity];
+      for (const { z, away } of mouths) {
+        const m = away[i][k];
+        if (m === Infinity) continue;
+        const slack = Math.min(m, MOUTH_M) * EASY_ROAD + Math.max(0, m - MOUTH_M) * STEEPEST_ROAD;
+        [least, most] = [Math.max(least, z - slack), Math.min(most, z + slack)];
+      }
+      // Two ways in too far apart in height for the road between them: split the difference, and it shows as too steep.
+      const z = least > most ? (least + most) / 2 : Math.min(most, Math.max(least, (under[i][k] + over[i][k]) / 2));
       return { p: raw[i][k].point, at, ground: raw[i][k].z, z };
     });
     let steepest = 0;
@@ -228,7 +268,7 @@ const inPlot = (f: Frame, u: number, t: number): BNGPoint => [f.a[0] + f.across[
 
 /** A home this much further back than the pavement isn't on this street. */
 const SET_BACK_M = 1.5;
-/** Level of the street a home fronts: a new road, a turning circle at the end of one, or the road that's already there. */
+/** Level of the street a home fronts: a new road, a turning bay at the end of one, or the road that's already there. */
 function streetAt(front: BNGPoint, paths: BNGPoint[][], lengths: number[], levels: RoadLevels[], heads: BNGPolygon[], ground: Heights): number {
   const road = roadBy(front, paths, lengths, levels);
   if (road && road.distanceM <= FRONT + SET_BACK_M) return road.z;
@@ -293,7 +333,7 @@ export function levelsOf(layout: Pick<LayoutResult, "plots" | "roads" | "turning
     let near = roadsNear.get(key);
     if (!near) {
       const middle: BNGPoint = [Math.floor(p[0] / 20) * 20 + 10, Math.floor(p[1] / 20) * 20 + 10];
-      const which = paths.map((_, i) => i).filter((i) => distanceToPath(paths[i], middle) < 15 + rules.TURNING_HEAD_DIAMETER_M);
+      const which = paths.map((_, i) => i).filter((i) => distanceToPath(paths[i], middle) < 15 + 2 * rules.TURNING_BAY_M);
       near = { paths: which.map((i) => paths[i]), lengths: which.map((i) => lengths[i]), levels: which.map((i) => roads[i]) };
       roadsNear.set(key, near);
     }

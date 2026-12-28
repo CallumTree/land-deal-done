@@ -56,7 +56,7 @@ for (const [code, [name]] of councils) {
     const m = scheme(at, homes, { affordablePercent: 20 });
     if (!(m.assumptions.buildPerSqm > 1200 && m.assumptions.buildPerSqm < 2300) || !Number.isFinite(m.residualLandValue)) odd.push(`${name}, ${homes} homes: £${m.assumptions.buildPerSqm}`);
   }
-  if (resolveEffectiveHouseMix(siteEngineInputs({ mixMode: "nearby", sizeMix: {}, bungalows: 0, garages: false, faceRoad: null, restrictions: [], pipes: [], floodOverrides: {}, roadEnd: null, roadBend: null, sideRoads: [] }, [], [], [], null, packAt(at)), j).from !== "nearby") odd.push(`${name}: no mix`);
+  if (resolveEffectiveHouseMix(siteEngineInputs({ mixMode: "nearby", sizeMix: {}, bungalows: 0, garages: false, faceRoad: null, restrictions: [], pipes: [], floodOverrides: {}, roadEnd: null, roadBend: null, sideRoads: [], secondEntrance: null }, [], [], [], null, packAt(at)), j).from !== "nearby") odd.push(`${name}: no mix`);
 }
 check(`none of ${councils.length} councils uses a figure of Pembrokeshire's`, leaks.length === 0, [...new Set(leaks)].slice(0, 5).join("; "));
 check("...and each has a sensible building cost and its own mix of homes", odd.length === 0, odd.slice(0, 5).join("; "));
