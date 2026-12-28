@@ -478,6 +478,17 @@ await test("in Lancashire, Preston goes by its own study", async (page) => {
   await page.getByText("Council’s viability test").waitFor();
   // Less profit on the affordable ones: the rate shown is the one used.
   assert.match(await page.getByLabel("Profit").inputValue(), /^15\.\d$/);
+  // The land value sits between the two ends shown under it, a loss included.
+  const shown = await page.getByRole("tabpanel", { name: "Costs" }).innerText();
+  const money = (words: RegExp) => {
+    const [, minus, figure, unit] = shown.match(words)!;
+    return (minus ? -1 : 1) * Number(figure.replace(/,/g, "")) * (unit === "m" ? 1e6 : unit === "k" ? 1e3 : 1);
+  };
+  const land = money(/Land value\s+(−?)£([\d.,]+)()/);
+  const least = money(/Likely range\s+(−?)£([\d.,]+)([mk]?)/);
+  const most = money(/Likely range\s+−?£[\d.,]+[mk]?\s+(?:to\s+)?(−?)£([\d.,]+)([mk]?)/);
+  assert.ok(least <= land && land <= most, `${land} isn't between ${least} and ${most}`);
+  assert.ok(least < 0, "Preston's worst case is a loss, and the range should say so");
   await page.getByRole("button", { name: "Full appraisal" }).click();
   await page.getByRole("rowheader", { name: "Community Infrastructure Levy" }).waitFor();
   await page.getByText("Where every figure comes from").click();

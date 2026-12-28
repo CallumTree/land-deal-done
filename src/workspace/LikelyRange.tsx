@@ -3,7 +3,7 @@ import { endsOf } from "./costs";
 
 /** Where the land value sits between the least and the most it's likely to be. */
 export function LikelyRange({ range, mid }: { range: LandRange; mid: number }) {
-  const [low, high] = [Math.max(0, range.low), Math.max(0, range.high)];
+  const { low, high } = range;
   const [from, to] = endsOf(range);
   return (
     <div className="pt-1.5">

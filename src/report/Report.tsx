@@ -179,7 +179,7 @@ function Range({ s }: { s: Site }) {
   const mid = s.metrics!.residualLandValue;
   return (
     <div className="border-y border-ink py-3">
-      <p className="wide text-[13pt] font-bold">{low <= 0 ? `Anything from nothing to ${gbpShort(high)}` : `Likely to be between ${gbpShort(low)} and ${gbpShort(high)}`}</p>
+      <p className="wide text-[13pt] font-bold">{high <= 0 ? "Not likely to be worth anything as drawn" : low <= 0 ? `Anything from nothing to ${gbpShort(high)}` : `Likely to be between ${gbpShort(low)} and ${gbpShort(high)}`}</p>
       <p className="mt-1 mb-2 text-ink-2">The middle estimate is {gbpShort(mid)}. Land is what’s left after everything else, so a small miss elsewhere is a big one here. This is what each figure could do to it by itself:</p>
       <table className="w-full text-[9pt]">
         <tbody>

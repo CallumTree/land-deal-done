@@ -67,6 +67,6 @@ export const quantityOf = (l: CostLine) => (l.per === "%" ? `of ${l.of}, ${gbpSh
 /** The whole sum in a few words, for paper. */
 export const workedOut = (l: CostLine) => (l.per === "%" ? `${l.rate}% of ${l.of}` : l.per === "home" ? `${gbp(l.rate)} a home` : `${n(l.quantity)} ${l.per} at ${gbp(l.rate)}`);
 
-/** The ends of the range. Land is never worth less than nothing. */
-export const endsOf = ({ low, high }: { low: number; high: number }) => [low, high].map((v) => gbpShort(Math.max(0, v)));
+/** The ends of the range, below nothing included: the land value beside them can be, and has to sit between them. */
+export const endsOf = ({ low, high }: { low: number; high: number }) => [low, high].map((v) => gbpShort(v));
 export const signed = (v: number) => `${v < 0 ? "−" : "+"}${gbpShort(Math.abs(v))}`;
