@@ -5,11 +5,11 @@
 import proj4 from "proj4";
 import type { BNGPolygon } from "@/engine/types";
 import { EPSG_27700_PROJ4 } from "@/map/osTiles";
-import type { CheckId, Hit, Nation, SiteChecks } from "../types";
+import type { Hit, MapId, Nation, SiteChecks } from "../types";
 import { coverOf, namesIn, near, tidyNames, type Feature, type Layer } from "./wfs";
 
 /** One question: what's found, or null for nothing there. */
-type Look = { id: CheckId; ask: (site: BNGPolygon) => Promise<Omit<Hit, "id"> | null> };
+type Look = { id: MapId; ask: (site: BNGPolygon) => Promise<Omit<Hit, "id"> | null> };
 
 /** Room to leave round ancient woodland. The advice in England is at least 15m, and more for some effects. */
 export const WOODLAND_BUFFER_M = 15;
@@ -18,7 +18,7 @@ const WALES = "https://datamap.gov.wales/geoserver/ows";
 const welsh = (type: string, fields: string[], shape = "geom"): Layer => ({ url: WALES, type, fields, shape });
 
 /** On the site, or failing that within `nearM` of it. */
-function onOrNear(id: CheckId, layer: Layer, name: string | null, nearM = 0, more: { keepOffM?: number; grade?: (f: Feature[]) => string | undefined; where?: string } = {}): Look {
+function onOrNear(id: MapId, layer: Layer, name: string | null, nearM = 0, more: { keepOffM?: number; grade?: (f: Feature[]) => string | undefined; where?: string } = {}): Look {
   return {
     id,
     ask: async (whole) => {
@@ -86,7 +86,7 @@ function nearest(found: (Omit<Hit, "id"> | null)[]): Omit<Hit, "id"> | null {
 
 const PLANNING_DATA = "https://www.planning.data.gov.uk/entity.json";
 /** Planning Data's name for each, how far out to look, and whether it's land to keep off. */
-const ENGLISH: Partial<Record<CheckId, { sets: string[]; nearM: number }>> = {
+const ENGLISH: Partial<Record<MapId, { sets: string[]; nearM: number }>> = {
   "nitrogen": { sets: ["nutrient-neutrality-catchment"], nearM: 0 },
   "wildlife-europe": { sets: ["special-area-of-conservation", "special-protection-area", "ramsar"], nearM: 500 },
   "wildlife-uk": { sets: ["site-of-special-scientific-interest"], nearM: 500 },
@@ -103,13 +103,12 @@ const ENGLISH: Partial<Record<CheckId, { sets: string[]; nearM: number }>> = {
 interface Entity {
   dataset: string;
   name: string;
-  "flood-risk-level"?: string;
 }
 
 async function planningData(sets: string[], shape: BNGPolygon): Promise<Entity[]> {
   const url = new URL(PLANNING_DATA);
   for (const s of sets) url.searchParams.append("dataset", s);
-  for (const f of ["name", "dataset", ...(sets.includes("flood-risk-zone") ? ["flood-risk-level"] : [])]) url.searchParams.append("field", f);
+  for (const f of ["name", "dataset"]) url.searchParams.append("field", f);
   const degrees = [...shape, shape[0]].map((p) => proj4(EPSG_27700_PROJ4, "WGS84", p).map((d) => d.toFixed(6)).join(" "));
   url.searchParams.set("geometry", `POLYGON((${degrees.join(",")}))`);
   url.searchParams.set("geometry_relation", "intersects");
@@ -129,7 +128,7 @@ function boxRound(site: BNGPolygon, m: number): BNGPolygon {
 /** The address of a question can only be so long, so an outline with hundreds of corners is thinned first. */
 const thinned = (site: BNGPolygon) => (site.length <= 60 ? site : site.filter((_, i) => i % Math.ceil(site.length / 60) === 0));
 
-const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [CheckId, { sets: string[]; nearM: number }][]).map(([id, { sets, nearM }]) => ({
+const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [MapId, { sets: string[]; nearM: number }][]).map(([id, { sets, nearM }]) => ({
   id,
   ask: async (site) => {
     const [on, around] = await Promise.all([planningData(sets, thinned(site)), nearM > 0 ? planningData(sets, boxRound(site, nearM)) : []]);
@@ -139,13 +138,6 @@ const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [CheckId, { sets: string[
   },
 }));
 IN_ENGLAND.push(
-  {
-    id: "flooding",
-    ask: async (site) => {
-      const levels = (await planningData(["flood-risk-zone"], thinned(site))).map((e) => e["flood-risk-level"] ?? "");
-      return levels.length === 0 ? null : { onSite: true, withinM: 0, names: [], grade: levels.includes("3") ? "3" : "2" };
-    },
-  },
   onOrNear(
     "water-source",
     { url: "https://environment.data.gov.uk/spatialdata/source-protection-zones-merged/wfs", type: "dataset-6fd0120f-d465-11e4-abee-f0def148f590:Source_Protection_Zones_Merged", shape: "shape", fields: ["number"], asked: "in the address" },

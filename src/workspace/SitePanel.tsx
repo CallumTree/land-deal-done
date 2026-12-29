@@ -99,8 +99,8 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             flat. {s.heights.reason === "upstream-failed" ? "Reload to try again." : "Have the levels checked before relying on it."}
           </p>
         )}
-        {(layers.status === "unavailable" || (s.nation !== null && s.nation !== "W")) && (
-          <p className="mt-1 text-ink-2">{layers.status === "unavailable" ? "The flood map didn’t load. Check it yourself, or reload to try again." : s.nation === "E" ? "Flood zones here are on the list below, not drawn on the map." : "We don’t read flood maps for Scotland yet, so check them yourself."}</p>
+        {(layers.status === "unavailable" || s.nation === "S") && (
+          <p className="mt-1 text-ink-2">{layers.status === "unavailable" ? "The flood map didn’t load. Check it yourself, or reload to try again." : "We don’t read flood maps for Scotland yet, so check them yourself."}</p>
         )}
         {s.roadsOutside.wayInGapM !== null && (
           <div className="mt-2">
@@ -133,7 +133,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
                 checked={off}
                 onChange={(v) => s.setFloodZone(z.id, v)}
                 label={floodZoneLabel(z).replace(" · ", ", ").replace("Zone", "zone")}
-                note={off ? `${Math.max(1, Math.round(z.percent))}% of the site` : openZoneWarning(z)}
+                note={off ? `${Math.max(1, Math.round(z.percent))}% of the site` : openZoneWarning(z, s.nation)}
               />
             );
           })}

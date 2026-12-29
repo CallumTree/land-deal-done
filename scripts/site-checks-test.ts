@@ -10,7 +10,7 @@ import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
 import { entranceView } from "../src/lib/roads/entranceView";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
-import { findings, keepOffLand, notChecked, standingOn, welshFlooding } from "../src/lib/siteChecks/what";
+import { findings, keepOffLand, notChecked, standingOn, flooding } from "../src/lib/siteChecks/what";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
@@ -61,6 +61,7 @@ test("buildings on the land are counted, homes apart from barns, and a neighbour
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {
   for (const nation of ["W", "E", "S"] as const) {
     for (const id of CHECK_IDS) {
+      if (id === "flooding" || id === "bats" || id === "newts") continue;
       for (const onSite of [true, false]) {
         const [f] = findings(checks([hit(id, { onSite, withinM: onSite ? 0 : 250, grade: id === "radon" ? "10 to 30%" : "2" })], nation));
         assert.ok(f && f.means.length > 40 && f.source.url.startsWith("https://"), id);
@@ -161,15 +162,15 @@ test("no road by the way in, no claim about the view", () => {
 });
 
 test("Wales's flood zones are told in the same words as the rest", () => {
-  assert.equal(welshFlooding([]), null);
+  assert.equal(flooding("W", []), null);
   const z = (source: "rivers" | "sea" | "surface", zone: 2 | 3, percent: number, keptOff = false) => ({ source, zone, percent, keptOff });
-  const rain = welshFlooding([z("surface", 3, 2), z("surface", 2, 4)])!;
+  const rain = flooding("W", [z("surface", 3, 2), z("surface", 2, 4)])!;
   assert.ok(!rain.couldStop && /^2% of the site is in flood zone 3 from rain/.test(rain.means) && /assessment/.test(rain.needs!));
-  const river = welshFlooding([z("rivers", 3, 20, true), z("surface", 2, 4)])!;
+  const river = flooding("W", [z("rivers", 3, 20, true), z("surface", 2, 4)])!;
   assert.ok(river.couldStop && /^20%.*zone 3 from rivers\. .*lower risk from rain.*keeps off it/.test(river.means));
   // Gibbas Way: a sliver of sea flooding the design already avoids. Nitrogen is what got it refused.
-  assert.ok(!welshFlooding([z("sea", 3, 1, true)])!.couldStop);
-  const letOn = welshFlooding([z("sea", 3, 0.4, false)])!;
+  assert.ok(!flooding("W", [z("sea", 3, 1, true)])!.couldStop);
+  const letOn = flooding("W", [z("sea", 3, 0.4, false)])!;
   assert.ok(letOn.couldStop && /^Under 1%.*let homes onto it/.test(letOn.means));
 });
 

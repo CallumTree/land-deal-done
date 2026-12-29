@@ -1,0 +1,150 @@
+// What the hedges, trees, ponds and old buildings on and round a site mean:
+// whether a council's ecologist will want to know about bats and newts.
+// It says what's likely to be asked. Only somebody on the land can say
+// what lives there.
+
+import * as geo from "@/engine/geometry";
+import { pathLength } from "@/engine/roadPath";
+import type { BNGPoint, BNGPolygon } from "@/engine/types";
+import type { Building } from "@/lib/roads/types";
+import type { Finding } from "@/lib/siteChecks/what";
+import type { CheckId, Nation } from "@/lib/siteChecks/types";
+import { PONDS_WITHIN_M, type Nature } from "./types";
+
+/** "On, or next to" the site. The outline is drawn by hand, and a hedge has two sides. */
+const BESIDE_M = 10;
+/** Less than this is a garden shrub. */
+const LEAST_HEDGE_M = 15;
+const STEP_M = 2;
+
+export interface Pond {
+  outline: BNGPolygon;
+  /** How far from the site, and between which two points. 0 = on it. */
+  m: number;
+  from: BNGPoint;
+  to: BNGPoint;
+}
+export interface Wildlife {
+  /** The parts on or beside the site. */
+  hedges: BNGPoint[][];
+  hedgeM: number;
+  trees: BNGPolygon[];
+  /** Nearest first. */
+  ponds: Pond[];
+  /** On the site, and the kind bats roost in: up before 1919, or a farm building. */
+  roosts: BNGPolygon[];
+  /** Every other building on it. */
+  others: BNGPolygon[];
+}
+
+const closestOn = (p: BNGPoint, a: BNGPoint, b: BNGPoint): BNGPoint => {
+  const ab = geo.sub(b, a);
+  const t = Math.min(1, Math.max(0, geo.dot(geo.sub(p, a), ab) / (geo.dot(ab, ab) || 1)));
+  return geo.add(a, geo.scale(ab, t));
+};
+const sidesOf = (ring: BNGPolygon) => ring.map((a, i): [BNGPoint, BNGPoint] => [a, ring[(i + 1) % ring.length]]);
+const edgeM = (p: BNGPoint, ring: BNGPolygon) => Math.min(...sidesOf(ring).map(([a, b]) => geo.distancePointToSegment(p, a, b)));
+const isBeside = (p: BNGPoint, site: BNGPolygon) => geo.pointInPolygon(p, site) || edgeM(p, site) <= BESIDE_M;
+
+/** The nearest points of two outlines, neither inside the other. */
+function gapBetween(site: BNGPolygon, other: BNGPolygon): { m: number; from: BNGPoint; to: BNGPoint } {
+  let best = { m: Infinity, from: site[0], to: other[0] };
+  const tryFrom = (points: BNGPolygon, ring: BNGPolygon, flip: boolean) => {
+    for (const p of points)
+      for (const [a, b] of sidesOf(ring)) {
+        const q = closestOn(p, a, b);
+        const m = geo.length(geo.sub(p, q));
+        if (m < best.m) best = flip ? { m, from: q, to: p } : { m, from: p, to: q };
+      }
+  };
+  tryFrom(site, other, false);
+  tryFrom(other, site, true);
+  return best;
+}
+
+/** The stretches of a line that run on or beside the site. */
+function besidePartsOf(line: BNGPoint[], site: BNGPolygon): BNGPoint[][] {
+  const parts: BNGPoint[][] = [];
+  let part: BNGPoint[] = [];
+  const end = () => {
+    if (part.length > 1) parts.push(part);
+    part = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const steps = Math.max(1, Math.ceil(geo.length(geo.sub(b, a)) / STEP_M));
+    for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
+      const p = geo.add(a, geo.scale(geo.sub(b, a), k / steps));
+      if (isBeside(p, site)) part.push(p);
+      else end();
+    }
+  }
+  end();
+  return parts;
+}
+
+const mostlyInside = (ring: BNGPolygon, site: BNGPolygon) => ring.filter((p) => geo.pointInPolygon(p, site)).length > ring.length / 2;
+
+export function wildlifeOn(site: BNGPolygon, nature: Nature, buildings: Building[]): Wildlife {
+  const hedges = nature.hedges.flatMap((l) => besidePartsOf(l, site));
+  const touches = (ring: BNGPolygon) => ring.length > 2 && (geo.pointInPolygon(site[0], ring) || geo.pointInPolygon(ring[0], site) || gapBetween(site, ring).m <= BESIDE_M);
+  const ponds = nature.ponds
+    .filter((r) => r.length > 2)
+    .map((outline): Pond => (outline.some((p) => geo.pointInPolygon(p, site)) || geo.pointInPolygon(site[0], outline) ? { outline, m: 0, from: outline[0], to: outline[0] } : { outline, ...gapBetween(site, outline) }))
+    .filter((p) => p.m <= PONDS_WITHIN_M)
+    .sort((a, b) => a.m - b.m);
+  const here = buildings.filter((b) => mostlyInside(b.outline, site));
+  const likely = (b: Building) => !!b.old || !!b.farm;
+  return {
+    hedges,
+    hedgeM: hedges.reduce((sum, l) => sum + pathLength(l), 0),
+    trees: nature.trees.filter(touches),
+    ponds,
+    roosts: here.filter(likely).map((b) => b.outline),
+    others: here.filter((b) => !likely(b)).map((b) => b.outline),
+  };
+}
+
+const ADVICE = { name: "Natural England’s advice to councils, read against Ordnance Survey’s map", url: "https://www.gov.uk/guidance/protected-species-how-to-review-planning-applications" };
+const tens = (m: number) => (Math.round(m / 10) * 10).toLocaleString("en-GB");
+const listed = (parts: string[]) => (parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
+
+/** What it's likely to mean, in the same words as everything else found on the land. */
+export function wildlifeFindings(w: Wildlife, nation: Nation, isExample = false): { found: Finding[]; clear: CheckId[] } {
+  const found: Finding[] = [];
+  const clear: CheckId[] = [];
+  const hedge = w.hedgeM >= LEAST_HEDGE_M;
+  // On our own examples the buildings are the scheme itself.
+  const [old, other] = isExample ? [0, 0] : [w.roosts.length, w.others.length];
+  const seen = [
+    ...(hedge ? [`about ${tens(w.hedgeM)} m of hedge`] : []),
+    ...(w.trees.length > 0 ? ["trees"] : []),
+    ...(old > 0 ? [old === 1 ? "an old or farm building" : `${old} old or farm buildings`] : []),
+  ];
+  if (seen.length > 0 || other > 0) {
+    const said = listed(seen);
+    found.push({
+      id: "bats",
+      title: "Bats",
+      couldStop: false,
+      means:
+        seen.length > 0
+          ? `${said[0].toUpperCase()}${said.slice(1)} on or beside the site. Bats feed along hedges and trees and roost in old roofs, so the council will want to know before it decides.`
+          : `${other === 1 ? "The building here has" : "The buildings here have"} to be checked for bats before ${other === 1 ? "it comes" : "they come"} down. There are no hedges or trees on the map to draw them in.`,
+      needs: "An ecologist’s visit, which can be any time of year. If that finds signs, surveys at dusk from May to September: miss them and you wait for the next summer.",
+      source: ADVICE,
+    });
+  } else clear.push("bats");
+  const [nearest] = w.ponds;
+  if (nearest) {
+    found.push({
+      id: "newts",
+      title: "Newts",
+      couldStop: false,
+      means: `${w.ponds.length === 1 ? "There’s a pond" : `There are ${w.ponds.length} ponds`} within ${PONDS_WITHIN_M} m${nearest.m < 1 ? `, ${w.ponds.length === 1 ? "and it’s" : "one of them"} on the site` : `, the nearest about ${tens(Math.max(10, nearest.m))} m away`}. Great crested newts live on land near ponds, but not in every part of ${nation === "W" ? "Wales" : "the country"}.`,
+      needs: "Ask the council’s ecologist if they’re known round here. If so, a survey in spring.",
+      source: ADVICE,
+    });
+  } else clear.push("newts");
+  return { found, clear };
+}

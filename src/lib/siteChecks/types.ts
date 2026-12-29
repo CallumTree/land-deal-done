@@ -27,11 +27,15 @@ export const CHECK_IDS = [
   "common-land",
   "old-landfill",
   "radon",
+  "bats",
+  "newts",
 ] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
+/** These come with their own shapes, so they're worked out from those: siteLayers for flooding, lib/nature for the rest. */
+export type MapId = Exclude<CheckId, "flooding" | "bats" | "newts">;
 
 export interface Hit {
-  id: CheckId;
+  id: MapId;
   /** On the site itself. False = only near it. */
   onSite: boolean;
   /** How far out was looked, m. Only for what's near and not on it. */

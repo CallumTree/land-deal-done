@@ -4,7 +4,7 @@
 import * as geo from "@/engine/geometry";
 import type { BNGPolygon, Restriction } from "@/engine/types";
 import type { Building } from "@/lib/roads/types";
-import type { CheckId, Hit, Nation, SiteChecks } from "./types";
+import type { CheckId, Hit, MapId, Nation, SiteChecks } from "./types";
 
 export interface Finding {
   id: CheckId;
@@ -28,7 +28,7 @@ export const CREDITS = { least: 2500, usual: 4750, most: 7000 };
 export const needsCredits = (hits: Hit[]) => hits.some((h) => h.id === "nitrogen" || h.id === "phosphorus");
 
 /** Homes, gardens and roads all keep off these. */
-const KEEP_OFF: CheckId[] = ["wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "common-land"];
+const KEEP_OFF: MapId[] = ["wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "common-land"];
 
 export const keepOffLand = (hits: Hit[]): Restriction[] =>
   hits.flatMap((h) =>
@@ -56,12 +56,14 @@ export const TITLES: Record<CheckId, string> = {
   "common-land": "Common land",
   "old-landfill": "Old landfill",
   "radon": "Radon gas",
+  "bats": "Bats",
+  "newts": "Newts",
 };
 
 /** Worst first, which is also the order they're shown in. */
-const ORDER: CheckId[] = [
-  "buildings", "flooding", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
-  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "radon",
+export const ORDER: CheckId[] = [
+  "flooding", "buildings", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
+  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "bats", "newts", "radon",
 ];
 
 const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -86,15 +88,6 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         means: `${one ? "A building already stands" : `${all} buildings already stand`} on this land${homes === 0 ? "" : homes === all ? (one ? ", and it’s a home" : ", all homes") : `, ${homes} of them ${homes === 1 ? "a home" : "homes"}`}. The layout is drawn over ${one ? "it" : "them"}, and knocking ${one ? "it" : "them"} down isn’t in the costs. If ${one ? "it isn’t" : "they aren’t"} part of the deal, move the red line round ${one ? "it" : "them"}.`,
         needs: `The right to clear ${one ? "it" : "them"}, and a bat survey first.`,
         source,
-      };
-    }
-    case "flooding": {
-      const high = h.grade === "3";
-      return {
-        couldStop: high,
-        means: `Some of the site is in flood zone ${h.grade}, the ${high ? "high" : "medium"} risk from rivers or the sea. ${high ? "New homes are only allowed there when nowhere safer will do." : "The council has to be satisfied there’s nowhere safer nearby."} The map doesn’t count flood defences. Mark the land as “No homes here” to design round it.`,
-        needs: "A flood risk assessment, and a search showing no safer site is available.",
-        source: { name: "Environment Agency flood zones, on Planning Data, gov.uk", url: "https://www.planning.data.gov.uk" },
       };
     }
     case "nitrogen":
@@ -258,15 +251,12 @@ export function findings(checks: SiteChecks): Finding[] {
 /** From this much of the site in zone 3, it's the main thing about the land. Our judgement. */
 const FLOOD_STOPS_PCT = 10;
 
-/**
- * Wales's flood zones come with their shapes, from a service of their own,
- * so the design can keep off them. This is the same news in the same words.
- */
-export function welshFlooding(zones: { source: "rivers" | "sea" | "surface"; zone: 2 | 3; percent: number; keptOff: boolean }[]): Finding | null {
+/** Flood zones come with their shapes, so the design can keep off them. This is the same news in the same words as the rest. */
+export function flooding(nation: Nation, zones: { source: "rivers" | "sea" | "surface"; zone: 2 | 3; percent: number; keptOff: boolean }[]): Finding | null {
   if (zones.length === 0) return null;
   const NAMES = { rivers: "rivers", sea: "the sea", surface: "rain running off the land" };
   const from = (some: typeof zones) => listed([...new Set(some.map((z) => NAMES[z.source]))]);
-  // Welsh rules (TAN 15, March 2025) rule out homes on greenfield land in zone 3 from rivers or the sea.
+  // Wales (TAN 15, March 2025) rules out homes on greenfield land in zone 3 from rivers or the sea. England (NPPF 2026, F5 and F6) wants everything else tried first.
   const barred = zones.filter((z) => z.zone === 3 && z.source !== "surface");
   const worst = Math.max(...zones.map((z) => z.zone));
   // What's said first is the flooding that matters most, with its own share and its own cause.
@@ -281,11 +271,15 @@ export function welshFlooding(zones: { source: "rivers" | "sea" | "surface"; zon
     couldStop: homesOnIt || (barred.length > 0 && share >= FLOOD_STOPS_PCT),
     means: `${share < 1 ? "Under 1%" : `${Math.round(share)}%`} of the site is in flood zone ${worst} from ${from(main)}. ${others.length === 0 ? "" : others.every((z) => main.some((m) => m.source === z.source)) ? "More of it is at lower risk. " : `Parts are also at lower risk from ${from(others)}. `}${
       barred.length === 0
-        ? "Homes can be allowed, but you have to show they’ll be safe and won’t push water onto anyone else."
-        : `Wales doesn’t allow new homes on open land in zone 3 from rivers or the sea${homesOnIt ? ", and you’ve let homes onto it." : ", so the design keeps off it."}`
+        ? nation === "E"
+          ? "Homes can be allowed, but the council has to be satisfied there’s nowhere safer nearby."
+          : "Homes can be allowed, but you have to show they’ll be safe and won’t push water onto anyone else."
+        : nation === "E"
+          ? `New homes are only allowed in zone 3 when nowhere safer will do, and the safest parts of a site have to be used first${homesOnIt ? ". You’ve let homes onto it." : ", so the design keeps off it."} The map doesn’t count flood defences.`
+          : `Wales doesn’t allow new homes on open land in zone 3 from rivers or the sea${homesOnIt ? ", and you’ve let homes onto it." : ", so the design keeps off it."}`
     }`,
-    needs: "A flood consequences assessment.",
-    source: { name: "Natural Resources Wales, Flood Map for Planning", url: WALES_MAPS },
+    needs: nation === "E" ? "A flood risk assessment, and a search showing no safer site is available." : "A flood consequences assessment.",
+    source: nation === "E" ? { name: "Environment Agency, Flood Map for Planning", url: "https://flood-map-for-planning.service.gov.uk" } : { name: "Natural Resources Wales, Flood Map for Planning", url: WALES_MAPS },
   };
 }
 
@@ -297,7 +291,7 @@ export function notChecked(nation: Nation): { what: string; ask: string; url?: s
     { what: "Public footpaths", ask: "The council keeps the official map. A path can be moved, but only by an order." },
     ...(nation === "E" ? [] : [{ what: "Protected trees", ask: "Ask the council whether any have a preservation order." }]),
     { what: "Old mines", ask: "The Mining Remediation Authority’s map is free to look at.", url: "https://www.gov.uk/guidance/using-coal-mining-information" },
-    { what: "Bats, newts, badgers and birds", ask: "Only an ecologist on the land can say. Surveys have seasons: miss one and you can wait a year." },
+    { what: "Badgers, dormice, birds and reptiles", ask: "Only an ecologist on the land can say, and surveys have seasons." },
     { what: "What the ground is like", ask: "Needs trial holes, which also show if rain will soak away." },
     ...(nation === "E" ? [{ what: "Green belt, trees and conservation areas in some councils", ask: "Not every English council has put its maps online yet, so ask." }, { what: "Common land and old landfill", ask: "Not on the maps we read for England yet." }] : []),
     ...(nation === "S" ? [{ what: "Everything but radon and buildings", ask: "We don’t read Scotland’s other maps yet." }] : []),

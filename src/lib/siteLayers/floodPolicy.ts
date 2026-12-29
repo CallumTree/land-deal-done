@@ -1,5 +1,5 @@
 // Which flood zones get "No homes here" by default, and what to warn when
-// a zone is left open to homes. Wales only (v0), so the policy source is
+// a zone is left open to homes. Wales first, then England below it.
 // Welsh Government, Technical Advice Note 15: Development, flooding and
 // coastal erosion (the March 2025 edition that works off NRW's Flood Map
 // for Planning; gov.wales TAN 15 page, last updated 20 March 2026).
@@ -30,8 +30,16 @@
 //   proposal located fully or partly" in these zones, and new
 //   development next to them should be "appropriately set back". TAN 15
 //   doesn't bar homes outright here — off by default, with a warning.
+//
+// England: National Planning Policy Framework, August 2026, policies F5 and
+// F6 and annex F table 3. Homes count as "more vulnerable": allowed in zone
+// 2, only with an exception test in 3a, never in 3b (the map doesn't split 3
+// into a and b). In 2 and 3 alike there has to be nowhere safer, and within
+// a site the homes go where the risk is lowest. So here too zone 3 is "No
+// homes here" by default, and zone 2 is open with a warning.
 
 import type { Restriction } from "@/engine/types";
+import type { Nation } from "@/lib/siteChecks/types";
 import type { FloodSource, FloodZoneId, FloodZoneLayer } from "./types";
 
 /**
@@ -71,8 +79,9 @@ export function floodZoneLabel(zone: Pick<FloodZoneLayer, "source" | "zone">): s
 export const UNDEFENDED_EXTENT_NOTE =
   "Zone 3 is shown at its undefended extent: a site behind flood defences (a TAN 15 Defended Zone) may still show as Zone 3 here.";
 
-/** Shown while a zone is OPEN to homes — plain English, one line, with the TAN 15 paragraph. */
-export function openZoneWarning(zone: Pick<FloodZoneLayer, "source" | "zone">): string {
+/** Shown while a zone is OPEN to homes — plain English, one line, with where the rule is. */
+export function openZoneWarning(zone: Pick<FloodZoneLayer, "source" | "zone">, nation: Nation | null): string {
+  if (nation === "E") return zone.zone === 3 ? "Homes here only when nowhere safer will do, and they’d have to be shown to be safe (NPPF F6)." : "Homes can go here if there’s nowhere safer nearby, with a flood assessment (NPPF F5).";
   if (zone.source === "surface") return "Homes here need a flood consequences assessment (TAN 15 §6.1).";
   if (zone.zone === 3) return "Wales doesn't allow new homes here on greenfield land (TAN 15 §10.22).";
   return "Homes here only if the local plan allocates the site, with a flood assessment (TAN 15 §10.19).";
@@ -101,7 +110,7 @@ export function floodRestrictions(zones: FloodZoneLayer[], overrides: FloodOverr
         hardness: "hard" as const,
         reason: "policy" as const,
         bars: "buildings" as const,
-        source: "NRW Flood Map for Planning; Welsh Government TAN 15",
+        source: "Flood Map for Planning; TAN 15 in Wales, NPPF F6 in England",
       }))
     );
 }

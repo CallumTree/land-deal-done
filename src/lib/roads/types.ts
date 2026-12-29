@@ -7,6 +7,9 @@ export interface Building {
   outline: BNGPolygon;
   /** Somebody lives there, as far as the map knows. */
   home: boolean;
+  /** Up before 1919, as far as the map knows. */
+  old?: boolean;
+  farm?: boolean;
 }
 
 export type RoadsResponse =

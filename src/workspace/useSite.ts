@@ -19,6 +19,7 @@ import { streetsThatStop } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
+import { useNature } from "@/hooks/useNature";
 import { useRoads } from "@/hooks/useRoads";
 import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
@@ -33,7 +34,8 @@ import { sameLand } from "@/lib/land";
 import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
 import { entranceView } from "@/lib/roads/entranceView";
 import { landRange } from "@/lib/landRange";
-import { CREDITS, findings, keepOffLand, needsCredits, standingOn, welshFlooding } from "@/lib/siteChecks/what";
+import { wildlifeFindings, wildlifeOn } from "@/lib/nature/look";
+import { CREDITS, findings, flooding, keepOffLand, needsCredits, ORDER, standingOn } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside, waysInBesides } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
@@ -289,7 +291,7 @@ export function useSite() {
   const local = useMemo(() => pricesAt(place), [place]);
   const nation = nationOf(place?.code);
   const isLooking = hasSite && !drawing && !isDragging;
-  const siteLayers = useSiteLayers(boundary, isLooking && nation === "W");
+  const siteLayers = useSiteLayers(boundary, nation, isLooking);
   const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
   const mapFloodZones = useMemo(
     () => floodZones.map((z) => ({ polygons: z.polygons, zone: z.zone, noHomes: isNoHomes(z, site.floodOverrides) })),
@@ -299,27 +301,37 @@ export function useSite() {
   const ground = heights.status === "ok" ? heights.ground : null;
   const slope = useMemo(() => (ground && hasSite ? slopeOf(ground, boundary) : null), [ground, boundary, hasSite]);
   const maps = useSiteChecks(boundary, nation, isLooking);
-  // Wales's flood map is a service of its own. To the user it's one more map.
+  // The flood map is a service of its own. To the user it's one more map.
   const withFlooding = useMemo(() => {
-    if (maps.status !== "ok" || nation !== "W" || (siteLayers.status !== "ok" && siteLayers.status !== "unavailable")) return maps;
+    if (maps.status !== "ok" || nation === "S" || (siteLayers.status !== "ok" && siteLayers.status !== "unavailable")) return maps;
     if (siteLayers.status === "unavailable") return { ...maps, failed: [...maps.failed, "flooding" as const] };
     return siteLayers.flood.zones.length > 0 ? maps : { ...maps, clear: ["flooding" as const, ...maps.clear] };
   }, [maps, nation, siteLayers]);
   const roadsNear = useRoads(boundary, hasSite && !drawing && !isDragging);
   // So is what already stands there: it comes with the roads.
+  const isExample = useMemo(() => EXAMPLE_SITES.some((e) => sameLand(e.boundary, boundary)), [boundary]);
+  const { buildings } = roadsNear;
+  const nature = useNature(boundary, isLooking);
+  const wildlife = useMemo(() => (hasSite && nature?.status === "ok" ? wildlifeOn(boundary, nature, buildings ?? []) : null), [hasSite, nature, buildings, boundary]);
+  const living = useMemo(() => (wildlife && nation ? wildlifeFindings(wildlife, nation, isExample) : null), [wildlife, nation, isExample]);
   const checks = useMemo(() => {
-    if (withFlooding.status !== "ok" || roadsNear.buildings === undefined) return withFlooding;
-    if (roadsNear.buildings === null) return { ...withFlooding, failed: [...withFlooding.failed, "buildings" as const] };
-    const standing = standingOn(boundary, roadsNear.buildings, EXAMPLE_SITES.some((e) => sameLand(e.boundary, boundary)));
-    return standing ? { ...withFlooding, hits: [standing, ...withFlooding.hits] } : { ...withFlooding, clear: ["buildings" as const, ...withFlooding.clear] };
-  }, [withFlooding, roadsNear.buildings, boundary]);
+    if (withFlooding.status !== "ok") return withFlooding;
+    const standing = buildings ? standingOn(boundary, buildings, isExample) : null;
+    return {
+      ...withFlooding,
+      hits: standing ? [standing, ...withFlooding.hits] : withFlooding.hits,
+      clear: [...(buildings && !standing ? ["buildings" as const] : []), ...withFlooding.clear, ...(living?.clear ?? [])],
+      failed: [...withFlooding.failed, ...(buildings === null ? ["buildings" as const] : []), ...(nature?.status === "unavailable" ? (["bats", "newts"] as const) : [])],
+    };
+  }, [withFlooding, buildings, boundary, isExample, living, nature]);
   // Only what the open maps found shapes the design, so a building turning up later never redraws it.
   const hits = maps.status === "ok" ? maps.hits : NO_HITS;
   const found = useMemo(() => {
-    const flooding = nation === "W" ? welshFlooding(floodZones.map((z) => ({ ...z, keptOff: isNoHomes(z, site.floodOverrides) }))) : null;
+    const wet = nation ? flooding(nation, floodZones.map((z) => ({ ...z, keptOff: isNoHomes(z, site.floodOverrides) }))) : null;
+    const all = [...(wet ? [wet] : []), ...(checks.status === "ok" ? findings(checks) : []), ...(living?.found ?? [])];
     // Whatever could stop it comes first, everywhere the list is shown.
-    return [...(flooding ? [flooding] : []), ...(checks.status === "ok" ? findings(checks) : [])].sort((a, b) => Number(b.couldStop) - Number(a.couldStop));
-  }, [checks, nation, floodZones, site.floodOverrides]);
+    return all.sort((a, b) => Number(b.couldStop) - Number(a.couldStop) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+  }, [checks, nation, floodZones, site.floodOverrides, living]);
   /** Whose figures and rules this land goes by. It follows the red line, always. */
   const { localAuthority } = local;
   const elsewhere = placeStands && localAuthority !== PEMBROKESHIRE;
@@ -465,7 +477,9 @@ export function useSite() {
     !metrics || homes > 0
       ? null
       : floodBlocks && !roadProblem
-        ? "This site is in a flood zone where Wales doesn’t allow new homes on greenfield land. Land that has been built on before can be treated differently. Turn the flood zones off under Site to see a layout anyway."
+        ? nation === "E"
+          ? "Nearly all of this site is in flood zone 3, where homes are only allowed when nowhere safer will do. Turn the flood zones off under Site to see a layout anyway."
+          : "This site is in a flood zone where Wales doesn’t allow new homes on greenfield land. Land that has been built on before can be treated differently. Turn the flood zones off under Site to see a layout anyway."
         : metrics.zeroHomesReason;
   const crossed = useMemo(() => hasSite && !geo.isSimplePolygon(boundary), [boundary, hasSite]);
   const rules = ((): { verdict: Verdict; text: string } | null => {
@@ -557,6 +571,8 @@ export function useSite() {
     /** What the open maps say: found, clear, or not answered. */
     landChecks: checks,
     found,
+    /** The hedges, trees, ponds and old buildings behind what's said about bats and newts. */
+    wildlife,
     viewOut,
     floodZones,
     mapFloodZones,

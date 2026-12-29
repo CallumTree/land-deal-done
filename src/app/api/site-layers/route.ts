@@ -1,9 +1,8 @@
-// GET /api/site-layers?b=e,n;e,n;...  (BNG metres, 0.1m — see encodeBoundary)
+// GET /api/site-layers?b=e,n;e,n;...&n=W|E  (BNG metres, 0.1m — see encodeBoundary)
 //
-// Flood zones on a drawn site, Wales only: the app asks for nowhere else.
-// Runs server-side because NRW's Flood Map for Planning (a WFS on
-// DataMapWales) doesn't let a web page ask it directly. Ground heights are
-// /api/ground's job.
+// Flood zones on a drawn site, in Wales or England. Runs server-side
+// because Wales's map doesn't let a web page ask it directly, and England's
+// sends a whole river at a time. Ground heights are /api/ground's job.
 //
 // Caching is HTTP-only, no tables: the response is a pure function of the
 // boundary string and a slowly-changing public dataset, so it's a GET with
@@ -13,7 +12,8 @@
 // { status: "unavailable" } with HTTP 200, and the UI says so calmly.
 
 import type { NextRequest } from "next/server";
-import { analyseFlood, FLOOD_SOURCE_NAME } from "@/lib/siteLayers/server/flood";
+import { floodInWales, WALES_FLOOD_NAME } from "@/lib/siteLayers/server/flood";
+import { ENGLAND_FLOOD_NAME, floodInEngland } from "@/lib/siteLayers/server/floodEngland";
 import { decodeBoundary, type SiteLayersResponse, type SiteLayersUnavailableReason } from "@/lib/siteLayers/types";
 import { area, isSimplePolygon } from "@/engine/geometry";
 
@@ -40,16 +40,17 @@ function formatDate(raw: string): string {
 
 export async function GET(request: NextRequest) {
   const boundary = decodeBoundary(request.nextUrl.searchParams.get("b"));
-  if (!boundary || !isSimplePolygon(boundary) || area(boundary) < 1) return unavailable("bad-input", CACHE_STABLE_UNAVAILABLE);
+  const nation = request.nextUrl.searchParams.get("n");
+  if (!boundary || (nation !== "W" && nation !== "E") || !isSimplePolygon(boundary) || area(boundary) < 1) return unavailable("bad-input", CACHE_STABLE_UNAVAILABLE);
 
   try {
-    const flood = await analyseFlood(boundary);
+    const flood = await (nation === "E" ? floodInEngland : floodInWales)(boundary);
 
     const body: SiteLayersResponse = {
       status: "ok",
       flood: { anyPct: flood.anyPct, zones: flood.zones },
       sources: {
-        flood: { name: FLOOD_SOURCE_NAME, date: formatDate(flood.sourceDate) },
+        flood: { name: nation === "E" ? ENGLAND_FLOOD_NAME : WALES_FLOOD_NAME, date: formatDate(flood.sourceDate) },
       },
     };
     return Response.json(body, { headers: { "Cache-Control": CACHE_OK } });
