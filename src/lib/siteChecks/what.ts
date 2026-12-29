@@ -313,10 +313,10 @@ export function flooding(nation: Nation, zones: { source: "rivers" | "sea" | "su
 }
 
 /** What no open map can tell us, and who can. */
-export function notChecked(nation: Nation): { what: string; ask: string; url?: string }[] {
+export function notChecked(nation: Nation): { what: string; ask: string; url?: string; /** The buyer's business, so not for the pack that goes to the council. */ private?: true }[] {
   return [
-    ...(nation === "S" ? [] : [{ what: "Who owns it", ask: "The title register names the owner, what’s owed on the land and any limits on building. £7 a copy.", url: "https://www.gov.uk/search-property-information-land-registry" }]),
-    { what: "Past planning applications", ask: "Search the council’s planning register for the address. An old refusal tells you what has to be put right." },
+    ...(nation === "S" ? [] : [{ what: "Who owns it", private: true as const, ask: "The title register names the owner, what’s owed on the land and any limits on building. £7 a copy.", url: "https://www.gov.uk/search-property-information-land-registry" }]),
+    { what: "Past planning applications", private: true as const, ask: "Search the council’s planning register for the address. An old refusal tells you what has to be put right." },
     { what: "Sewers and water mains", ask: nation === "W" ? "Ask Welsh Water for its map of the site, then draw any pipes in above." : "Ask your water company for its map of the site, then draw any pipes in above." },
     { what: "Gas, electric and phone cables", ask: "Search is free.", url: "https://www.lsbud.co.uk" },
     { what: "Public footpaths", ask: "The council keeps the official map. A path can be moved, but only by an order." },

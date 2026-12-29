@@ -41,7 +41,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
             {calls.reduce((n, c) => n + c.jobs.length, 0)}
           </Tally>
           <Tally label="In the costs" of="in-the-costs">
-            {costed.length > 0 ? gbpShort(costed.reduce((t, c) => t + c.amount, 0)) : "None"}
+            {costed.length > 0 ? gbpShort(costed.reduce((t, c) => t + c.amount, 0)) : "Not yet"}
           </Tally>
           <Tally label="Sorted" of="sorted">
             {kept.length + quiet.length + clear.length}
@@ -79,19 +79,21 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
             ))}
           </Group>
         )}
-        <Group id="sorted" title="Sorted">
-          {kept.map((k) => (
-            <FigureRow key={k.what} title={k.what} figure={k.how} verdict="pass" />
-          ))}
-          {quiet.map((f) => (
-            <Found key={f.id} f={f} s={s} showing={showing} />
-          ))}
-          {clear.length > 0 && (
-            <Item verdict="pass" title="Unlikely here" figure={clear.length}>
-              <p>{clear.map((id) => TITLES[id]).join(", ")}. The maps show nothing for these on this land or near enough to matter.</p>
-            </Item>
-          )}
-        </Group>
+        {kept.length + quiet.length + clear.length > 0 && (
+          <Group id="sorted" title="Sorted">
+            {kept.map((k) => (
+              <FigureRow key={k.what} title={k.what} figure={k.how} verdict="pass" />
+            ))}
+            {quiet.map((f) => (
+              <Found key={f.id} f={f} s={s} showing={showing} />
+            ))}
+            {clear.length > 0 && (
+              <Item verdict="pass" title="Unlikely here" figure={clear.length}>
+                <p>{clear.map((id) => TITLES[id]).join(", ")}. The maps show nothing for these on this land or near enough to matter.</p>
+              </Item>
+            )}
+          </Group>
+        )}
         <div className="divide-y divide-rule border-t border-rule">
           {hasRoads && (
             <div className="py-1">

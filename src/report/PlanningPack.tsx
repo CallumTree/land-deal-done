@@ -742,7 +742,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
         <>
           <H>What no open map can say</H>
           <ul className="grid grid-cols-2 gap-x-8 text-[9pt] leading-snug">
-            {notChecked(s.nation).map((n) => (
+            {notChecked(s.nation).filter((n) => !n.private).map((n) => (
               <li key={n.what} className="border-b border-rule py-1.5">
                 <strong className="font-semibold">{n.what}.</strong> <span className="text-ink-2">{n.ask}{n.url && ` ${n.url.replace(/^https:\/\/(www\.)?/, "")}`}</span>
               </li>
