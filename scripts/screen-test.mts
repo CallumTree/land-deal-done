@@ -461,12 +461,14 @@ await test("what the open maps find is said in plain words, and so is what they 
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
   await page.getByRole("tab", { name: "Planning" }).click();
-  await page.getByText("Nitrogen limits could hold this up").waitFor();
-  assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["Could stop it", "Every council checks", "Depends on the site"]);
+  // A job to sort out in planning, not a stop sign over the design.
+  assert.equal(await page.getByText("could hold this up").count(), 0);
+  assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["Every council checks", "Depends on the site"]);
   await page.getByText("Nitrogen limits", { exact: true }).click();
   await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
+  await page.getByText("plans to sell credits for this").waitFor();
   // Common land, and the buildings that come with the roads.
-  await page.getByText("2 maps didn’t answer").waitFor();
+  await page.locator("#panel").getByText("2 maps didn’t answer").waitFor();
   await page.getByText("What we can’t check for you").click();
   await page.getByText("Only an ecologist on the land can say").waitFor();
 }, {

@@ -77,10 +77,10 @@ test("everything the maps can find is explained, in every nation, on the site an
   }
 });
 
-test("what could stop a scheme comes first, and nitrogen is one of them", () => {
+test("worst comes first, and nitrogen is a job to sort, with a way through, not a stop sign", () => {
   const found = findings(checks([hit("radon", { grade: "10 to 30%" }), hit("water-source", { grade: "1" }), hit("nitrogen", { names: ["Milford Haven Inner"] })]));
   assert.deepEqual(found.map((f) => f.id), ["nitrogen", "water-source", "radon"]);
-  assert.deepEqual(found.map((f) => f.couldStop), [true, false, false]);
+  assert.deepEqual(found.map((f) => f.couldStop), [false, false, false]);
   assert.match(found[0].means, /Milford Haven Inner/);
   assert.match(found[1].means, /inner zone/);
   assert.match(found[2].means, /full protection/);

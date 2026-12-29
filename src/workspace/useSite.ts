@@ -504,7 +504,9 @@ export function useSite() {
     if (checks.status === "waiting" && (!placeStands || nation !== null)) return null;
     const silent = checks.status === "ok" ? checks.failed : [];
     if (checks.status !== "ok" || silent.length > 0) return { verdict: "warn", text: silent.includes("flooding") ? "Flooding couldn’t be checked" : silent.length > 0 ? `${silent.length} ${silent.length === 1 ? "map" : "maps"} didn’t answer` : "The open maps didn’t answer" };
-    return { verdict: "pass", text: "Every rule we check is met" };
+    // The design is right. What the land still needs is the next stage, so it's counted here and named under Planning.
+    const jobs = found.filter((f) => f.needs).length;
+    return { verdict: "pass", text: jobs > 0 ? `Every rule met. ${jobs} to sort for planning` : "Every rule we check is met" };
   })();
 
   const land = useMemo(

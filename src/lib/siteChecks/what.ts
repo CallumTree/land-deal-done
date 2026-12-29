@@ -93,10 +93,15 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "nitrogen":
     case "phosphorus": {
       const what = h.id === "nitrogen" ? (n === "W" ? "nitrogen" : "nitrogen or phosphorus") : "phosphorus";
+      // Read 29 Dec 2026 (Pembrokeshire Herald, 9 Nov 2026). Look again in February 2027.
+      const pembrokeshire = h.id === "nitrogen" && h.names.some((x) => x.includes("Milford Haven Inner"));
       return {
-        couldStop: true,
+        // It holds homes up until it's paid for or cancelled out. It doesn't rule the land out, so it's a job to do and not a stop sign (Callum, 29 Dec 2026).
+        couldStop: false,
         means: `Water from here drains to ${named ?? "a protected river or estuary"}, which already has too much ${what} in it. The council can’t approve new homes unless they add none overall.`,
-        needs: `A nutrient budget for the homes, and an agreed way to cancel out what they add. Ask the council what it accepts before you buy.`,
+        needs: `A nutrient budget for the homes, and an agreed way to cancel out what they add. ${
+          pembrokeshire ? "Pembrokeshire’s council plans to sell credits for this and hopes to start taking developers’ names in January 2027, so get yours down." : "Ask the council what it accepts before you buy."
+        }`,
         cost: n === "W" ? "Credits have cost about £2,500 to £7,000 a home in England, and Wales has no published price yet. We’ve allowed £4,750 a home." : "Credits have cost about £2,500 to £7,000 a home. We’ve allowed £4,750.",
         source: n === "W" ? { name: h.id === "nitrogen" ? "Natural Resources Wales, marine catchments needing nitrogen neutrality" : "Natural Resources Wales, phosphorus sensitive catchments", url: WALES_MAPS } : PLANNING_DATA,
       };
