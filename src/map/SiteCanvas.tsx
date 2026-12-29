@@ -113,7 +113,6 @@ interface SiteCanvasProps {
   zones: MapZone[];
   floodZones: MapFloodZone[];
   pipes: Pipe[];
-  /** What a driver pulling out can see, while the site is being worked on. */
   /** Set to show the ground: contours, floors, slopes and walls. */
   ground: GroundPicture | null;
   onBoundaryChange: (boundary: BNGPolygon) => void;
@@ -490,7 +489,11 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
         modify?.setActive(!drawing && editable);
         if (!isDraggingRef.current) {
-          boundaryEditFeature.setGeometry(!drawing && editable && b.length >= 3 ? new Polygon([closed(b)]) : undefined);
+          // Only when it has really changed: a corner can be held but not moved yet
+          // when a better design turns up, and swapping the shape would drop it.
+          const held = (boundaryEditFeature.getGeometry() as InstanceType<typeof Polygon> | undefined)?.getCoordinates()[0].slice(0, -1);
+          const canEdit = !drawing && editable && b.length >= 3;
+          if (canEdit ? String(held) !== String(b) : held) boundaryEditFeature.setGeometry(canEdit ? new Polygon([closed(b)]) : undefined);
         }
 
         if (answer !== answering) answers?.show((answering = answer));

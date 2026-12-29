@@ -34,7 +34,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
         </Block>
       )}
 
-      <Block title="Every council checks">{s.output ? <Rules s={s} showing={showing} /> : <p className="working text-ink-2">Measuring the design</p>}</Block>
+      <Block title="Every council checks">{!s.output ? <p className="working text-ink-2">Measuring the design</p> : s.homes === 0 ? <p className="text-ink-2">{s.noHomesReason}</p> : <Rules s={s} showing={showing} />}</Block>
 
       <Block title="Depends on the site">
         {checks.status === "waiting" && s.place !== null && <p className="working text-ink-2">Checking the open maps</p>}

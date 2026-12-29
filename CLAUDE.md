@@ -39,7 +39,8 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - **Smart animations that nobody else has (Callum, 28 Dec):** "see what really suits this sort of product, work on smart animations try be unique". So movement answers a question the user has asked, on the drawing itself. See "The drawing answers back".
 
 - **Roads join up, and turning bays stay small (Callum, 28 Dec):** "to combat dead ends let's look at through roads from main roads", and of turning bays, "we have a tiny one on our street and the lorry does just fine". So the engine loops roads round and runs them through to a second way in where a real road allows. See "Roads that join up".
-- **The bin lorry is off the design screen (Callum, 28 Dec):** "is that really the developer's job to be thinking about". It isn't. It still decides how big a turning bay is, and draws its page in the planner's pack, because councils do ask: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
+- **Planning has a tab of its own (Callum, 29 Dec):** the bin lorry and the animations stay ("they're actually really good and add a really sleek dimension"), but away from the design. His split: "1st being the thing that every authority looks over, then 2nd being the more secondary things like bin lorry routes". Why: "each authority will be different... you're not gonna be so hot on bat surveys in central Birmingham as you might be in rural Haverfordwest". Councils split it the same way: a national list, then each one's own. See "Planning".
+  - The day before, the lorry had come off the design screen: "is that really the developer's job to be thinking about". That still holds for the Design tab. Councils do ask for it: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
@@ -50,7 +51,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
 - One typeface: Mona Sans, with its wide cut for headlines and headline figures. Never its fixed-width digits (`tabular-nums`): they have a slashed nought and look typed. No capitals for labels, no arrows on buttons, no floating rounded cards.
 - Mid-drag the figures may be rough but never misleading: a first guess that will move a lot isn't shown as a number.
-- Four tabs: Site, Design, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
+- Five tabs: Site, Design, Planning, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
 - `npm run build && npm run test:screens` drives the real app in Chrome, printed pages included. Run it after any change to a screen.
@@ -69,11 +70,12 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show. Eve
 Why: Heer and Robertson (2007) found movement helps people follow a change when it takes about a second, keeps still things still and stops. And TestFit, Airship and Forma all explain a figure with another table or panel. Ours points at the site.
 - **Tap a cost and the site goes dark except for what it pays for** (`src/map/proof.ts`): each home with its price or its size, or the roads counting up in metres. It sweeps out from the entrance and stops. Only costs measured off the drawing can be tapped. Fees, finance and profit aren't on it.
 - **Tap a rule and a tape measure goes across the tightest spot,** the map going in close and back again. The rules on screen now say their number: titles and figures, like Costs. `src/lib/measure.ts` does the measuring for the screen, the plan and the pack, so they can't disagree.
+- **What's on the land moves the way it does in life** (`src/map/landShow.ts`): water comes up from the lowest ground to the edge of the flood zone, bats follow the real hedges, ripples go out from the ponds, the view opens out from a car at the way in. It shows where things are, not what will happen: nobody has counted any bats.
 - One at a time. Any change, another tab, a tap on the map or Escape puts it away. A better design waits until it's put away (`holdStill`).
 - `answerLayer.ts` is its own canvas over the map, on for as long as something is asked. It stops painting when it stops moving.
 
 ### The bin lorry
-Not on the design screen. `src/lib/lorry` is used by the planner's pack and by the test that sizes the turning bays.
+Under "Depends on the site" on the Planning tab, and never on the Design tab. `src/map/lorryShow.ts` draws its round, quick on the straights and slow in the turns, 15 seconds at most. `src/lib/lorry` works it out, and is also used by the planner's pack and by the test that sizes the turning bays.
 - `drive.ts` steers for a spot a little way ahead along the roads, and searches every tight corner and turning place. The wheels never leave the tarmac and the body goes 0.5 m over the pavement at most. It works in its own worker, 0.1 to 2 seconds.
 - The lorry is the one on councils' own drawings (sizes and sources in `lorry.ts`). Three moves is met, more is amber, can't turn is red.
 - `npm run test:lorry` checks every spot it stands in against the finished roads and homes, with none of the code that chose it.
@@ -172,9 +174,18 @@ Not on the design screen. `src/lib/lorry` is used by the planner's pack and by t
 - Where homes need nitrogen or phosphorus credits, £4,750 a home is allowed (£2,500 to £7,000 in the range). Those are English prices: Wales has none yet.
 - BCIS figures can't go in the app on an ordinary subscription.
 
+### Planning
+`src/workspace/PlanningPanel.tsx`. Three blocks:
+- **Could stop it:** only there when something was found that could. Above both of the others, whichever kind it is, because one of these ends the scheme.
+- **Every council checks:** what the layout itself has to meet, each with its number.
+- **Depends on the site:** what was found here, worst first, then the bin lorry. What the maps rule out is folded away under "Unlikely here". **The land decides what's on this list, not the council's reputation:** bats come from hedges, trees and old roofs, so central Birmingham mostly drops them by itself.
+- The council's own checklist is linked at the bottom. England's 292 are in `councilChecklists.ts` (`scripts/council-checklists.py`, from Planning Data). Wales has one for the country.
+- **Bats and newts** (`src/lib/nature`, from Ordnance Survey through `/api/nature`): hedges and trees within 10 m of the red line, farm buildings and ones from before 1919 on it, ponds within 500 m. That's Natural England's advice to councils. In the middle of a town only a pond within 100 m counts, and only with something green round the site. It never says there are none. There's an open map of licences to move bats and newts, but it isn't licensed for us to use.
+
 ### What could stop it
-`src/lib/siteChecks/`. Twenty kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
+`src/lib/siteChecks/`. Twenty-two kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
 - **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear.
+- **Flood zones** are drawn and kept clear in both countries (`src/lib/siteLayers`). Wales bars homes on open land in zone 3 from rivers or the sea; England only allows them when nowhere safer will do, so both start with no homes there. England's come from the Environment Agency, not Planning Data's copy: that's older, and was down for over half an hour on 29 Dec 2026. The rest of England's checks still come from Planning Data, so when it's down eleven or twelve maps don't answer and the app says so.
 - Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
 - **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
 - **Buildings already on the land** come with the roads (`/api/roads`, same Ordnance Survey service). The app counts them, says the layout is drawn over them and that knocking them down isn't costed. It doesn't design round them. On Fern Rise the map shows 9 homes, exactly what was approved. **Gibbas Way's outline is wrong:** it takes in four real houses along the road.
@@ -221,7 +232,8 @@ Run 29 Dec 2026 with roads that join up, 0 checker failures. "Council mix" is th
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
+- **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. We now know where the hedges and trees are, but the design doesn't keep them yet: on a field at Uzmaston it puts homes straight through a hedge.
+- The app doesn't notice a railway or a canal across the land. Nobody buys one by accident, but it says every rule is met. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
 - **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "homes fit", with the range really approved here beside it (`approvedDensity.ts`: four schemes, and only ones whose decision notice we have read). With real sizes and mix it misses by 46% on average, against 65% for the council's mix and 18% for a flat density guess (38% on 24 Dec, 34% on 23 Dec: laying land out better takes it further from what gets approved, which is the whole problem). Within 19% on the two dense estates, 42 to 78% over on the other five, because approvals there are far below what fits. **Knowing how dense approvals are near the site won't fix it:** across 76 real estates, neighbours predict neither density nor mix, while the mix of homes itself predicts density well (`test-sites/ESTATE-DENSITY.md`). Next step: show what estates with the same mix run at, instead of the flat range. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
 - The search weighs homes in the mix against road cost. It doesn't know that some homes make more than others, or look at the viability test.
 - **Road cost is one council's rate:** Devon's for new estate roads, about £1,450 a metre at today's prices with pavements and lights (`roadRates.ts`). Birmingham publishes about £1,970. The user can put in their own. The council's £18,000 a home for everything outside the house is split into roads, measured, and the rest.

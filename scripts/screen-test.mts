@@ -462,7 +462,7 @@ await test("what the open maps find is said in plain words, and so is what they 
   await designed(page);
   await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("Nitrogen limits could hold this up").waitFor();
-  assert.deepEqual(await page.locator("#panel h3").allInnerTexts(), ["Could stop it", "Every council checks", "Depends on the site"]);
+  assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["Could stop it", "Every council checks", "Depends on the site"]);
   await page.getByText("Nitrogen limits", { exact: true }).click();
   await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
   // Common land, and the buildings that come with the roads.

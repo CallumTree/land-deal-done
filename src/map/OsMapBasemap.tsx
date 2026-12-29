@@ -14,12 +14,6 @@ const TILE_CLASS = "os-tiles";
 
 type OlMap = import("ol/Map").default;
 
-/** Dark mode is a filter on the tile canvas alone: no refetch, and the drawing on top is untouched. */
-function applyFilter(container: HTMLElement | null, dark: boolean) {
-  const canvas = container?.querySelector<HTMLElement>(`.${TILE_CLASS} canvas, canvas.${TILE_CLASS}`);
-  if (canvas) canvas.style.filter = dark ? MAP_DARK_FILTER : "";
-}
-
 interface Props {
   /** Where the map opens. Read once: after that the user owns the view. */
   centerBng: [number, number];
@@ -33,13 +27,6 @@ interface Props {
 export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [problem, setProblem] = useState<"no-key" | "tiles" | null>(null);
-  // OpenLayers makes the tile canvas on its own first paint, after the map is
-  // created, so the filter is put on after every paint rather than once.
-  const darkRef = useRef(dark);
-  useEffect(() => {
-    darkRef.current = dark;
-    applyFilter(containerRef.current, dark);
-  }, [dark]);
 
   useEffect(() => {
     let gone = false;
@@ -69,7 +56,6 @@ export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props
         layers,
         view: new View({ projection: "EPSG:27700", center: centerBng, resolution, minResolution: 0.05, maxResolution: 1200 }),
       });
-      map.on("rendercomplete", () => applyFilter(containerRef.current, darkRef.current));
       onMapChange(map);
     })();
     return () => {
@@ -83,7 +69,8 @@ export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props
 
   return (
     <>
-      <div ref={containerRef} className="absolute inset-0" />
+      {/* Dark mode is a filter on the tiles alone (globals.css), there from the first one: no refetch, no white flash, and the drawing on top is untouched. */}
+      <div ref={containerRef} className="absolute inset-0" style={{ "--tiles": dark ? MAP_DARK_FILTER : "none" } as React.CSSProperties} />
       {problem && (
         <p role="status" className="pointer-events-none absolute top-3 right-52 left-3 z-10 rounded-md md:top-10 md:right-auto md:left-1/2 md:-translate-x-1/2 bg-warn-soft px-3 py-2 text-warn shadow-lift">
           {problem === "no-key" ? "The background map isn’t set up here. You can still draw." : "Some of the map didn’t load. Check your connection."}
