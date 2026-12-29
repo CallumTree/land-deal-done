@@ -64,7 +64,7 @@ const CENTRAL_LANCASHIRE: CouncilAsks = {
   study: { source: "Central Lancashire Local Plan viability report, February 2025", from: "Feb 2025", build: { upTo50: 1504, over50: 1328 }, s106PerHome: 9339, cilPerSqm: 104.62, landPerNetAcre: 100000, percents: { fees: 6.5, contingency: 3, finance: 7.5, marketing: 3, profit: 18 }, legalPerHome: 500, rentedWorth: 52 },
 };
 
-/** By council code. Looked up on 27 and 28 December 2026. */
+/** By council code. Looked up from 27 to 29 December 2026. */
 export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
   // Lancashire
   E07000123: CENTRAL_LANCASHIRE, // Preston
@@ -95,6 +95,13 @@ export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
   E07000125: { asks: all(30), source: "Rossendale Local Plan, policy HS3, adopted December 2021", url: "https://www.rossendale.gov.uk/downloads/file/17076/rossendale-local-plan-2019-to-2036-written-statement" },
   E07000120: { asks: land(20, 10), source: "Hyndburn Local Plan 2040, policy SP10, adopted July 2026", url: "https://www.hyndburnbc.gov.uk/67313/" },
   E06000008: { asks: all(20), source: "Blackburn with Darwen Local Plan, policy CP4, adopted January 2024", url: "https://blackburn-darwen.org.uk/wp-content/uploads/Blackburn-with-Darwen-Local-Plan-2021-2037.pdf" },
+  E06000009: {
+    asks: by(["Outside the inner area", 30, 15], ["Inner area", 0]),
+    source: "Blackpool Core Strategy, policy CS14, in its July 2023 guide. From 3 to 14 homes it asks for money instead, which isn’t in these figures",
+    url: "https://www.blackpool.gov.uk/Residents/Planning-environment-and-community/Planning/Planning-policy/Blackpool-local-plan/Supplementary-planning-documents-and-guidance/Affordable-housing.aspx",
+  },
+  // Not in: Burnley sets no share, it's agreed site by site on what the scheme can stand (policy HS2). Pendle (policy DM23,
+  // adopted December 2025) and West Lancashire (policy RS2) go by place and size, and we haven't read either table yet.
   // South Worcestershire
   E07000238: SOUTH_WORCESTERSHIRE, // Wychavon
   E07000235: SOUTH_WORCESTERSHIRE, // Malvern Hills
