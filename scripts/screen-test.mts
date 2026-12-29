@@ -31,7 +31,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = null as object | null, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] } as object, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -58,7 +58,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
     return r.fulfill({ json: { status: "ok", west, south, stepM: 4, cols, rows, ...packHeights(Array.from({ length: cols * rows }, (_, k) => 40 + Math.floor(k / cols) * 0.16)), source: { name: "Stand-in ground", date: "2026" } } });
   });
   await context.route("**/api/nature**", (r) => r.fulfill({ json: nature ? { status: "ok", ...nature } : { status: "unavailable" } }));
-  await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks ?? { status: "unavailable" } }));
+  await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks }));
   if (!webgl) {
     await context.addInitScript(() => {
       const real = HTMLCanvasElement.prototype.getContext;
@@ -533,7 +533,9 @@ await test("maps that don't answer are never taken for good news", async (page) 
   await designed(page);
   await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("don’t take it that the land is clear").waitFor();
-});
+  await page.getByText("The open maps didn’t answer", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Every rule we check is met").count(), 0);
+}, { checks: { status: "unavailable" } });
 
 await test("the design stands on the real ground: slope, walls and earth, a levels view, and what it costs", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
@@ -813,7 +815,8 @@ await test("a browser that can't draw 3D says so and carries on", async (page) =
 
 await test("phone: open a site, pull the panel up by its tabs, tap the map to put it away", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).tap();
-  await page.getByText("Every rule we check is met").waitFor({ timeout: DESIGNED });
+  await page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
+  await settled(page);
   const top = async () => (await page.locator("aside").boundingBox())!.y;
   await page.waitForTimeout(400);
   const low = await top();

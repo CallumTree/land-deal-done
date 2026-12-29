@@ -184,7 +184,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 
 ### What could stop it
 `src/lib/siteChecks/`. Twenty-two kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
-- **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear.
+- **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear, and the line beside the headline figures says so too. Before 29 Dec 2026 it could say every rule was met on land in flood zone 3, because the flood map was down.
 - **Flood zones** are drawn and kept clear in both countries (`src/lib/siteLayers`). Wales bars homes on open land in zone 3 from rivers or the sea; England only allows them when nowhere safer will do, so both start with no homes there. England's come from the Environment Agency, not Planning Data's copy: that's older, and was down for over half an hour on 29 Dec 2026. The rest of England's checks still come from Planning Data, so when it's down eleven or twelve maps don't answer and the app says so.
 - Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
 - **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
