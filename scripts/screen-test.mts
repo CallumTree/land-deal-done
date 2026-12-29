@@ -104,6 +104,13 @@ const settled = async (page: Page) => {
   await page.waitForFunction(() => !document.querySelector("dl dd.working, dl dd [data-rolling]"), null, { timeout: DESIGNED });
 };
 
+/** The search is over, so no better design will turn up and change the figures. */
+const finished = async (page: Page) => {
+  await designed(page);
+  await page.waitForFunction(() => !/Trying for (a )?better/.test(document.body.innerText), null, { timeout: DESIGNED });
+  await settled(page);
+};
+
 /** Search for the place, then click a 110 x 90 m rectangle round the middle of the map. */
 async function drawSite(page: Page) {
   await page.getByRole("searchbox").fill("Johnston");
@@ -169,8 +176,7 @@ await test("while drawing: Backspace takes back a point, Enter finishes, Escape 
 
 await test("money changes reprice the same layout, and can be put back", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   const before = await homes(page);
   await page.getByRole("tab", { name: "Costs" }).click();
   const land = page.locator("dl dd").nth(1);
@@ -187,8 +193,7 @@ await test("money changes reprice the same layout, and can be put back", async (
 
 await test("the full appraisal is the Costs tab with every line in it: it adds up, any rate can change, and Escape closes it", async (page) => {
   await page.getByRole("button", { name: /Beaconing Fields/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   await page.getByRole("tab", { name: "Costs" }).click();
   const pounds = (t: string) => Number(t.replace("−", "-").replace(/[£,]/g, ""));
   const short = await page.locator("#panel [data-figure]").allInnerTexts();
@@ -222,8 +227,7 @@ const answering = (page: Page) =>
 
 await test("tap a cost and the plan shows what it pays for; Escape, another tab or a change puts it away", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   assert.equal(await answering(page), 0);
   await page.getByRole("tab", { name: "Costs" }).click();
   const sales = page.getByRole("button", { name: /^Sales/ });
@@ -291,7 +295,7 @@ await test("a change says what it was worth, and a better design turning up does
   await settled(page);
   const worth = page.getByTitle("From your last change");
   assert.equal(await worth.count(), 0);
-  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  await finished(page);
   assert.equal(await worth.count(), 0);
   await page.getByRole("tab", { name: "Costs" }).click();
   await page.getByLabel("Sale price").fill("3500");
@@ -318,8 +322,7 @@ await test("undo and redo", async (page) => {
 
 await test("dragging a corner: the homes keep up, and going back brings back the same design", async (page) => {
   await page.getByRole("button", { name: /Beaconing Fields/ }).click();
-  await designed(page);
-  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  await finished(page);
   const before = await homes(page);
   await page.evaluate(() => {
     const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
@@ -381,9 +384,7 @@ await test("a first sketch is never passed off as a design, even when the maps a
 await test("a road on both sides: one design runs through and one doesn't, and either can be picked", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
-  await designed(page);
-  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
-  await settled(page);
+  await finished(page);
   const waysIn = async () => Number((await page.locator("dl", { hasText: "Ways in" }).innerText()).match(/Ways in\s+(\d)/)![1]);
   const agreed = page.getByText("The council’s highways officer has to agree the second way in");
   const first = await waysIn();
@@ -409,8 +410,7 @@ await test("no road against the land: homes don't face out, and it says the way 
 await test("a road dragged somewhere it can't go stops, says why, and never loses the homes", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
-  await designed(page);
-  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
+  await finished(page);
   await page.waitForTimeout(600);
   // Any handle well inside the site: the one on the edge is the way in.
   const box = (await page.locator("main").boundingBox())!;
@@ -573,8 +573,7 @@ await test("maps that don't answer are never taken for good news", async (page) 
 
 await test("the design stands on the real ground: slope, walls and earth, a levels view, and what it costs", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   await page.getByText("On the real ground").waitFor();
   assert.match(await page.locator("dl", { hasText: "Steepest road" }).innerText(), /Floors step down by\s+\d\.\d m/);
   await page.getByRole("button", { name: "See the levels" }).click();
@@ -602,7 +601,7 @@ await test("no ground heights: it says the layout is drawn as if flat, and offer
 
 await test("a sewer drawn across the site keeps homes off it, and can be removed", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
+  await finished(page);
   await page.getByRole("tab", { name: "Site" }).click();
   const before = await homes(page);
   await page.getByRole("button", { name: /^Sewer/ }).click();
@@ -620,10 +619,8 @@ await test("a sewer drawn across the site keeps homes off it, and can be removed
 
 await test("a shared link opens the same homes for someone else", async (page) => {
   await page.getByRole("button", { name: /Beaconing Fields/ }).click();
-  await designed(page);
   // While it's still looking, homes are filled in quickly and can be one or two short.
-  await page.getByText("Trying for a better design").waitFor({ state: "detached", timeout: DESIGNED });
-  await settled(page);
+  await finished(page);
   await page.getByRole("button", { name: "Share" }).click();
   const n = await homes(page);
   const url = await page.evaluate(() => navigator.clipboard.readText());
@@ -746,8 +743,7 @@ await test("the report opens with every page, and 3D opens", async (page) => {
 
 await test("the planning pack: every sheet on its own paper, drawn to the scale it says, with no prices, and a CAD file", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   const fit = await homes(page);
   await page.getByRole("tab", { name: "Report" }).click();
   const saving = page.waitForEvent("download");
@@ -780,8 +776,7 @@ await test("the planning pack: every sheet on its own paper, drawn to the scale 
 
 await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
+  await finished(page);
   /** How much of the drawing is painted, how much of that is grey or white, and the box it fills, in screen pixels. */
   const look = () =>
     page.evaluate(() => {
@@ -946,10 +941,8 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
   const accounts = new AccountServer();
   await test("save: sign in on the spot, and it opens the same on another computer", async (page) => {
     await page.getByRole("button", { name: /Fern Rise/ }).click();
-    await designed(page);
     // A better design turning up here would be saved while the other computer is looking.
-    await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
-    await settled(page);
+    await finished(page);
     await page.getByRole("button", { name: "Save" }).click();
     await signIn(page);
     await saved(page);

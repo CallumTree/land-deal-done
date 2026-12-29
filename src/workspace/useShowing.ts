@@ -33,7 +33,7 @@ export interface Showing {
 export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => void): Showing {
   const { layout, metrics, levels, entrance, show, land } = s;
   const site = s.site.boundary;
-  const [asked, setAsked] = useState<{ what: Ask; /** Undefined until it's on screen. */ layout?: LayoutResult | null; time: number } | null>(null);
+  const [asked, setAsked] = useState<{ what: Ask; layout: LayoutResult | null; from: Site["site"]; time: number } | null>(null);
   /** The round that has been watched to the end. */
   const [home, setHome] = useState<number | null>(null);
   const now = asked && asked.layout === layout && able && !s.isDragging && !s.isRough ? asked : null;
@@ -44,9 +44,9 @@ export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => v
 
   // Kept after it's put away, so its result stays on the list.
   const [sent, setSent] = useState<LayoutResult | null>(null);
-  // It's about whichever design is up by the time it shows. A better one can land in the same moment as the tap,
-  // and what was asked for mustn't vanish because of it.
-  if (asked && asked.layout === undefined) {
+  // A better design can land in the same moment as the tap, before anything holds it back. What was asked for goes with
+  // it: only something the user changes puts it away.
+  if (asked && asked.layout !== layout && asked.from === s.site) {
     setAsked({ ...asked, layout });
     if (asked.what === "lorry") setSent(layout);
   }
@@ -78,7 +78,8 @@ export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => v
   }, [isClose, show, site]);
   const start = (what: Ask) => {
     onAsk();
-    setAsked({ what, time: performance.now() });
+    if (what === "lorry") setSent(layout);
+    setAsked({ what, layout, from: s.site, time: performance.now() });
     show({ fit: workOut(what)?.closeUp ?? site });
   };
   const isWorking = on === "lorry" && !rounds && !failed;
@@ -87,7 +88,7 @@ export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => v
     on,
     ask: (what) => (what === on ? stop() : start(what)),
     stop,
-    again: on === "lorry" && home === time && rounds?.some((r) => r.poses.length > 0) ? () => setAsked({ what: "lorry", layout, time: performance.now() }) : null,
+    again: on === "lorry" && home === time && rounds?.some((r) => r.poses.length > 0) ? () => setAsked({ what: "lorry", layout, from: s.site, time: performance.now() }) : null,
     say: on !== "lorry" ? (proof?.say ?? null) : failed ? "The lorry didn’t start. Close this and try again" : isWorking ? "Working out every turn" : isHome ? (lorry?.say ?? null) : "The bin lorry is on its round",
     isWorking,
     answer,

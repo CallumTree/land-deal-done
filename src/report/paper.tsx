@@ -4,7 +4,7 @@
 // browser's own print, so there is nothing to install and nothing leaves
 // the user's computer. Sheets can be different sizes in one document.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/ui/controls";
 import { Mark } from "@/ui/icons";
@@ -18,7 +18,8 @@ const MM_TO_PX = 96 / 25.4;
 const MARGIN = 12;
 
 export function PaperView({ title, saveAs, onClose, children }: { title: string; saveAs: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
+  // Listening by the time it's on screen. An ordinary effect waits its turn, and drawing six sheets is a long wait.
+  useLayoutEffect(() => {
     const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
