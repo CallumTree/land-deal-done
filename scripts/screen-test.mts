@@ -357,6 +357,27 @@ await test("homes face the road outside where there is one", async (page) => {
   assert.equal(await page.getByText(/short of a road/).count(), 0);
 }, { roads: [across(210904)] });
 
+await test("a first sketch is never passed off as a design, even when the maps answer halfway through", async (page) => {
+  // Found on the live app, 29 Dec 2026: the flood map answered during the first look, and the sketch behind it, 41 homes on one road, was shown with its figures.
+  const corner: [number, number][] = [[192060, 207515], [192095, 207515], [192095, 207540], [192060, 207540]];
+  await page.route("**/api/site-layers**", async (r) => {
+    await new Promise((go) => setTimeout(go, 700));
+    await r.fulfill({ json: { status: "ok", flood: { anyPct: 2, zones: [{ id: "rivers-3", source: "rivers", zone: 3, percent: 2, areaM2: 800, polygons: [[corner]], cover: [corner] }] }, sources: { flood: { name: "Flood map", date: "2026" } } } });
+  });
+  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  const seen = new Set<number>();
+  const first = Date.now();
+  for (let done = false; !done && Date.now() - first < DESIGNED; ) {
+    const [figure, looking] = await page.evaluate(() => [document.querySelector("dl dd [data-rolling]") ? "" : (document.querySelector("dl dd")?.textContent ?? ""), document.body.innerText.includes("Trying for a better design")] as const);
+    if (/^\d+$/.test(figure)) seen.add(Number(figure));
+    done = seen.size > 0 && !looking;
+    await page.waitForTimeout(60);
+  }
+  await settled(page);
+  const last = await homes(page);
+  assert.ok([...seen].every((n) => n > last / 2), `showed ${[...seen].join(", ")} on the way to ${last}`);
+});
+
 await test("a road on both sides: one design runs through and one doesn't, and either can be picked", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));

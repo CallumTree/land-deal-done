@@ -58,6 +58,8 @@ interface Asked {
 }
 interface Shown extends Asked {
   output: EngineOutput;
+  /** Only a first idea. Nothing may be built on it. */
+  isRough?: boolean;
 }
 
 const MAP_BACK_MS = 800;
@@ -114,13 +116,13 @@ class Designer {
     this.overtaken = null;
   }
 
-  private show(asked: Asked, output: EngineOutput) {
-    this.shown = { ...asked, output };
+  private show(asked: Asked, output: EngineOutput, isRough = false) {
+    this.shown = { ...asked, output, isRough };
     this.tell({ output, answers: asked.key });
   }
 
   private from(s: Shown | null, to: Asked): EngineInputs["startFrom"] {
-    return s?.output.plan && s.output.metrics.totalUnits > 0 && sameLand(s.boundary, to.boundary)
+    return s?.output.plan && !s.isRough && s.output.metrics.totalUnits > 0 && sameLand(s.boundary, to.boundary)
       ? { plan: s.output.plan, boundary: s.boundary, entrance: s.entrance, arrangement: s.output.arrangement }
       : undefined;
   }
@@ -146,11 +148,14 @@ class Designer {
     this.next = null;
     this.previewing = true;
     const { boundary, entrance, inputs } = asked;
-    this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom: this.from(this.anchor, asked) } }).then(
+    const startFrom = this.from(this.anchor, asked);
+    // Moved before there was any design to move: what comes back is another first idea.
+    const isRough = !startFrom && !this.anchor && !inputs.roadEnd;
+    this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom } }).then(
       (output) => {
         this.previewing = false;
-        this.show(asked, output);
-        this.tell({ isRough: false, error: null });
+        this.show(asked, output, isRough);
+        this.tell({ isRough, error: null });
         this.pump();
       },
       () => {
@@ -251,7 +256,7 @@ class Designer {
         if (!follow) this.tell({ isComputing: true });
         const first = this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom: follow } }).then((output) => {
           if (stale() || this.shown?.key === asked.key) return;
-          this.show(asked, output);
+          this.show(asked, output, !follow);
           this.tell(follow ? { isRough: false, isComputing: false } : { isRough: true });
         });
         // The search carries on from roads that are already there. A first idea is only something to look at, so it needn't wait.

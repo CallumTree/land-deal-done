@@ -166,6 +166,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
   - Before 29 Dec each worker also worked its own finalists out in full, which took more than half the time. Slowed down six times in a phone browser, his Milford Haven site ended on 92 and 62 homes. Now it ends on 119 to 125. At full speed it's level with before, and the first design comes a few seconds sooner.
   - **Each look starts again from nothing.** Carrying on from the best so far gets stuck on it: look for look, starting afresh was up to a fifth better.
   - New workers practise on a plain field until they're needed (`worker-entry.ts`): browsers run new code slowly, and a cold first half second finds a third as much. Calling a look off doesn't end its worker, for the same reason.
+  - **A sketch is never built on** (`isRough` on what's shown). The maps often answer during the first look, and the app used to keep the sketch's roads and show them with figures: 41 homes on one road, where 113 fit. That's probably how he got 74.
   - While it's still looking, the line under the figures says so. A verdict on a design about to be beaten is only alarming.
   - `npm run test:search` runs the same search in Node, fast and slow, and checks everything it would have shown. It counts looks, not time, so the answer is the same on any machine.
 - On a phone the panel starts down, so the drawing is the first thing seen.
