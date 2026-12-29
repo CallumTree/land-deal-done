@@ -236,8 +236,10 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
 const BUILT_SINCE = "built since";
 
 /** What stands on the site, from the map. Most of its corners have to be inside, so a neighbour's house clipped by a roughly drawn line doesn't count. */
+export const isStandingOn = (b: Building, site: BNGPolygon) => b.outline.filter((p) => geo.pointInPolygon(p, site)).length > b.outline.length / 2;
+
 export function standingOn(site: BNGPolygon, buildings: Building[], isExample = false): Hit | null {
-  const here = buildings.filter((b) => b.outline.filter((p) => geo.pointInPolygon(p, site)).length > b.outline.length / 2);
+  const here = buildings.filter((b) => isStandingOn(b, site));
   return here.length === 0 ? null : { id: "buildings", onSite: true, withinM: 0, names: isExample ? [BUILT_SINCE] : [], grade: `${here.length},${here.filter((b) => b.home).length}` };
 }
 

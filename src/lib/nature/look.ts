@@ -6,13 +6,21 @@
 import * as geo from "@/engine/geometry";
 import { pathLength } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import type { Building } from "@/lib/roads/types";
+import { areaRound, type Building } from "@/lib/roads/types";
+import { isStandingOn } from "@/lib/siteChecks/what";
 import type { Finding } from "@/lib/siteChecks/what";
 import type { CheckId, Nation } from "@/lib/siteChecks/types";
 import { PONDS_WITHIN_M, type Nature } from "./types";
 
 /** "On, or next to" the site. The outline is drawn by hand, and a hedge has two sides. */
 const BESIDE_M = 10;
+/**
+ * With this much of the land round it under buildings, a site is in a town,
+ * and newts don't cross streets: only a pond this close counts there
+ * (Birmingham's own distance for small schemes). The share is our choice.
+ */
+const TOWN = 0.2;
+const TOWN_POND_M = 100;
 /** Less than this is a garden shrub. */
 const LEAST_HEDGE_M = 15;
 const STEP_M = 2;
@@ -33,8 +41,6 @@ export interface Wildlife {
   ponds: Pond[];
   /** On the site, and the kind bats roost in: up before 1919, or a farm building. */
   roosts: BNGPolygon[];
-  /** Every other building on it. */
-  others: BNGPolygon[];
 }
 
 const closestOn = (p: BNGPoint, a: BNGPoint, b: BNGPoint): BNGPoint => {
@@ -83,25 +89,29 @@ function besidePartsOf(line: BNGPoint[], site: BNGPolygon): BNGPoint[][] {
   return parts;
 }
 
-const mostlyInside = (ring: BNGPolygon, site: BNGPolygon) => ring.filter((p) => geo.pointInPolygon(p, site)).length > ring.length / 2;
+/** How much of the land round a site is under buildings, out to as far as we have them. */
+export function builtShare(site: BNGPolygon, buildings: Building[]): number {
+  const [w, s, e, n] = areaRound(site).split(",").map(Number);
+  const inBox = (p: BNGPoint) => p[0] > w && p[0] < e && p[1] > s && p[1] < n;
+  const round = buildings.filter((b) => !isStandingOn(b, site) && b.outline.every(inBox));
+  return round.reduce((sum, b) => sum + geo.area(b.outline), 0) / Math.max(1, (e - w) * (n - s) - geo.area(site));
+}
 
 export function wildlifeOn(site: BNGPolygon, nature: Nature, buildings: Building[]): Wildlife {
   const hedges = nature.hedges.flatMap((l) => besidePartsOf(l, site));
   const touches = (ring: BNGPolygon) => ring.length > 2 && (geo.pointInPolygon(site[0], ring) || geo.pointInPolygon(ring[0], site) || gapBetween(site, ring).m <= BESIDE_M);
+  const within = builtShare(site, buildings) > TOWN ? TOWN_POND_M : PONDS_WITHIN_M;
   const ponds = nature.ponds
     .filter((r) => r.length > 2)
     .map((outline): Pond => (outline.some((p) => geo.pointInPolygon(p, site)) || geo.pointInPolygon(site[0], outline) ? { outline, m: 0, from: outline[0], to: outline[0] } : { outline, ...gapBetween(site, outline) }))
-    .filter((p) => p.m <= PONDS_WITHIN_M)
+    .filter((p) => p.m <= within)
     .sort((a, b) => a.m - b.m);
-  const here = buildings.filter((b) => mostlyInside(b.outline, site));
-  const likely = (b: Building) => !!b.old || !!b.farm;
   return {
     hedges,
     hedgeM: hedges.reduce((sum, l) => sum + pathLength(l), 0),
     trees: nature.trees.filter(touches),
     ponds,
-    roosts: here.filter(likely).map((b) => b.outline),
-    others: here.filter((b) => !likely(b)).map((b) => b.outline),
+    roosts: buildings.filter((b) => (b.old || b.farm) && isStandingOn(b, site)).map((b) => b.outline),
   };
 }
 
@@ -110,27 +120,24 @@ const tens = (m: number) => (Math.round(m / 10) * 10).toLocaleString("en-GB");
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 
 /** What it's likely to mean, in the same words as everything else found on the land. */
-export function wildlifeFindings(w: Wildlife, nation: Nation, isExample = false): { found: Finding[]; clear: CheckId[] } {
+export function wildlifeFindings(w: Wildlife, nation: Nation): { found: Finding[]; clear: CheckId[] } {
   const found: Finding[] = [];
   const clear: CheckId[] = [];
   const hedge = w.hedgeM >= LEAST_HEDGE_M;
-  // On our own examples the buildings are the scheme itself.
-  const [old, other] = isExample ? [0, 0] : [w.roosts.length, w.others.length];
+  const old = w.roosts.length;
   const seen = [
     ...(hedge ? [`about ${tens(w.hedgeM)} m of hedge`] : []),
     ...(w.trees.length > 0 ? ["trees"] : []),
     ...(old > 0 ? [old === 1 ? "an old or farm building" : `${old} old or farm buildings`] : []),
   ];
-  if (seen.length > 0 || other > 0) {
+  // Any building has to be checked for bats before it comes down: that's said with the buildings.
+  if (seen.length > 0) {
     const said = listed(seen);
     found.push({
       id: "bats",
       title: "Bats",
       couldStop: false,
-      means:
-        seen.length > 0
-          ? `${said[0].toUpperCase()}${said.slice(1)} on or beside the site. Bats feed along hedges and trees and roost in old roofs, so the council will want to know before it decides.`
-          : `${other === 1 ? "The building here has" : "The buildings here have"} to be checked for bats before ${other === 1 ? "it comes" : "they come"} down. There are no hedges or trees on the map to draw them in.`,
+      means: `${said[0].toUpperCase()}${said.slice(1)} on or beside the site. Bats feed along hedges and trees and roost in old roofs, so the council will want to know before it decides.`,
       needs: "An ecologist’s visit, which can be any time of year. If that finds signs, surveys at dusk from May to September: miss them and you wait for the next summer.",
       source: ADVICE,
     });

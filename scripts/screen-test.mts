@@ -31,7 +31,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = null as object | null, ground = true, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = null as object | null, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -47,7 +47,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   });
   await context.route("**/api/roads**", (r) => r.fulfill({ json: roads ? { status: "ok", roads, buildings } : { status: "unavailable", reason: "refused" } }));
   await context.route("**/api/site-layers**", (r) =>
-    r.fulfill({ json: { status: "ok", flood: { anyPct: 0, zones: [] }, sources: { flood: { name: "Flood map", date: "2026" } } } })
+    r.fulfill({ json: { status: "ok", flood: { anyPct: flood.length > 0 ? 30 : 0, zones: flood }, sources: { flood: { name: "Flood map", date: "2026" } } } })
   );
   // Real heights for Fern Rise, and a steady 1 in 25 everywhere else.
   await context.route("**/api/ground**", (r) => {
@@ -57,6 +57,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
     const [cols, rows] = [(east - west) / 4 + 1, (north - south) / 4 + 1];
     return r.fulfill({ json: { status: "ok", west, south, stepM: 4, cols, rows, ...packHeights(Array.from({ length: cols * rows }, (_, k) => 40 + Math.floor(k / cols) * 0.16)), source: { name: "Stand-in ground", date: "2026" } } });
   });
+  await context.route("**/api/nature**", (r) => r.fulfill({ json: nature ? { status: "ok", ...nature } : { status: "unavailable" } }));
   await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks ?? { status: "unavailable" } }));
   if (!webgl) {
     await context.addInitScript(() => {
@@ -250,6 +251,7 @@ await test("a rule says its number, and the tape measure goes to the tightest sp
   await settled(page);
   const scale = () => page.evaluate(() => document.querySelector("main")!.innerText.match(/(\d+) m\b/)?.[1]);
   const wide = await scale();
+  await page.getByRole("tab", { name: "Planning" }).click();
   const row = page.getByRole("button", { name: /Between backs/ });
   const m = Number(/([\d.]+) m/.exec(await row.innerText())![1]);
   assert.ok(m >= 21, `${m} m between backs`);
@@ -260,6 +262,26 @@ await test("a rule says its number, and the tape measure goes to the tightest sp
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.waitForTimeout(900);
   assert.equal(await scale(), wide, "the map didn't come back");
+});
+
+await test("the bin lorry goes round, comes back and says how many moves; a better design waits until it's done", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await settled(page);
+  assert.equal(await page.getByText("Bin lorry").count(), 0, "the lorry is out of the way of the design");
+  await page.getByRole("tab", { name: "Planning" }).click();
+  const fit = await homes(page);
+  await page.getByRole("button", { name: /Bin lorry/ }).click();
+  await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
+  await page.getByText(/A bin lorry gets in, round and out|A bin lorry never has to turn round/).waitFor({ timeout: 40_000 });
+  assert.equal(await homes(page), fit);
+  assert.match(await page.getByRole("button", { name: /Met Bin lorry/ }).innerText(), /moves|No turning/);
+  await page.getByRole("button", { name: "Again" }).click();
+  await page.getByText("The bin lorry is on its round").waitFor();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await answering(page), 0);
 });
 
 await test("a change says what it was worth, and a better design turning up doesn't", async (page) => {
@@ -438,14 +460,15 @@ await test("land marked as off limits is kept, listed and can be removed", async
 await test("what the open maps find is said in plain words, and so is what they can't", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("Nitrogen limits could hold this up").waitFor();
+  assert.deepEqual(await page.locator("#panel h3").allInnerTexts(), ["Could stop it", "Every council checks", "Depends on the site"]);
   await page.getByText("Nitrogen limits", { exact: true }).click();
   await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
   // Common land, and the buildings that come with the roads.
   await page.getByText("2 maps didn’t answer").waitFor();
   await page.getByText("What we can’t check for you").click();
-  await page.getByText("Only an ecologist on the land can say.").waitFor();
+  await page.getByText("Only an ecologist on the land can say").waitFor();
 }, {
   checks: { status: "ok", nation: "W", hits: [{ id: "nitrogen", onSite: true, withinM: 0, names: ["Milford Haven Inner"] }, { id: "radon", onSite: true, withinM: 0, names: [], grade: "10 to 30%" }], clear: ["monument", "listed"], failed: ["common-land"] },
 });
@@ -453,12 +476,45 @@ await test("what the open maps find is said in plain words, and so is what they 
 const JUST_RADON = { status: "ok", nation: "W", hits: [{ id: "radon", onSite: true, withinM: 0, names: [], grade: "10 to 30%" }], clear: ["monument"], failed: [] };
 const house = (w: number, south: number) => ({ outline: [[w, south], [w + 8, south], [w + 8, south + 8], [w, south + 8]], home: true });
 
+await test("what's on this land depends on this land, and each thing shows itself on the plan", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  await settled(page);
+  await page.getByRole("tab", { name: "Planning" }).click();
+  // Homes keep off the flood land, and most of the site is out of it.
+  await page.getByText("Flooding", { exact: true }).click();
+  await page.getByText("so the design keeps off it").waitFor();
+  await page.getByText("Bats", { exact: true }).click();
+  await page.getByText(/^About \d+ m of hedge and trees on or beside the site/).waitFor();
+  await page.getByText("Newts", { exact: true }).click();
+  await page.getByText(/There’s a pond within 500 m, the nearest about \d+ m away|There’s a pond within 500 m, about \d+ m away/).waitFor();
+  for (const [name, said] of [["Flooding", /30% of the site is in a flood zone. The lowest ground goes under first/], ["Bats", /The hedges and trees bats would follow/], ["Newts", /1 pond, the nearest \d+ m away/]] as const) {
+    const look = page.getByRole("button", { name: `Show it on the plan: ${name}` });
+    await look.click();
+    await page.getByText(said).waitFor();
+    await page.waitForTimeout(1500);
+    assert.ok((await answering(page)) > 5_000, `${name}: nothing on the plan changed`);
+    assert.equal(await look.getAttribute("aria-pressed"), "true");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.waitForTimeout(900);
+    assert.equal(await answering(page), 0);
+  }
+  await page.getByText("Unlikely here").click();
+  await page.getByText(/^Buildings already here, Ancient monument\./).waitFor();
+}, {
+  roads: [across(210904)],
+  checks: { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] },
+  nature: { hedges: [[[193440, 211000], [193640, 211000]]], trees: [[[193595, 210930], [193610, 210930], [193610, 210960], [193595, 210960]]], ponds: [[[193700, 211080], [193712, 211080], [193712, 211092], [193700, 211092]]] },
+  flood: [{ id: "rivers-3", source: "rivers", zone: 3, percent: 30, areaM2: 3000, polygons: [[[[193480, 210970], [193600, 210970], [193600, 211000], [193480, 211000]]]], cover: [[[193480, 210970], [193600, 210970], [193600, 211000], [193480, 211000]]] }],
+});
+
 await test("homes already on the land are pointed out before anything else", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
   await designed(page);
   await page.getByText("Buildings already here could hold this up").waitFor();
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("Buildings already here", { exact: true }).click();
   await page.getByText("A building already stands on this land, and it’s a home.").waitFor();
 }, { roads: [across(210904)], buildings: [house(193536, 210950)], checks: JUST_RADON });
@@ -466,7 +522,7 @@ await test("homes already on the land are pointed out before anything else", asy
 await test("on one of our own examples, homes built since are no surprise", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("Buildings already here", { exact: true }).click();
   await page.getByText("today’s map shows a home on it").waitFor();
   assert.equal(await page.getByText("could hold this up").count(), 0);
@@ -475,7 +531,7 @@ await test("on one of our own examples, homes built since are no surprise", asyn
 await test("maps that don't answer are never taken for good news", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("don’t take it that the land is clear").waitFor();
 });
 

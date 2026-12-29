@@ -14,7 +14,7 @@ const PAVEMENT_M = 2;
 /** The kerb is followed by where it has been heading over this far, so a corner into a side road doesn't lead off down it. */
 const HEADING_M = 12;
 /** Further than any 40 mph road asks for. */
-const LOOK_M = 80;
+export const LOOK_M = 80;
 
 /** How far you need to see for the speed traffic really does (Manual for Streets table 7.1, allowing for the bonnet). */
 export const VIEW_NEEDED: { mph: number; m: number }[] = [

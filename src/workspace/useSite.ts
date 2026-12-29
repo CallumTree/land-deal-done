@@ -35,12 +35,13 @@ import { clearStrips, type Pipe, type PipeKind } from "@/lib/pipes";
 import { entranceView } from "@/lib/roads/entranceView";
 import { landRange } from "@/lib/landRange";
 import { wildlifeFindings, wildlifeOn } from "@/lib/nature/look";
-import { CREDITS, findings, flooding, keepOffLand, needsCredits, ORDER, standingOn } from "@/lib/siteChecks/what";
+import { CREDITS, findings, flooding, keepOffLand, isStandingOn, needsCredits, ORDER, standingOn } from "@/lib/siteChecks/what";
 import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside, waysInBesides } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import { groundPicture as drawGround } from "@/map/groundPicture";
 import { ARRIVAL_MS } from "@/map/drawing/arrival";
+import type { Land } from "@/map/landShow";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { COUNCIL_ASKS, shareAskedFor, theAsk } from "@/rules/councilAsks";
 import { APPROVED_DENSITY } from "@/rules/jurisdictions/approvedDensity";
@@ -312,8 +313,12 @@ export function useSite() {
   const isExample = useMemo(() => EXAMPLE_SITES.some((e) => sameLand(e.boundary, boundary)), [boundary]);
   const { buildings } = roadsNear;
   const nature = useNature(boundary, isLooking);
-  const wildlife = useMemo(() => (hasSite && nature?.status === "ok" ? wildlifeOn(boundary, nature, buildings ?? []) : null), [hasSite, nature, buildings, boundary]);
-  const living = useMemo(() => (wildlife && nation ? wildlifeFindings(wildlife, nation, isExample) : null), [wildlife, nation, isExample]);
+  const wildlife = useMemo(() => (hasSite && nature?.status === "ok" ? wildlifeOn(boundary, nature, isExample ? [] : (buildings ?? [])) : null), [hasSite, nature, buildings, boundary, isExample]);
+  const living = useMemo(() => (wildlife && nation ? wildlifeFindings(wildlife, nation) : null), [wildlife, nation]);
+  const standingHere = useMemo(() => {
+    const here = isExample ? [] : (buildings ?? []).filter((b) => isStandingOn(b, boundary));
+    return { outlines: here.map((b) => b.outline), homes: here.filter((b) => b.home).length };
+  }, [buildings, boundary, isExample]);
   const checks = useMemo(() => {
     if (withFlooding.status !== "ok") return withFlooding;
     const standing = buildings ? standingOn(boundary, buildings, isExample) : null;
@@ -498,6 +503,11 @@ export function useSite() {
     return { verdict: "pass", text: "Every rule we check is met" };
   })();
 
+  const land = useMemo(
+    (): Land => ({ site: boundary, view: viewOut, wildlife, flood: floodZones, floodPct: siteLayers.status === "ok" ? siteLayers.flood.anyPct : 0, ground, standing: standingHere }),
+    [boundary, viewOut, wildlife, floodZones, siteLayers, ground, standingHere]
+  );
+
   const areaHa = areaM2 / 10000;
   /** How close together homes usually go here: schemes we know were approved, or what the government counts on. */
   const density = useMemo(() => {
@@ -571,8 +581,8 @@ export function useSite() {
     /** What the open maps say: found, clear, or not answered. */
     landChecks: checks,
     found,
-    /** The hedges, trees, ponds and old buildings behind what's said about bats and newts. */
-    wildlife,
+    /** What's on this land, for showing it on the plan. */
+    land,
     viewOut,
     floodZones,
     mapFloodZones,

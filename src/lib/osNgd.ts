@@ -20,7 +20,9 @@ export async function read(collection: string, filter: string, area: number[], k
   for (let page = 0; page < MOST_PAGES; page++) {
     const url = new URL(`${COLLECTIONS}/${collection}/items`);
     for (const [k, v] of Object.entries({ bbox: area.join(), "bbox-crs": BNG, crs: BNG, filter, limit: String(PAGE), offset: String(page * PAGE) })) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: { key }, signal: AbortSignal.timeout(8000) });
+    const ask = () => fetch(url, { headers: { key }, signal: AbortSignal.timeout(8000) });
+    // The first look at a city centre can run out of time. The next one is quick.
+    const res = await ask().catch(ask);
     if (res.status === 401 || res.status === 403) throw new Refused(`${res.status}`);
     if (!res.ok) throw new Error(`${res.status}`);
     const { features } = (await res.json()) as { features: Feature[] };

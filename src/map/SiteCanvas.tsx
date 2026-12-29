@@ -12,7 +12,6 @@ import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
 import { sameLand } from "@/lib/land";
 import type { Pipe } from "@/lib/pipes";
-import { VIEW_NEEDED, type EntranceView } from "@/lib/roads/entranceView";
 import { lessMotion } from "@/ui/motion";
 import { createAnswerLayer, type Answer, type AnswerLayer } from "./answerLayer";
 import { arrivalOf, changeOf } from "./drawing/arrival";
@@ -115,7 +114,6 @@ interface SiteCanvasProps {
   floodZones: MapFloodZone[];
   pipes: Pipe[];
   /** What a driver pulling out can see, while the site is being worked on. */
-  viewOut: EntranceView | null;
   /** Set to show the ground: contours, floors, slopes and walls. */
   ground: GroundPicture | null;
   onBoundaryChange: (boundary: BNGPolygon) => void;
@@ -194,7 +192,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -486,7 +484,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, viewOut, ground: picture, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape, answer } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, ground: picture, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape, answer } = propsRef.current;
         const c = mapPalette(theme);
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
@@ -563,11 +561,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
         };
         // A sewer is dashes and dots, a water main a plain line, as on a utility plan.
         for (const p of pipes) stroke(p.line, new Style({ stroke: new Stroke({ color: c.keepClear, width: 2.5, lineDash: p.kind === "sewer" ? [10, 4, 2, 4] : undefined }) }));
-        if (viewOut && shape && !drawing) {
-          for (const [to, m] of [[viewOut.left, viewOut.leftM], [viewOut.right, viewOut.rightM]] as const) {
-            stroke([viewOut.eye, to], new Style({ stroke: new Stroke({ color: m < VIEW_NEEDED[0].m ? c.tight : c.keepClear, width: 1.5, lineDash: [3, 4] }) }));
-          }
-        }
 
         if (picture && !drawing && !isDraggingRef.current && !arriving && !answer) {
           const words = (p: BNGPoint, text: string, strong: boolean, most = Infinity, rotation = 0) => {
@@ -691,7 +684,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, viewOut, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer]);
+  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer]);
 
   useEffect(() => {
     if (!map || !view) return;

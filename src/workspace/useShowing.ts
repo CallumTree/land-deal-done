@@ -1,45 +1,91 @@
 "use client";
 
-// Asking the drawing a question: where does this figure come from, or how
-// close is that rule. One at a time, and any change to the design puts it away.
+// Asking the drawing a question: where does this figure come from, how close
+// is that rule, what's on this land, can a bin lorry get round. One at a
+// time, and any change to the design puts it away.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LayoutResult } from "@/engine/types";
+import { useLorry } from "@/lib/lorry/ask";
+import { lorryResult, type LorryResult } from "@/lib/lorry/result";
 import type { Answer } from "@/map/answerLayer";
+import { isLand, landProof, type LandShown } from "@/map/landShow";
+import { showLorry } from "@/map/lorryShow";
 import { proofOf, showProof, type Shown } from "@/map/proof";
 import type { Site } from "./useSite";
 
+export type Ask = Shown | LandShown | "lorry";
+
 export interface Showing {
-  on: Shown | null;
+  on: Ask | null;
   /** Asking for what's already up puts it away. */
-  ask: (what: Shown) => void;
+  ask: (what: Ask) => void;
   stop: () => void;
+  /** Send the lorry round once more. */
+  again: (() => void) | null;
   say: string | null;
+  isWorking: boolean;
   answer: Answer | null;
+  /** How the bin lorry got on with this layout, once it has been. */
+  lorry: LorryResult | null;
 }
 
 export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => void): Showing {
-  const { layout, metrics, levels, entrance, show } = s;
+  const { layout, metrics, levels, entrance, show, land } = s;
   const site = s.site.boundary;
-  const [asked, setAsked] = useState<{ what: Shown; layout: LayoutResult } | null>(null);
-  const on = asked && asked.layout === layout && able && !s.isDragging && !s.isRough ? asked.what : null;
+  const [asked, setAsked] = useState<{ what: Ask; layout: LayoutResult | null; time: number } | null>(null);
+  /** The round that has been watched to the end. */
+  const [home, setHome] = useState<number | null>(null);
+  const now = asked && asked.layout === layout && able && !s.isDragging && !s.isRough ? asked : null;
+  const on = now?.what ?? null;
 
   const { holdStill } = s;
   useEffect(() => holdStill(on !== null), [holdStill, on]);
 
-  const proof = useMemo(() => (on && layout && metrics ? proofOf(on, { layout, site, entrance, metrics, levels }) : null), [on, layout, site, entrance, metrics, levels]);
-  const answer = useMemo(() => (proof ? showProof(proof, site, dark) : null), [proof, site, dark]);
+  // Kept after it's put away, so its result stays on the list.
+  const [sent, setSent] = useState<LayoutResult | null>(null);
+  const { rounds, failed } = useLorry(sent === layout ? layout : null);
+  const lorry = useMemo(() => (rounds ? lorryResult(rounds) : null), [rounds]);
 
-  const isClose = proof?.closeUp !== undefined && proof?.closeUp !== null;
+  /** What it says and how it's drawn, for everything but the lorry. */
+  const workOut = useCallback(
+    (what: Ask) => {
+      if (what === "lorry") return null;
+      if (isLand(what)) return landProof(what, land);
+      const proof = layout && metrics ? proofOf(what, { layout, site, entrance, metrics, levels }) : null;
+      return proof && { say: proof.say, closeUp: proof.closeUp, answer: (dark: boolean) => showProof(proof, site, dark) };
+    },
+    [land, layout, metrics, site, entrance, levels]
+  );
+  const proof = useMemo(() => (on ? workOut(on) : null), [on, workOut]);
+  const time = now?.time ?? 0;
+  const answer = useMemo(() => {
+    if (proof) return proof.answer(dark);
+    // `time` is what makes it go round again.
+    return time && on === "lorry" && rounds && layout ? showLorry(rounds, layout, site, dark, () => setHome(time)) : null;
+  }, [proof, site, dark, on, rounds, layout, time]);
+
+  const isClose = (proof?.closeUp ?? null) !== null;
   const stop = useCallback(() => {
     setAsked(null);
     if (isClose) show({ fit: site });
   }, [isClose, show, site]);
-  const start = (what: Shown) => {
-    if (!layout || !metrics) return;
+  const start = (what: Ask) => {
     onAsk();
-    setAsked({ what, layout });
-    show({ fit: proofOf(what, { layout, site, entrance, metrics, levels })?.closeUp ?? site });
+    if (what === "lorry") setSent(layout);
+    setAsked({ what, layout, time: performance.now() });
+    show({ fit: workOut(what)?.closeUp ?? site });
   };
-  return { on, ask: (what) => (what === on ? stop() : start(what)), stop, say: proof?.say ?? null, answer };
+  const isWorking = on === "lorry" && !rounds && !failed;
+  const isHome = home === time || !answer;
+  return {
+    on,
+    ask: (what) => (what === on ? stop() : start(what)),
+    stop,
+    again: on === "lorry" && home === time && rounds?.some((r) => r.poses.length > 0) ? () => setAsked({ what: "lorry", layout, time: performance.now() }) : null,
+    say: on !== "lorry" ? (proof?.say ?? null) : failed ? "The lorry didn’t start. Close this and try again" : isWorking ? "Working out every turn" : isHome ? (lorry?.say ?? null) : "The bin lorry is on its round",
+    isWorking,
+    answer,
+    lorry,
+  };
 }

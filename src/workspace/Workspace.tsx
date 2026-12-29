@@ -1,6 +1,6 @@
 "use client";
 
-// The whole tool on one screen: map, one panel with four tabs, and the
+// The whole tool on one screen: map, one panel with five tabs, and the
 // title block that keeps the answers in view whichever tab is open. On a
 // phone the panel becomes a sheet that pulls up over the map.
 
@@ -18,6 +18,7 @@ import { Icon, Mark, type IconName } from "@/ui/icons";
 import { setTheme, useTheme } from "@/ui/theme";
 import { CostsPanel } from "./CostsPanel";
 import { DesignPanel } from "./DesignPanel";
+import { PlanningPanel } from "./PlanningPanel";
 import { ReportPanel } from "./ReportPanel";
 import { SaveButton, SaveDialogs } from "./SaveControls";
 import { SiteFigure } from "./SiteFigure";
@@ -33,10 +34,14 @@ const Scene3D = dynamic(() => import("@/map/Scene3D").then((m) => m.Scene3D), { 
 const TABS = [
   { id: "site", label: "Site" },
   { id: "design", label: "Design" },
+  { id: "planning", label: "Planning" },
   { id: "costs", label: "Costs" },
   { id: "report", label: "Report" },
 ] as const satisfies { id: IconName; label: string }[];
 type Tab = (typeof TABS)[number]["id"];
+
+/** The flood map’s own hatching makes way while the water comes up over it. */
+const NO_ZONES: Site["mapFloodZones"] = [];
 
 type SheetAt = "low" | "half" | "tall";
 /** Phone sheet heights. Low shows the title block and nothing else. */
@@ -121,9 +126,8 @@ function Tool() {
               onDraftFinish={draw.finish}
               editable={editable}
               zones={s.mapZones}
-              floodZones={s.mapFloodZones}
+              floodZones={showing.on === "flooding" ? NO_ZONES : s.mapFloodZones}
               pipes={s.site.pipes}
-              viewOut={s.viewOut}
               ground={view === "levels" ? s.groundPicture : null}
               onBoundaryChange={s.moveBoundary}
               onEntranceChange={s.moveEntrance}
@@ -214,7 +218,6 @@ function Tool() {
           {tab === "design" && (
             <DesignPanel
               s={s}
-              showing={showing}
               onLeave={toMap}
               onLevels={() => {
                 setView("levels");
@@ -222,6 +225,7 @@ function Tool() {
               }}
             />
           )}
+          {tab === "planning" && <PlanningPanel s={s} showing={showing} />}
           {tab === "costs" && <CostsPanel s={s} showing={showing} />}
           {tab === "report" && <ReportPanel s={s} />}
         </Panel>
@@ -382,8 +386,13 @@ function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; show
     text = <span className="font-medium text-red">{s.roadProblem}</span>;
     buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
   } else if (showing.on) {
-    text = showing.say;
-    buttons = <IconButton icon="close" label="Close" onClick={onPutAway} />;
+    text = <span className={showing.isWorking ? "working" : ""}>{showing.say}</span>;
+    buttons = (
+      <>
+        {showing.again && <Button onClick={showing.again}>Again</Button>}
+        <IconButton icon="close" label="Close" onClick={onPutAway} />
+      </>
+    );
   } else if (s.selectedRoad) {
     text = "Side road selected";
     buttons = (
@@ -454,7 +463,7 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
       <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule max-md:transition-[visibility] max-md:duration-300 ${sheet === "low" && pulledTo === null ? "max-md:invisible" : ""}`}>
         {children}
       </div>
-      <div role="tablist" aria-label="Steps" className="grid shrink-0 grid-cols-4 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
+      <div role="tablist" aria-label="Steps" className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
         {TABS.map((t) => {
           const on = t.id === tab;
           return (

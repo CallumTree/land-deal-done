@@ -184,13 +184,13 @@ export function Line({ label, children, note }: { label: ReactNode; children: Re
 }
 
 /** A title and a figure. With `onLook` it's a button, and the plan shows where the figure comes from. */
-export function FigureRow({ title, figure, verdict, looking = false, onLook }: { title: string; figure: ReactNode; verdict?: Verdict; looking?: boolean; onLook?: () => void }) {
+export function FigureRow({ title, figure, verdict, looking = false, icon = "look", onLook }: { title: string; figure: ReactNode; verdict?: Verdict; looking?: boolean; icon?: IconName; onLook?: () => void }) {
   const inside = (
     <>
       <span className="flex min-w-0 items-center gap-2">
         {verdict && <VerdictMark verdict={verdict} />}
         <span className="truncate">{title}</span>
-        {onLook && <Icon name="look" className="text-blue" />}
+        {onLook && <Icon name={icon} className="text-blue" />}
       </span>
       <span data-figure className="font-medium whitespace-nowrap">
         {figure}

@@ -9,7 +9,6 @@ import { acres, hectares } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
 import { oneIn } from "@/lib/ground/slope";
 import { CLEAR_M, PIPE_NAME, pipeLengthM } from "@/lib/pipes";
-import { HoldUps, ViewOut } from "./HoldUps";
 import { PlaceSearch } from "./PlaceSearch";
 import type { Site } from "./useSite";
 
@@ -121,8 +120,6 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
         )}
       </Block>
 
-      <HoldUps s={s} />
-
       {s.floodZones.length > 0 && (
         <Block title="Keep homes off flood land">
           {s.floodZones.map((z) => {
@@ -141,7 +138,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
       )}
 
       <Block title="Land you can’t build on">
-        <p className="mb-3 text-ink-2">No map shows trees, pipes or pumping stations. Mark any you know about and the design works round them.</p>
+        <p className="mb-3 text-ink-2">No open map shows pipes or pumping stations. Mark any you know about, and any trees you want to keep, and the design works round them.</p>
         {restrictions.length + pipes.length > 0 && (
           <ul className="mb-3 divide-y divide-rule border-y border-rule">
             {restrictions.map((z, i) => (
@@ -178,11 +175,6 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             ? "We picked the entrance that fits best. If the real one is somewhere else, drag the blue dot there."
             : "Drag the blue dot to move the entrance."}
         </p>
-        {s.viewOut && (
-          <div className="mt-3 border-t border-rule pt-3">
-            <ViewOut view={s.viewOut} />
-          </div>
-        )}
       </Block>
 
       {(layers.status === "ok" || s.heights.status === "ok") && (
