@@ -77,7 +77,7 @@ test("the grass in the middle of a road isn't road", () => {
   assert.deepEqual(roadsBeside(site, [loop]).streets, []);
 });
 
-test("nothing near: no streets and no guesses", () => assert.deepEqual(roadsBeside(site, []), { streets: [], waysIn: [] }));
+test("nothing near: no streets and no guesses", () => assert.deepEqual(roadsBeside(site, []), { streets: [], waysIn: [], touches: false }));
 
 test("how far the way in is from a road", () => {
   assert.equal(metresToRoad(at(60, 0), [[box(-50, -30, 170, -24)]]), 24);
