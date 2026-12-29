@@ -16,6 +16,7 @@ import { zonesOn } from "../src/lib/siteLayers/server/flood";
 import { sorted } from "../src/lib/siteLayers/server/floodEngland";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
 import { findings, flooding, keepOffLand, notChecked, standingOn } from "../src/lib/siteChecks/what";
+import { shapeOf, titlesOn } from "../src/lib/siteChecks/titles";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
@@ -84,6 +85,30 @@ test("worst comes first, and nitrogen is a job to sort, with a way through, not 
   assert.match(found[0].means, /Milford Haven Inner/);
   assert.match(found[1].means, /inner zone/);
   assert.match(found[2].means, /full protection/);
+});
+
+test("titles are counted by how much of the land they hold", () => {
+  const box = (w: number, s: number, e: number, n: number): BNGPolygon => [[w, s], [e, s], [e, n], [w, n]];
+  const site = box(0, 0, 100, 100);
+  assert.deepEqual(titlesOn(site, [[[box(-50, -50, 200, 200)]]]), { titles: 1, unregisteredPct: 0 });
+  // The neighbour's garden is clipped by a metre, and doesn't count.
+  assert.deepEqual(titlesOn(site, [[[box(0, 0, 100, 100)]], [[box(99, 0, 140, 100)]]]), { titles: 1, unregisteredPct: 0 });
+  assert.equal(titlesOn(site, [[[box(0, 0, 60, 100)]], [[box(60, 0, 100, 100)]]]).titles, 2);
+  const holed = titlesOn(site, [[[box(0, 0, 100, 100), box(20, 20, 80, 80)]]]);
+  assert.ok(holed.titles === 1 && Math.abs(holed.unregisteredPct - 41) < 3);
+  assert.deepEqual(titlesOn(site, []), { titles: 0, unregisteredPct: 100 });
+  const [piece] = shapeOf("MULTIPOLYGON (((-1.2 52.7, -1.199 52.7, -1.199 52.701, -1.2 52.7), (-1.1996 52.7001, -1.1994 52.7001, -1.1994 52.7002, -1.1996 52.7001)))");
+  assert.equal(piece.length, 2);
+  assert.ok(Math.abs(piece[0][0][0] - 454100) < 200 && Math.abs(piece[0][0][1] - 311600) < 600);
+});
+
+test("who owns the land is said by how many titles it's in", () => {
+  const say = (grade: string) => findings(checks([hit("titles", { grade })]))[0];
+  assert.match(say("3,0").means, /^3 registered titles cover this land, so there may be more than one owner to deal with\.$/);
+  assert.match(say("2,31").means, /And about 30% of it isn’t in any of them/);
+  assert.match(say("1,40").means, /^One registered title covers this land, but about 40% of it isn’t in it/);
+  assert.match(say("0,100").means, /no registered freehold/);
+  assert.ok(!say("3,0").couldStop && /£7 a copy/.test(say("3,0").needs!));
 });
 
 test("radon is only raised where homes need protecting", () => {

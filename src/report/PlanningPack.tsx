@@ -89,7 +89,8 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
   const underMap = useBaseMap(boundary, (Math.max(drawing.width, drawing.height) * scale) / 1000, 2200);
 
   const pagesOfHomes = Math.ceil(rows.length / ROWS_A_PAGE);
-  const foundOn = sheetsOf(s.found);
+  // Who owns it is the buyer's business, not the council's.
+  const foundOn = sheetsOf(s.found.filter((f) => f.id !== "titles"));
   const contents = ["Location plan", "Proposed layout", ...(drawLorry ? ["Bin lorry"] : []), ...(levels ? ["Levels", "Sections"] : []), "Homes and parking", "Rules, and what this does", "Found on the land", "Still to get"];
   const after = (name: string, than: string) => contents.indexOf(name) > contents.indexOf(than);
   const firstOf = (name: string) => 2 + contents.indexOf(name) + (after(name, "Homes and parking") ? pagesOfHomes - 1 : 0) + (after(name, "Found on the land") ? foundOn.length - 1 : 0);

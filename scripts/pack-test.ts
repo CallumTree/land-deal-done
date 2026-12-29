@@ -12,7 +12,10 @@ import { levelsOf } from "../src/engine/levels";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { unpackGround, type PackedGround } from "../src/lib/ground/types";
 import { joinUp, siteDxf } from "../src/lib/pack/dxf";
+import { callsToMake, planningFee, priceOf } from "../src/lib/pack/jobs";
 import { needsOf } from "../src/lib/pack/needs";
+import { CHECK_IDS } from "../src/lib/siteChecks/types";
+import { TITLES, type Finding } from "../src/lib/siteChecks/what";
 import { plotRows } from "../src/lib/pack/schedule";
 import { fallOf, gradesOf, sectionsOf } from "../src/lib/pack/sections";
 import { nearestBacks } from "../src/lib/measure";
@@ -173,6 +176,47 @@ test("what's needed follows the country and the size", () => {
   assert.ok(list("W", 1, 0.1).includes("Green infrastructure statement") && !list("E", 1, 0.1).includes("Green infrastructure statement"));
   assert.ok(list("E", 3, 0.19).includes("Reason for no biodiversity net gain") && list("E", 3, 0.21).includes("Biodiversity net gain figures"));
   assert.ok(!list("E", 12, 0.6).includes("Drainage approval (SAB)") && !list("E", 12, 0.6).includes("Pre-application consultation report"));
+});
+
+const thing = (id: Finding["id"], more: Partial<Finding> = {}): Finding => ({ id, title: TITLES[id], couldStop: false, means: "", needs: "something", source: { name: "", url: "" }, ...more });
+
+test("every kind of thing on the land has somebody to ring about it", () => {
+  for (const id of CHECK_IDS) assert.equal(callsToMake([thing(id)], 12, new Date(2026, 11, 29))[0].jobs.length, 1, id);
+});
+
+test("one call a person, and whoever has a season to catch comes first", () => {
+  const found = [thing("flooding"), thing("nitrogen", { wait: "No date yet" }), thing("listed"), thing("bats"), thing("newts"), thing("radon", { needs: undefined }), thing("green-belt", { couldStop: true })];
+  const calls = callsToMake(found, 40, new Date(2026, 11, 29));
+  assert.deepEqual(calls.map((c) => c.name), ["Ecologist", "The council", "Drainage engineer", "Heritage consultant"], "nothing to do and things that stop it are said elsewhere");
+  assert.deepEqual(calls[0].jobs.map((j) => j.when), ["Surveys from 1 May", "Surveys from 15 April"]);
+  assert.equal(calls[1].jobs[0].when, "No date yet");
+  assert.equal(calls[2].price, "£2,500 to £12,000");
+});
+
+test("a survey season says when it opens, or when it shuts", () => {
+  const when = (id: Finding["id"], month: number, day: number) => callsToMake([thing(id)], 5, new Date(2027, month - 1, day))[0].jobs[0].when;
+  assert.equal(when("bats", 4, 30), "Surveys from 1 May");
+  assert.equal(when("bats", 5, 1), "Surveys until 30 September");
+  assert.equal(when("bats", 9, 30), "Surveys until 30 September");
+  assert.equal(when("bats", 10, 1), "Surveys from 1 May");
+  assert.equal(when("newts", 4, 15), "Surveys until 30 June");
+  assert.equal(when("newts", 7, 1), "Surveys from 15 April");
+});
+
+test("the planning fee is the regulations' own sum", () => {
+  // England from 8 December 2026: 30 homes is the worked example, £24,540.
+  assert.deepEqual([1, 9, 10, 30, 49, 50, 100].map((n) => planningFee("E", n)), [752, 6768, 8180, 24540, 40082, 40318, 52118]);
+  assert.equal(planningFee("E", 5000), 513512);
+  assert.deepEqual([1, 25, 26, 50].map((n) => planningFee("W", n)), [667, 16675, 16829, 20525]);
+  assert.equal(planningFee("W", 9000), 406761);
+  assert.equal(planningFee("S", 10), null);
+  assert.equal(planningFee("E", 0), null);
+});
+
+test("a price is only given where somebody has published one", () => {
+  assert.equal(priceOf("council", 12), undefined);
+  assert.equal(priceOf("land", 12), undefined);
+  assert.equal(priceOf("land", 3), "£600 to £1,500");
 });
 
 if (!process.exitCode) console.log(`\nAll ${passed} passed.`);

@@ -464,6 +464,16 @@ await test("what the open maps find is said in plain words, and so is what they 
   // A job to sort out in planning, not a stop sign over the design.
   assert.equal(await page.getByText("could hold this up").count(), 0);
   assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["Every council checks", "Depends on the site"]);
+  // Three answers, each with its list: somebody to ring, money in the costs, or nothing to do.
+  assert.deepEqual(await page.locator("#panel h3").allInnerTexts(), ["To do", "In the costs", "Sorted"]);
+  assert.match(await page.locator("#in-the-costs").innerText(), /Nitrogen credits\s+£\d+k/);
+  assert.match(await page.locator("#to-do").innerText(), /The council\s+Nitrogen limits\s+No date yet/);
+  await page.getByRole("button", { name: /^Sorted/ }).click();
+  await page.getByText("Unlikely here").waitFor();
+  await page.getByText("Goes in with every application").click();
+  // The council's own fee: £667 a home in Wales, up to 25.
+  const fee = page.locator("li", { hasText: "Form, fee and ownership certificate" });
+  assert.equal((Number((await fee.innerText()).match(/£([\d,]+)/)![1].replaceAll(",", "")) / 667) % 1, 0);
   await page.getByText("Nitrogen limits", { exact: true }).click();
   await page.getByText("The council can’t approve new homes unless they add none overall.").waitFor();
   await page.getByText("plans to sell credits for this").waitFor();

@@ -69,6 +69,7 @@ export default function FrontPage() {
 
         <Scrolled
           scenes={[
+            { picture: PICTURES.field, words: <Words title="Find the snags before the council does">The moment you pick the land, Arnor reads what the government’s maps say about it: flooding, wildlife, old woodland, nitrogen and more. It designs round what it can, costs what it can’t avoid and tells you who to ring about the rest.</Words> },
             { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns, joins them up where it can and keeps the best. Drag a road or a corner afterwards and everything moves with it.</Words> },
             { picture: PICTURES.above, words: <Words title="Every home gets checked">Garden lengths, the gap between facing homes, parking and the width of every road. On every layout, every time you change it.</Words> },
           ]}

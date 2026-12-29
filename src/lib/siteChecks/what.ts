@@ -14,6 +14,8 @@ export interface Finding {
   means: string;
   /** What to get, and who from. Goes on the list of surveys and reports. */
   needs?: string;
+  /** Why it can't be finished yet, in a word or two, when nobody can say how long. */
+  wait?: string;
   cost?: string;
   source: { name: string; url: string };
 }
@@ -55,6 +57,7 @@ export const TITLES: Record<CheckId, string> = {
   "best-farmland": "Good farmland",
   "common-land": "Common land",
   "old-landfill": "Old landfill",
+  "titles": "More than one title",
   "radon": "Radon gas",
   "bats": "Bats",
   "newts": "Newts",
@@ -63,7 +66,7 @@ export const TITLES: Record<CheckId, string> = {
 /** Worst first, which is also the order they're shown in. */
 export const ORDER: CheckId[] = [
   "flooding", "buildings", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
-  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "bats", "newts", "radon",
+  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "bats", "newts", "titles", "radon",
 ];
 
 const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -102,6 +105,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         needs: `A nutrient budget for the homes, and an agreed way to cancel out what they add. ${
           pembrokeshire ? "Pembrokeshire’s council plans to sell credits for this and hopes to start taking developers’ names in January 2027, so get yours down." : "Ask the council what it accepts before you buy."
         }`,
+        wait: pembrokeshire ? "No date yet" : undefined,
         cost: n === "W" ? "Credits have cost about £2,500 to £7,000 a home in England, and Wales has no published price yet. We’ve allowed £4,750 a home." : "Credits have cost about £2,500 to £7,000 a home. We’ve allowed £4,750.",
         source: n === "W" ? { name: h.id === "nitrogen" ? "Natural Resources Wales, marine catchments needing nitrogen neutrality" : "Natural Resources Wales, phosphorus sensitive catchments", url: WALES_MAPS } : PLANNING_DATA,
       };
@@ -222,6 +226,21 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         needs: "A ground and gas investigation. It may mean gas-proof floors, or waste to dig out.",
         source: { name: "Natural Resources Wales, historic landfill sites", url: WALES_MAPS },
       };
+    case "titles": {
+      const [titles, unregistered] = h.grade!.split(",").map(Number);
+      const gap = unregistered >= LOOSE_PCT ? `about ${Math.round(unregistered / 5) * 5}% of it isn’t in ${titles === 1 ? "it" : "any of them"}, and that part’s owner has to be proved from old deeds` : null;
+      return {
+        couldStop: false,
+        means:
+          titles === 0
+            ? "HM Land Registry’s map shows no registered freehold here, so whoever sells it has to prove it’s theirs from old deeds."
+            : titles === 1
+              ? `One registered title covers this land, but ${gap}.`
+              : `${titles} registered titles cover this land, so there may be more than one owner to deal with.${gap ? ` And ${gap}.` : ""}`,
+        needs: titles === 0 ? "The seller’s deeds, checked before you agree a price." : `The title register and plan ${titles === 1 ? "" : "for each "}from HM Land Registry, £7 a copy. They show who owns it, what’s owed on it and any limits on building.`,
+        source: { name: "HM Land Registry, index polygons", url: "https://www.gov.uk/search-property-information-land-registry" },
+      };
+    }
     case "radon": {
       const full = h.grade === "10 to 30%" || h.grade === "over 30%";
       const basic = h.grade === "3 to 5%" || h.grade === "5 to 10%";
@@ -236,6 +255,9 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     }
   }
 }
+
+/** Less of the site than this outside every title is only a wobbly line. */
+export const LOOSE_PCT = 10;
 
 /** Marks one of our own examples: of course there are homes on it. */
 const BUILT_SINCE = "built since";
@@ -293,6 +315,8 @@ export function flooding(nation: Nation, zones: { source: "rivers" | "sea" | "su
 /** What no open map can tell us, and who can. */
 export function notChecked(nation: Nation): { what: string; ask: string; url?: string }[] {
   return [
+    ...(nation === "S" ? [] : [{ what: "Who owns it", ask: "The title register names the owner, what’s owed on the land and any limits on building. £7 a copy.", url: "https://www.gov.uk/search-property-information-land-registry" }]),
+    { what: "Past planning applications", ask: "Search the council’s planning register for the address. An old refusal tells you what has to be put right." },
     { what: "Sewers and water mains", ask: nation === "W" ? "Ask Welsh Water for its map of the site, then draw any pipes in above." : "Ask your water company for its map of the site, then draw any pipes in above." },
     { what: "Gas, electric and phone cables", ask: "Search is free.", url: "https://www.lsbud.co.uk" },
     { what: "Public footpaths", ask: "The council keeps the official map. A path can be moved, but only by an order." },

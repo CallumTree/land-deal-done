@@ -26,6 +26,7 @@ export const CHECK_IDS = [
   "best-farmland",
   "common-land",
   "old-landfill",
+  "titles",
   "radon",
   "bats",
   "newts",

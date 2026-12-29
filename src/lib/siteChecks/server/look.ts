@@ -6,6 +6,8 @@ import proj4 from "proj4";
 import type { BNGPolygon } from "@/engine/types";
 import { EPSG_27700_PROJ4 } from "@/map/osTiles";
 import type { Hit, MapId, Nation, SiteChecks } from "../types";
+import { shapeOf, titlesOn } from "../titles";
+import { LOOSE_PCT } from "../what";
 import { coverOf, namesIn, near, tidyNames, type Feature, type Layer } from "./wfs";
 
 /** One question: what's found, or null for nothing there. */
@@ -103,16 +105,17 @@ const ENGLISH: Partial<Record<MapId, { sets: string[]; nearM: number }>> = {
 interface Entity {
   dataset: string;
   name: string;
+  geometry?: string;
 }
 
-async function planningData(sets: string[], shape: BNGPolygon): Promise<Entity[]> {
+async function planningData(sets: string[], shape: BNGPolygon, fields = ["name", "dataset"], most = 100): Promise<Entity[]> {
   const url = new URL(PLANNING_DATA);
   for (const s of sets) url.searchParams.append("dataset", s);
-  for (const f of ["name", "dataset"]) url.searchParams.append("field", f);
+  for (const f of fields) url.searchParams.append("field", f);
   const degrees = [...shape, shape[0]].map((p) => proj4(EPSG_27700_PROJ4, "WGS84", p).map((d) => d.toFixed(6)).join(" "));
   url.searchParams.set("geometry", `POLYGON((${degrees.join(",")}))`);
   url.searchParams.set("geometry_relation", "intersects");
-  url.searchParams.set("limit", "100");
+  url.searchParams.set("limit", String(most));
   const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`planning data ${res.status}`);
   return ((await res.json()) as { entities: Entity[] }).entities;
@@ -146,6 +149,16 @@ IN_ENGLAND.push(
     { grade: zoneNumber("number") }
   )
 );
+
+// How many registered freeholds the land is in. England only: Planning Data doesn't carry Wales's.
+IN_ENGLAND.push({
+  id: "titles",
+  ask: async (site) => {
+    const shapes = (await planningData(["title-boundary"], thinned(site), ["geometry"], 500)).flatMap((e) => (e.geometry ? [shapeOf(e.geometry)] : []));
+    const { titles, unregisteredPct } = titlesOn(site, shapes);
+    return titles === 1 && unregisteredPct < LOOSE_PCT ? null : { onSite: true, withinM: 0, names: [], grade: `${titles},${Math.round(unregisteredPct)}` };
+  },
+});
 
 /** Share of homes likely to be over the action level, by the atlas's own classes. */
 const RADON = ["", "under 1%", "1 to 3%", "3 to 5%", "5 to 10%", "10 to 30%", "over 30%"];

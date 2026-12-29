@@ -7,7 +7,9 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 
 **The edge is the design engine.** Others already do land maps and lender comparison; a chatbot can do the sums. What we own is a checked layout with costs measured off it.
 
-The flow: map → pick or draw land → **design** → report. Later: allocated and for-sale land on the map, lender comparison through an authorised partner.
+**The sell (Callum, 29 Dec 2026):** "we access as much data and pain points as possible and mitigate them into designs... to actually get houses built and hurdle the bureaucracy". Everything councils, the government and surveyors publish about a piece of land, turned into a layout that already deals with it.
+
+The flow: **find → design → snags → pack → apply.** See "The flow" below.
 
 ## Settled with Callum, 22 to 26 Dec 2026
 - **The name is Arnor (Callum, 26 Dec 2026).** It was a codename until a trademark solicitor cleared it. He's keeping it, knowing it's a place in Tolkien's books: "if they message I'll see it as an honour and then have discussions". So it no longer holds up launch.
@@ -42,6 +44,14 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 - **Planning has a tab of its own (Callum, 29 Dec):** the bin lorry and the animations stay ("they're actually really good and add a really sleek dimension"), but away from the design. His split: "1st being the thing that every authority looks over, then 2nd being the more secondary things like bin lorry routes". Why: "each authority will be different... you're not gonna be so hot on bat surveys in central Birmingham as you might be in rural Haverfordwest". Councils split it the same way: a national list, then each one's own. See "Planning".
   - **Nitrogen isn't front and centre (Callum, 29 Dec):** the design comes first and what snags it comes after. So it's a job to sort under Planning, never the line beside the headline figures. It stays top of the list there: in June 2026 it was holding up 102 schemes in Pembrokeshire. Same for phosphorus.
   - The day before, the lorry had come off the design screen: "is that really the developer's job to be thinking about". That still holds for the Design tab. Councils do ask for it: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
+
+- **The flow (Callum, 29 Dec):** his five steps, agreed. If a screen doesn't help one of these, it goes.
+  1. **Find.** The map opens with allocated land already outlined; draw your own if it isn't there. **For-sale land comes after launch:** there's no free feed, so it needs a partner. No country has one open map of allocated sites. Free now: England's brownfield register (40,453 sites), and the outline of any registered land in England, so a tap could draw the red line. Wales is council by council.
+  2. **Design.** Tap the land and its data loads by itself, so the design avoids it from the start. Three options at most: likely to pass, most homes, best value.
+  3. **Snags.** Each has one of three answers: **sorted** by the design, **in the costs**, or **somebody to ring**. Why: "if it becomes too overwhelming people just won't use it".
+  4. **Lender pack.** "Costs, expenses, sales = £, done, simple. Detail listed in an expansion."
+  5. **Apply.** The official form only: England's law allows no other, and Wales wants its own "or a form substantially to the like effect". We fill it in from the design; the applicant checks, signs and pays.
+- **Banked, and worth working towards (Callum, 29 Dec): sending applications in Wales ourselves.** "If we can eliminate pain points and be the reason planning and houses now get built would be massive for me personally." The door is open: Wales's own manual (September 2026, 7.2) says other companies may offer the service besides the Planning Portal. But Planda, which does it in England, said it would start in Wales on 12 October 2026, and its own pages disagree on whether it has. So check that first, and go through them if it's quicker. What nobody else has is the design and the evidence that go in with the form.
 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
@@ -178,8 +188,11 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 ### Planning
 `src/workspace/PlanningPanel.tsx`. Three blocks:
 - **Could stop it:** only there when something was found that could. Above both of the others, whichever kind it is, because one of these ends the scheme.
-- **Every council checks:** what the layout itself has to meet, each with its number.
-- **Depends on the site:** what was found here, worst first, then the bin lorry. What the maps rule out is folded away under "Unlikely here". **The land decides what's on this list, not the council's reputation:** bats come from hedges, trees and old roofs, so central Birmingham mostly drops them by itself.
+- **Every council checks:** what the layout itself has to meet, each with its number. What goes in with every application is folded away under it, with the council's exact fee (England's from 8 December 2026, Wales's from 1 December 2025 and due to rise on 1 April 2027).
+- **What people charge is rough:** published price guides, not quotes. Callum's own jobs would beat them. It comes out of the fees already in Costs, so never add it on.
+- **Land Registry** (`siteChecks/titles.ts`): how many registered titles the land is in, England only, because Planning Data doesn't carry Wales's. Names of owners aren't open: £7 a title. Never in the council's pack.
+- **Planning history isn't open anywhere.** Planning Data's set is empty. PlanIt has about 20 million applications but doesn't say if we can use them, so ask. PlanningLens sells it at 30p a look-up.
+- **Depends on the site:** what was found here, in three lists with a figure for each at the top of the tab. **To do** is by person, not by problem (`src/lib/pack/jobs.ts`): six problems are usually four calls. Whoever has a survey season to catch comes first, because missing it costs a year. **In the costs** is the appraisal's own lines. **Sorted** is what the design keeps off and what the maps rule out. Then the bin lorry. **The land decides what's on this list, not the council's reputation:** bats come from hedges, trees and old roofs, so central Birmingham mostly drops them by itself.
 - The council's own checklist is linked at the bottom. England's 292 are in `councilChecklists.ts` (`scripts/council-checklists.py`, from Planning Data). Wales has one for the country.
 - **Bats and newts** (`src/lib/nature`, from Ordnance Survey through `/api/nature`): hedges and trees within 10 m of the red line, farm buildings and ones from before 1919 on it, ponds within 500 m. That's Natural England's advice to councils. In the middle of a town only a pond within 100 m counts, and only with something green round the site. It never says there are none. There's an open map of licences to move bats and newts, but it isn't licensed for us to use.
 
