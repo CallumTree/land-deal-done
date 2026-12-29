@@ -501,8 +501,9 @@ export function useSite() {
     const unsure = ruleChecks.find((c: ComplianceCheck) => c.status === "warn");
     if (unsure) return { verdict: "warn", text: `Worth a look: ${getComplianceCopy(unsure).title.toLowerCase()}` };
     // Silence from a map is never good news: central Birmingham came up clean one day with the flood map down.
+    if (checks.status === "waiting" && (!placeStands || nation !== null)) return null;
     const silent = checks.status === "ok" ? checks.failed : [];
-    if (checks.status === "unavailable" || silent.length > 0) return { verdict: "warn", text: silent.includes("flooding") ? "Flooding couldn’t be checked" : silent.length > 0 ? `${silent.length} ${silent.length === 1 ? "map" : "maps"} didn’t answer` : "The open maps didn’t answer" };
+    if (checks.status !== "ok" || silent.length > 0) return { verdict: "warn", text: silent.includes("flooding") ? "Flooding couldn’t be checked" : silent.length > 0 ? `${silent.length} ${silent.length === 1 ? "map" : "maps"} didn’t answer` : "The open maps didn’t answer" };
     return { verdict: "pass", text: "Every rule we check is met" };
   })();
 
