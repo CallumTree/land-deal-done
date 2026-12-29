@@ -52,8 +52,6 @@ export interface SiteState {
   sideRoads: SideRoad[];
   /** Where the road from a second way in starts, when one of those roads has one. Added in v15. */
   secondEntrance: BNGPoint | null;
-  /** The user wants one way in, even where a second would help. Added in v15. */
-  oneWayIn: boolean;
 }
 
 /** null = our own figure. The other rates were added in v13, and the levy in v14. */
@@ -230,11 +228,11 @@ function packSiteState(state: SiteState): number[] {
   // v14: the levy, after them.
   for (const k of [...V12_MONEY, ...OTHER_RATES, ...LATER_RATES]) out.push(...(state.money[k] === null ? [0] : [1, state.money[k]]));
 
-  // v15: whether there's only to be one way in, where the second one is as
-  // [given, dE, dN], and the side roads that run into another, each as
-  // [which side road, the road it joins, how far along that x 1000].
+  // v15: where the second way in is, as [given, dE, dN], and the side roads
+  // that run into another, each as [which side road, the road it joins, how
+  // far along that x 1000].
   const second = state.roadEnd && state.boundary.length > 0 ? state.secondEntrance : null;
-  out.push(state.oneWayIn ? 1 : 0, ...(second ? [1, ...[0, 1].map((k) => round10(second[k]) - round10(state.boundary[0][k]))] : [0]));
+  out.push(...(second ? [1, ...[0, 1].map((k) => round10(second[k]) - round10(state.boundary[0][k]))] : [0]));
   const joined = state.roadEnd ? state.sideRoads.flatMap((r, i) => (r.joins ? [[i, r.joins.road, Math.round(r.joins.at * 1000)]] : [])) : [];
   out.push(joined.length, ...joined.flat());
 
@@ -429,11 +427,9 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
   }
 
   let secondEntrance: BNGPoint | null = null;
-  let oneWayIn = false;
   // Nothing left = an older auto-save.
   if (formatVersion >= 15 && rest[cursor] !== undefined) {
     const next = () => rest[cursor++];
-    oneWayIn = next() === 1;
     if (next() === 1) {
       secondEntrance = [(round10(boundary[0][0]) + next()) / COORD_SCALE, (round10(boundary[0][1]) + next()) / COORD_SCALE];
       if (!Number.isFinite(secondEntrance[0] + secondEntrance[1])) return null;
@@ -464,7 +460,6 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     roadBend,
     sideRoads,
     secondEntrance,
-    oneWayIn,
   };
 }
 

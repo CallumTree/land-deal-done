@@ -17,13 +17,13 @@ export const metadata: Metadata = {
 const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+location.hash)`;
 
 /**
- * Same land and the same mix of homes as the real plan, run 28 December
+ * Same land and the same mix of homes as the real plan, run 29 December
  * 2026 with scripts/own-mix.ts. Run it again after any change to the engine.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 124, note: "Its 10 flats are left out, and stand on some of the land" },
-  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 84 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 56, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 127, note: "Its 10 flats are left out, and stand on some of the land" },
+  { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 82 },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 55, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
@@ -69,8 +69,8 @@ export default function FrontPage() {
 
         <Scrolled
           scenes={[
-            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns and keeps the best. Drag a road or a corner afterwards and everything moves with it.</Words> },
-            { picture: PICTURES.above, words: <Words title="Every home gets checked">Garden lengths, the gap between facing homes, parking, and room for a bin lorry to turn. On every layout, every time you change it.</Words> },
+            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns, joins them up where it can and keeps the best. Drag a road or a corner afterwards and everything moves with it.</Words> },
+            { picture: PICTURES.above, words: <Words title="Every home gets checked">Garden lengths, the gap between facing homes, parking and the width of every road. On every layout, every time you change it.</Words> },
           ]}
         />
 

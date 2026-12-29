@@ -16,7 +16,7 @@ import { averagePlot, estimator } from "./estimate";
 import { clipToSite } from "./clip";
 import { dependsOn, layRoads, nearestOnPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE } from "./roadPath";
 import { BAY_WITH_PAVEMENT_M2, LEAST_DEAD_END_M } from "./turningBay";
-import { checkRoads, deadEnds, deadEndsPaidFor, MIN_SIDE_ROAD_M, placeHomes, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
+import { checkRoads, deadEnds, deadEndsPaidFor, runsThrough, MIN_SIDE_ROAD_M, placeHomes, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 export interface RoadDesign {
@@ -28,7 +28,7 @@ export interface RoadDesign {
 }
 
 export interface Designed {
-  label: "Best value" | "Most homes" | "Most green";
+  label: "Best value" | "Through road" | "One way in" | "Most homes" | "Most green";
   design: RoadDesign;
   homes: number;
   /** Of those, how many are over their share of the mix. */
@@ -172,6 +172,15 @@ export function designRoads(input: DesignerInput): Designed[] {
   };
   const nameOf = (d: RoadDesign) => [d.end, d.bend ?? [], d.second ?? [], ...d.sideRoads.flatMap((s) => [[s.from, s.at], s.joins ? [s.joins.road, s.joins.at, 0] : s.end, s.bend ?? []])].map((p) => p.map((v) => v.toFixed(1)).join()).join("|");
 
+  // Where a second way in is possible, the best with it and the best without are both kept, so there's always the choice:
+  // the council may want a through road, or its highways officer may not agree to one.
+  const KIND = 4;
+  const kinds = input.otherWaysIn.length > 0 && !rule.draft ? { through: [] as Entry[], oneWay: [] as Entry[] } : null;
+  const kindOf = (d: RoadDesign): Entry[] | null => (!kinds ? null : !d.second ? kinds.oneWay : runsThrough(d.sideRoads) ? kinds.through : null);
+  /** The kind the best so far isn't. */
+  const otherKind = (): Entry[] | null => kinds && (pool[0]?.design.second ? kinds.oneWay : kinds.through);
+  const earns = (into: Entry[] | null, value: number, most: number) => into !== null && (into.length < most || value > into[into.length - 1].value);
+
   // Two ways to judge a design. `guess` takes about a thirtieth of the time
   // of `consider`, and puts designs in very nearly the same order.
   const estimate = estimator(rule, plot, COSTS);
@@ -185,10 +194,14 @@ export function designRoads(input: DesignerInput): Designed[] {
     const paths = lay(d);
     let value = estimate.homes(paths, d.sideRoads);
     if (value <= 0) return;
-    if (input.onGround && (pool.length < POOL || value > pool[pool.length - 1].value)) value -= input.onGround.guess(paths);
-    if ( (pool.length >= POOL && value <= pool[pool.length - 1].value)) return;
+    const kind = kindOf(d);
+    const worthKeeping = () => earns(pool, value, POOL) || earns(kind, value, KIND);
+    if (input.onGround && worthKeeping()) value -= input.onGround.guess(paths);
+    if (!worthKeeping()) return;
     // Checking the roads are legal takes longer than the guess, so it's left till last.
-    if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM }).fault === null) keep(pool, { design: d, value }, POOL);
+    if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM }).fault !== null) return;
+    keep(pool, { design: d, value }, POOL);
+    if (kind) keep(kind, { design: d, value }, KIND);
   };
   /** The designs with most homes, however much road they take: kept to offer as another option. */
   const fullest: Entry[] = [];
@@ -199,13 +212,16 @@ export function designRoads(input: DesignerInput): Designed[] {
     const known = seen.get(key);
     if (known !== undefined) return known;
     tried++;
-    const got = attempt(d, pool.length < POOL || fullest.length < 4 ? rough : { ...rough, mustBeat: Math.floor(Math.min(pool[POOL - 1].value, fullest[3].value)) });
+    const kind = kindOf(d);
+    const lists = [pool, fullest, ...(kind ? [kind] : [])];
+    const got = attempt(d, pool.length < POOL || fullest.length < 4 || (kind && kind.length < KIND) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
     const value = got ? score(got) : -Infinity;
     seen.set(key, value);
     if (got && got.homes > 0 && !rule.draft) {
       keep(fullest, { design: d, value: got.homes - got.offMix - got.roadM * 0.01 }, 4);
     }
     if (got && got.homes > 0) keep(pool, { design: d, value }, POOL);
+    if (got && got.homes > 0 && kind) keep(kind, { design: d, value }, KIND);
     return value;
   };
 
@@ -499,7 +515,9 @@ export function designRoads(input: DesignerInput): Designed[] {
   /** Small changes to the best so far, mostly the leaders, until told to stop. */
   const improve = (judge: (d: RoadDesign) => void, stop: () => boolean) => {
     while (pool.length > 0 && !stop()) {
-      let d: RoadDesign | null = pool[Math.floor(rand() * rand() * pool.length)].design;
+      const other = otherKind();
+      const from = other && other.length > 0 && rand() < 0.2 ? other : pool;
+      let d: RoadDesign | null = from[Math.floor(rand() * rand() * from.length)].design;
       for (let k = 1 + Math.floor(rand() * 3); k > 0 && d; k--) d = change(d);
       if (d) judge(d);
       else tried++; // So a site where nothing can change still finishes.
@@ -524,6 +542,8 @@ export function designRoads(input: DesignerInput): Designed[] {
   const promising = [...pool.splice(0), ...found].sort((x, y) => y.value - x.value);
   tried = 0;
   if (input.start) consider(input.start);
+  // Their values so far are only guesses.
+  for (const list of kinds ? [kinds.through, kinds.oneWay] : []) for (const e of list.splice(0)) consider(e.design);
   for (const e of promising) {
     if ((outOfTime() && tried >= 8) || tried >= input.tries * 0.4) break;
     consider(e.design);
@@ -544,7 +564,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     }
     return out;
   };
-  const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2))].sort((a, b) => b.score - a.score);
+  const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2)), ...finish(otherKind() ?? [], 1)].sort((a, b) => b.score - a.score);
   const [stay] = input.start ? finish([{ design: input.start, value: 0 }], 1) : [];
   if (stay) {
     // Redrawing the whole site for one more home in fifty is a jolt, not an improvement.
@@ -558,7 +578,9 @@ export function designRoads(input: DesignerInput): Designed[] {
   const most = others.reduce((a, b) => (b.homes - b.offMix > a.homes - a.offMix ? b : a), done[0]);
   const green = others.reduce((a, b) => (b.openPercent > a.openPercent ? b : a), done[0]);
   const options = [best];
-  if (most.homes >= best.homes + Math.max(2, best.homes * 0.02)) options.push({ label: "Most homes", ...most });
-  if (green.openPercent > best.openPercent + 3 && green !== most) options.push({ label: "Most green", ...green });
+  const other = kinds && others.find((d) => (best.design.second ? !d.design.second : !!d.design.second && runsThrough(d.design.sideRoads)));
+  if (other) options.push({ label: best.design.second ? "One way in" : "Through road", ...other });
+  if (most !== other && most.homes >= best.homes + Math.max(2, best.homes * 0.02)) options.push({ label: "Most homes", ...most });
+  if (green !== other && green !== most && green.openPercent > best.openPercent + 3) options.push({ label: "Most green", ...green });
   return options;
 }

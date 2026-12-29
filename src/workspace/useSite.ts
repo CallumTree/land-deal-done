@@ -15,7 +15,7 @@ import { slopeOf } from "@/lib/ground/slope";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
 import { pathLength } from "@/engine/roadPath";
-import { runsThrough, streetsThatStop } from "@/engine/userRoads";
+import { streetsThatStop } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
@@ -62,7 +62,6 @@ export const EMPTY_SITE: SiteState = {
   roadBend: null,
   sideRoads: [],
   secondEntrance: null,
-  oneWayIn: false,
 };
 /** The land has a new edge: the entrance stays on its side, and any roads that were set grow or shrink with it. */
 function onMovedLand(was: SiteState, boundary: BNGPolygon): SiteState {
@@ -328,7 +327,7 @@ export function useSite() {
   const beside = useMemo(() => (roadsNear.shapes && hasSite ? roadsBeside(boundary, roadsNear.shapes) : null), [roadsNear.shapes, boundary, hasSite]);
 
   // --- The design ---
-  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads, secondEntrance, oneWayIn } = site;
+  const { mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadBend, sideRoads, secondEntrance } = site;
   const landInputs = useMemo(
     () => siteEngineInputs({ mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, secondEntrance }, floodZones, beside?.streets, hits, ground, localAuthority),
     [mixMode, sizeMix, bungalows, garages, faceRoad, restrictions, pipes, floodOverrides, roadEnd, roadBend, sideRoads, secondEntrance, floodZones, beside, hits, ground, localAuthority]
@@ -339,7 +338,7 @@ export function useSite() {
   const entranceShown = entrance ?? suggestedEntrance;
   /** Where a second road could come in: where a real one meets the red line, well clear of the first. */
   const otherWaysIn = useMemo(() => (beside && entranceShown ? waysInBesides(entranceShown, beside).map(quantizePoint) : NOWHERE), [beside, entranceShown]);
-  const inputs = useMemo(() => (otherWaysIn.length > 0 && !oneWayIn && !roadEnd ? { ...landInputs, otherWaysIn } : landInputs), [landInputs, otherWaysIn, oneWayIn, roadEnd]);
+  const inputs = useMemo(() => (otherWaysIn.length > 0 && !roadEnd ? { ...landInputs, otherWaysIn } : landInputs), [landInputs, otherWaysIn, roadEnd]);
   /** How far the way in is from a real road: past a pavement and a verge, there's somebody's land to cross. */
   const wayInM = useMemo(() => (roadsNear.shapes && entranceShown ? metresToRoad(entranceShown, roadsNear.shapes) : null), [roadsNear.shapes, entranceShown]);
   const wayInGapM = wayInM !== null && wayInM > BESIDE_M ? wayInM : null;
@@ -447,7 +446,7 @@ export function useSite() {
   );
 
   // The engine's designs for this land, kept while the user tries them out or drags one about.
-  const landKey = useMemo(() => questionKey(boundary, entranceShown, { ...landInputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined, secondEntrance: undefined, otherWaysIn: oneWayIn ? [] : otherWaysIn }), [boundary, entranceShown, landInputs, oneWayIn, otherWaysIn]);
+  const landKey = useMemo(() => questionKey(boundary, entranceShown, { ...landInputs, roadEnd: undefined, roadBend: undefined, sideRoads: undefined, secondEntrance: undefined, otherWaysIn }), [boundary, entranceShown, landInputs, otherWaysIn]);
   const [designs, setDesigns] = useState<{ key: string; boundary: BNGPolygon; entrance: BNGPoint; options: DesignOption[] } | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -546,8 +545,6 @@ export function useSite() {
     /** Whether we can see the real roads, whether any run along the red line, and how far short of one the way in stops. */
     /** The roads on screen in three figures. */
     streets,
-    /** Whether a second way in is possible at all, and whether the roads on screen use one. */
-    secondWayIn: { possible: otherWaysIn.length > 0 || !!roads?.second, used: !!roads?.second, through: !!roads?.second && runsThrough(roads.sideRoads) },
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
     nation,

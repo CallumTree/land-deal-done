@@ -53,7 +53,7 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
       {s.homes > 0 && (
         <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
           {s.options.length > 1 && (
-            <div className={`mb-3 grid grid-cols-3 gap-2 transition-opacity ${s.optionsAreOld ? "opacity-40" : ""}`}>
+            <div className={`mb-3 grid ${s.options.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 transition-opacity ${s.optionsAreOld ? "opacity-40" : ""}`}>
               {s.options.map((d) => (
                 <button
                   key={d.label}
@@ -66,7 +66,7 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
                   <RoadsSvg boundary={d.boundary} roads={d.plan ? handRoadPaths(fromPlan(d.entrance, d.plan)) : []} palette={palette} className="mb-2 h-16 w-full" />
                   <span className="block leading-tight font-medium">{d.label}</span>
                   <span className="block text-ink-2">{d.homes} homes</span>
-                  <span className="block text-ink-2">{d.plan ? `${Math.round(d.roadM)} m of road` : "No new road"}</span>
+                  <span className="block text-ink-2">{d.plan ? `${Math.round(d.roadM)} m road` : "No new road"}</span>
                 </button>
               ))}
             </div>
@@ -81,11 +81,7 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
           <p className="text-ink-2">
             {s.roadsAreTheirs ? "The roads stay as they are now, whatever else you change." : "Drag any road by its ends to move it, or by its middle to bend it. Let an end go on another road and they join up."}
           </p>
-          {s.secondWayIn.possible && !s.roadsAreTheirs && (
-            <div className="mt-2">
-              <Switch checked={!s.site.oneWayIn} onChange={(v) => s.edit({ oneWayIn: !v })} label="Two ways in" note={s.secondWayIn.through || s.site.oneWayIn ? "Through from one road to another. The council’s highways officer has to agree the second" : s.secondWayIn.used ? "In from two roads. The council’s highways officer has to agree the second" : "Not needed on this design. Used wherever it helps"} />
-            </div>
-          )}
+          {s.streets?.waysIn === 2 && <p className="mt-2 text-ink-2">The council’s highways officer has to agree the second way in.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {s.roads && s.roads.sideRoads.length < MAX_SIDE_ROADS && (
               <Button

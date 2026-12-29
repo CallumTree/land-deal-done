@@ -271,7 +271,7 @@ export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInpu
 
 /** One of the engine's own road designs. */
 export interface DesignOption {
-  label: "Best value" | "Most homes" | "Most green";
+  label: "Best value" | "Through road" | "One way in" | "Most homes" | "Most green";
   homes: number;
   /** Length of new road, m. */
   roadM: number;

@@ -90,7 +90,6 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
     roadBend: null,
     sideRoads: [],
     secondEntrance: null,
-    oneWayIn: false,
   };
   const inputs = siteEngineInputs(base, zones);
   const suggested = suggestEntrance(base.boundary, { ...inputs, quality: "full" });
@@ -221,7 +220,6 @@ test("a way through and a loop survive the link and the auto-save, and give the 
     entrance: [195250, 215840],
     roadEnd: [195250, 215900],
     secondEntrance: [195310.5, 215840],
-    oneWayIn: true,
     sideRoads: [
       { from: -1, at: 0, end: [195310, 215905] },
       { from: 0, at: 1, end: [195310, 215905], joins: { road: 1, at: 1 } },
@@ -240,9 +238,9 @@ test("a damaged v15 link is refused, not misread", () => {
   const sender: SiteState = { ...senderState({}), entrance: [195250, 215840], roadEnd: [195250, 215900], sideRoads: [{ from: 0, at: 0.5, end: [195290, 215870] }, { from: 0, at: 1, end: [195290, 215900], joins: { road: 1, at: 0.9 } }] };
   const packed = JSON.parse(Buffer.from(encodeSiteStateToHash(sender), "base64url").toString()) as number[];
   assert.ok(decodeHashToSiteState(b64url(JSON.stringify(packed))));
-  // The last six numbers: one way in or not, no second way in, one joined road, and which joins what where.
-  assert.deepEqual(packed.slice(-6), [0, 0, 1, 1, 1, 900]);
-  for (const bad of [[0, 0, 1, 1, 1], [0, 0, 1, 5, 1, 900], [0, 0, 1, 1, 2, 900], [0, 0, 1, 1, 1, 1900], [0, 0, 9], [0, 1, 5]]) assert.equal(decodeHashToSiteState(b64url(JSON.stringify([...packed.slice(0, -6), ...bad]))), null, JSON.stringify(bad));
+  // The last five numbers: no second way in, one joined road, and which joins what where.
+  assert.deepEqual(packed.slice(-5), [0, 1, 1, 1, 900]);
+  for (const bad of [[0, 1, 1, 1], [0, 1, 5, 1, 900], [0, 1, 1, 2, 900], [0, 1, 1, 1, 1900], [0, 9], [1, 5]]) assert.equal(decodeHashToSiteState(b64url(JSON.stringify([...packed.slice(0, -5), ...bad]))), null, JSON.stringify(bad));
 });
 
 test("a real v6 link, copied from the live version, gives the same one straight road", () => {

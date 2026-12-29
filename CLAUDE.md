@@ -38,6 +38,9 @@ The flow: map → pick or draw land → **design** → report. Later: allocated 
 
 - **Smart animations that nobody else has (Callum, 28 Dec):** "see what really suits this sort of product, work on smart animations try be unique". So movement answers a question the user has asked, on the drawing itself. See "The drawing answers back".
 
+- **Roads join up, and turning bays stay small (Callum, 28 Dec):** "to combat dead ends let's look at through roads from main roads", and of turning bays, "we have a tiny one on our street and the lorry does just fine". So the engine loops roads round and runs them through to a second way in where a real road allows. See "Roads that join up".
+- **The bin lorry is off the design screen (Callum, 28 Dec):** "is that really the developer's job to be thinking about". It isn't. It still decides how big a turning bay is, and draws its page in the planner's pack, because councils do ask: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
+
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
 ## The look
@@ -66,15 +69,15 @@ Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show. Eve
 Why: Heer and Robertson (2007) found movement helps people follow a change when it takes about a second, keeps still things still and stops. And TestFit, Airship and Forma all explain a figure with another table or panel. Ours points at the site.
 - **Tap a cost and the site goes dark except for what it pays for** (`src/map/proof.ts`): each home with its price or its size, or the roads counting up in metres. It sweeps out from the entrance and stops. Only costs measured off the drawing can be tapped. Fees, finance and profit aren't on it.
 - **Tap a rule and a tape measure goes across the tightest spot,** the map going in close and back again. The rules on screen now say their number: titles and figures, like Costs. `src/lib/measure.ts` does the measuring for the screen, the plan and the pack, so they can't disagree.
-- **Send a bin lorry round** (`src/lib/lorry`): a real 11.2 m one, to true size, up every road that needs a turning place and out again, leaving the ground it covered and the number of moves. See "The bin lorry".
 - One at a time. Any change, another tab, a tap on the map or Escape puts it away. A better design waits until it's put away (`holdStill`).
 - `answerLayer.ts` is its own canvas over the map, on for as long as something is asked. It stops painting when it stops moving.
 
 ### The bin lorry
+Not on the design screen. `src/lib/lorry` is used by the planner's pack and by the test that sizes the turning bays.
 - `drive.ts` steers for a spot a little way ahead along the roads, and searches every tight corner and turning place. The wheels never leave the tarmac and the body goes 0.5 m over the pavement at most. It works in its own worker, 0.1 to 2 seconds.
 - The lorry is the one on councils' own drawings (sizes and sources in `lorry.ts`). Three moves is met, more is amber, can't turn is red.
 - `npm run test:lorry` checks every spot it stands in against the finished roads and homes, with none of the code that chose it.
-- **It found two faults in our own roads the day it was built (28 Dec).** A road that just ended in a short side road counted as somewhere to turn: it's a bend, and the lorry was stuck. And a turning place dead in the middle of the road is only just big enough for three moves, where 1.5 m to the lorry's right it's comfortable. Both are fixed, and it cost no homes to speak of (within 4% either way).
+- It found that a road ending in a short side road isn't somewhere to turn (28 Dec): it's a bend, and the lorry got stuck.
 
 ## The drawing
 `src/map/drawing/` draws a site once, for everything: the map, the outline, the report, the front page and 3D.
@@ -121,10 +124,20 @@ Why: Heer and Robertson (2007) found movement helps people follow a change when 
   - The same lookup suggests where the way in goes, and warns when it stops short of a road.
   - **Uses "OS NGD API – Features" on the project the map key belongs to** (X-Plot on osdatahub.os.uk). Callum switched it on 25 Dec 2026. If it's ever refused, the app says it can't see the roads and carries on.
   - Checked on seven real sites (25 Dec), 0 checker failures. Told only the red line, the app puts Fern Rise's entrance within 1m of the one that was built.
-- **A dead end needs a turning circle only if it runs more than 20m past its last junction:** a lorry can back up that far and turn in the side road (Manual for Streets 6.7.2). The side road has to be at least 16m long, or the engine draws stubs no lorry could turn in. Some councils only let bin lorries back up 12m: not in the app yet.
+- **A dead end needs a turning bay only if it runs more than 20m past its last junction:** a lorry can back up that far and turn in the side road (Manual for Streets 6.7.2). The side road has to be at least 16m long, or the engine draws stubs no lorry could turn in. Some councils only let bin lorries back up 12m: not in the app yet.
 - **A short side road only counts as somewhere to back out of if the road it leaves carries on 13m past it,** or another goes off the other way (`turnsWhereItLeaves`). Under 9m and the lorry can't turn there at all. Our own test, in `test:lorry`.
 - **Gardens and drives run up to the boundary; houses stand at least 1m inside it.** You own the land up to the line, and a garden fence goes on it.
 - Every road needs room for a pavement on one side or the other all the way along.
+
+### Roads that join up
+- **Why:** Beaconing Fields was approved with two ways in and a road through, and Slade Lane's turning bays are 13 m stubs. England's national policy asks for streets that join up (NPPF 2026, TR4), and Surrey only takes a cul-de-sac where nothing else works.
+- A side road's far end can run into another road (`SideRoad.joins`). It's worked out from that road, so it follows when that road is dragged. Two roads can't each depend on the other (`dependsOn`).
+- `designer.ts` starts from rings as well as straight roads and combs, joins up the dead ends of the best designs, and each dead end after the first costs two homes in the score. Our choice. The first is free: a small site is often one short street. `streetsThatStop` counts them back to the last real junction, because the search learnt to dodge the cost with stubs.
+- **A second way in** goes where a real road runs along the red line, at least 60 m from the first (Worcestershire's figure), and only counts if you can drive through. The best design with one and the best without are both offered: "Through road" beside "Best value", or "One way in". The highways officer has to agree it, and the Design tab says so.
+- **Turning bays** (`turningBay.ts`) are a stub 12 m from the middle of the road, 12 to 20 m back from its end: the smallest an 11.2 m lorry turns in with three moves. The bay goes far enough back that a home still fits beyond it.
+- Let go of a road's end within 7 m of another road and they join.
+- Where no new road earns its cost, homes face the road outside, and the design with a road is offered beside it as "Most homes".
+- On five real sites it's level on homes or up to 9% up, with 0 to 3 dead ends where there were 5 or 6.
 
 ### On screen
 - `useLiveLayout.ts` runs up to four searches side by side (`engineLane.ts`, one worker each) and shows better designs as they turn up.
@@ -189,21 +202,21 @@ Why: Heer and Robertson (2007) found movement helps people follow a change when 
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run 28 Dec 2026 after the bin lorry's two fixes, 0 checker failures. "Likely scheme", Fern Rise and Gibbas Way are from 24 Dec. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
+Run 29 Dec 2026 with roads that join up, 0 checker failures. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
 | Scheme | Site | Real | Council mix | Likely scheme | Same mix | Reading |
 |---|---|---|---|---|---|---|
-| Pond Bridge | 4.55 ha | 123 | 160 | 131 | not known | |
-| Slade Lane | 4.23 ha | 105 | 135 | 118 | 124 | 10 flats also stand on the real site |
-| Sageston | 0.65 ha | 12 | 19 | 16 | not known | |
+| Pond Bridge | 4.55 ha | 123 | 151 | 131 | not known | |
+| Slade Lane | 4.23 ha | 105 | 143 | 125 | 127 | 10 flats also stand on the real site |
+| Sageston | 0.65 ha | 12 | 19 | 17 | not known | |
 | Fern Rise | 0.51 ha | 9 | 19 | 16 | 8 | All bungalows, as approved |
-| Gibbas Way | 2.70 ha | 50 | 92 | 74 | not known | Audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | 137 | 117 | 84 | **Failed the blind test** (112, 38% over). Same mix is with garages |
-| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 65 | 55 | 56 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
-| Meads | 2.93 ha | 59 | 92 | not run | not known | Not comparable: the real scheme includes 30 flats |
+| Gibbas Way | 2.70 ha | 50 | 91 | 80 | not known | Audit before believing it |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | 148 | 130 | 82 | **Failed the blind test** (112, 38% over). Same mix is with garages |
+| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 63 | 60 | 55 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
+| Meads | 2.93 ha | 59 | 93 | not run | not known | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
-- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +4%, Slade Lane +18%, Nant y Dderwen +44%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 6 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
+- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +1%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 6 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
 - **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
@@ -227,9 +240,8 @@ Run 28 Dec 2026 after the bin lorry's two fixes, 0 checker failures. "Likely sch
 - **Bungalows don't yet go beside the neighbours' houses on purpose,** which is where architects put them. The building shapes come with `/api/roads`, so the engine could be told.
 - The front page pictures (`src/front/plan.json`) were made before bungalows were kept together. Make them again once the logo is settled.
 - A semi can end up standing alone when its other half doesn't fit.
-- A row of six terraces started when one more was due leaves four or five too many of that type (10 where 5 were asked for, on Beaconing Fields). The fix is to stop a row at what's due.
-- Two entrances at most (`secondEntrance` input). The engine only uses the second where it helps, and it has to be told where it is: it doesn't know where public roads run, or how far apart entrances must be. No screen or share link carries it yet.
-- Roads can't loop round and rejoin yet: every road is a dead end, so two entrances are never joined up. At Beaconing Fields the real ones are.
+- Two ways in at most. How far a driver can see is only checked at the first one, and nobody can add a second by hand where we can't see the roads.
+- Councils differ on when they want a second way in (often by number of homes). None of that is in a council pack.
 - The green isn't placed at the low point, where drainage needs it.
 - The lorry's path doesn't allow for how long the steering takes to turn, so the pack says an engineer's own drawing is still needed. Side roads short enough to back out of aren't driven.
 - **Kerbs at junctions are drawn with a 4m corner** and the lorry drives round exactly that. Many councils ask for 6m, which would cut into the corner plots: the engine doesn't shape a plot round a corner yet.

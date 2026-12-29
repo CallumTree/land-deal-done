@@ -6,7 +6,7 @@
 // drag means is decided by the parent.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
+import { nearestOnPath, pathAt, pathLength, SECOND_ENTRANCE } from "@/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
@@ -165,16 +165,25 @@ const HANDLE_HIT_PX = 28;
 /** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
 const CORNER_HIT_PX = 10;
 
-/** The handles to show and grab at this zoom. A short road drops its middle, then its start, so handles never sit on top of each other. */
+/** Where a road comes onto the site: the entrance, or a second way in. */
+const isWayIn = (roads: HandRoads, { road, part }: RoadHandle) => part === "start" && (road === 0 || roads.sideRoads[road - 1].from === SECOND_ENTRANCE);
+
+/**
+ * The handles to show and grab at this zoom, never one on top of another. A short road drops its middle, then its start.
+ * Where a road leaves or meets another right at its end, the one handle there moves them both.
+ */
 function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandle; pos: BNGPoint }[] {
-  return handRoadPaths(roads).flatMap((path, road) => {
+  const paths = handRoadPaths(roads);
+  const atItsEnd = (road: number, at: number) => (1 - at) * pathLength(paths[road]) < 1;
+  return paths.flatMap((path, road) => {
     const lengthPx = pathLength(path) / resolution;
+    const side = roads.sideRoads[road - 1];
     return [
-      ...(road === 0 || lengthPx > 2 * HANDLE_HIT_PX ? [{ handle: { road, part: "start" as const }, pos: path[0] }] : []),
+      ...(isWayIn(roads, { road, part: "start" }) || (lengthPx > 2 * HANDLE_HIT_PX && !atItsEnd(side.from, side.at)) ? [{ handle: { road, part: "start" as const }, pos: path[0] }] : []),
       ...(lengthPx > 3.5 * HANDLE_HIT_PX
         ? [{ handle: { road, part: "middle" as const }, pos: path.length > 2 ? bendPoint(roads, road) : pathAt(path, pathLength(path) / 2).point }]
         : []),
-      { handle: { road, part: "end" as const }, pos: path[path.length - 1] },
+      ...(side?.joins && atItsEnd(side.joins.road, side.joins.at) ? [] : [{ handle: { road, part: "end" as const }, pos: path[path.length - 1] }]),
     ];
   });
 }
@@ -612,14 +621,13 @@ export function SiteCanvas(props: SiteCanvasProps) {
           f.setStyle(entranceDot);
           source.addFeature(f);
         }
-        // Road handles: solid for the entrance, ringed for the other ends,
+        // Road handles: solid for the ways in, ringed for the other ends,
         // small for the middle. Restyled on zoom, as a short road hides some.
         if (roads && !adding) {
           for (const { handle, pos } of shownHandles(roads, 1e-9)) {
             const { road, part } = handle;
             const colour = road === broken ? c.fault : c.handle;
-            const isEntrance = road === 0 && part === "start";
-            const style = isEntrance ? dot(9, colour, c.handleRim, 2.5, 3) : dot(part === "end" ? 7 : 4.5, c.handleRim, colour, part === "end" ? 3 : 2, 3);
+            const style = isWayIn(roads, handle) ? dot(9, colour, c.handleRim, 2.5, 3) : dot(part === "end" ? 7 : 4.5, c.handleRim, colour, part === "end" ? 3 : 2, 3);
             const f = new Feature(new Point(pos));
             f.setStyle((_, resolution) => (shownHandles(roads, resolution).some((h) => h.handle.road === road && h.handle.part === part) ? style : undefined));
             source.addFeature(f);

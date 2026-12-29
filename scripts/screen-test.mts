@@ -334,25 +334,24 @@ await test("homes face the road outside where there is one", async (page) => {
   assert.equal(await page.getByText(/short of a road/).count(), 0);
 }, { roads: [across(210904)] });
 
-await test("a road on both sides: the roads can run through, and that can be turned off", async (page) => {
+await test("a road on both sides: one design runs through and one doesn't, and either can be picked", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
   await designed(page);
+  await page.waitForFunction(() => !document.body.innerText.includes("Trying for better"), null, { timeout: DESIGNED });
   await settled(page);
-  const line = async (label: string) => (await page.locator("dl", { hasText: "Ways in" }).innerText()).match(new RegExp(`${label}\\s+(\\S+)`))![1];
-  const two = page.getByRole("switch", { name: "Two ways in" });
-  assert.equal(await two.getAttribute("aria-checked"), "true");
-  assert.equal(await line("Ways in"), "2");
-  assert.equal(await line("Dead ends"), "None");
-  await two.click();
-  await designed(page);
+  const waysIn = async () => Number((await page.locator("dl", { hasText: "Ways in" }).innerText()).match(/Ways in\s+(\d)/)![1]);
+  const agreed = page.getByText("The council’s highways officer has to agree the second way in");
+  const first = await waysIn();
+  assert.equal(await agreed.count(), first - 1);
+  await page.getByRole("button", { name: first === 2 ? /^One way in/ : /^Through road/ }).click();
   await settled(page);
-  assert.equal(await line("Ways in"), "1");
-  assert.equal(await two.getAttribute("aria-checked"), "false");
+  assert.equal(await waysIn(), 3 - first);
+  assert.equal(await agreed.count(), 2 - first);
   assert.ok((await homes(page)) > 0);
   await page.getByRole("button", { name: "Undo" }).click();
   await settled(page);
-  assert.equal(await two.getAttribute("aria-checked"), "true");
+  assert.equal(await waysIn(), first);
 }, { roads: [across(210904), across(211002)] });
 
 await test("no road against the land: homes don't face out, and it says the way in stops short", async (page) => {
