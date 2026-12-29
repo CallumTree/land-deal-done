@@ -144,6 +144,22 @@ check("a bend keeps its shape when the end moves", geo.length(geo.sub(carried.be
   meets("a new road pulled from one to the other joins them", apart(130), { from: 0, at: 0.9 }, at(132, 58), 2);
   check("further off, they stay apart", !runsThrough(holdRoad(apart(60), { road: 1, part: "end" }, land, FINGERTIP_M)(at(125, 75)).roads.sideRoads));
 
+  // It goes where the finger goes (Callum, 29 Dec 2026: "can't really move to where I want it for reason seems to get stopped").
+  // On his own site 1 new road in 4 got there, of the places one could go. Now 7 in 8.
+  const goes = (name: string, r: HandRoads, grip: Grip, finger: BNGPoint) => {
+    const { roads, stop } = holdRoad(r, grip, land, FINGERTIP_M)(finger);
+    const path = handRoadPaths(roads)["part" in grip ? grip.road : roads.sideRoads.length];
+    check(name, stop === null && !breaksARule(roads, land) && near(path[path.length - 1], finger, 3.5) && run(roads).metrics.totalUnits > 0, JSON.stringify({ roads, stop }));
+    return roads;
+  };
+  const leaning = goes("a new road pulled off at a slant curves to get there", straight, { from: 0, at: 0.4 }, at(140, 115));
+  check("...from where it was pulled", leaning.sideRoads[0].at === 0.4 && !!leaning.sideRoads[0].bend, JSON.stringify(leaning.sideRoads));
+  const along = goes("pulled nearly along its road, it starts from further up instead", straight, { from: 0, at: 0.1 }, at(104, 132));
+  check("...on the same road", along.sideRoads[0].from === 0 && along.sideRoads[0].at > 0.4, JSON.stringify(along.sideRoads));
+  goes("the end of a road swung round gets there too", addSideRoad(straight, 0, 0.4, at(150, 56)), { road: 1, part: "end" }, at(140, 115));
+  const passing = goes("a road it only passes doesn't grab it", crossed, { from: 0, at: 0.2 }, at(132, 47));
+  check("...so it stays a road of its own", passing.sideRoads[2].joins === undefined, JSON.stringify(passing.sideRoads));
+
   // Pulled out from nothing: a proper road from the first moment, on the side it's pulled to.
   const pull = holdRoad(straight, { from: 0, at: 0.5 }, land);
   const steps = [3, 6, 9, 12, 20, 40, 60, 90, 120].map((m) => pull(at(80 + m, 71)));

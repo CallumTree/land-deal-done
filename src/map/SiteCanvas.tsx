@@ -164,7 +164,7 @@ const HANDLE_HIT_PX = 28;
 const MEANT_PX = 6;
 /** An end let go this near the middle of another road joins it: a fingertip off its edge, px. Never more than this on the ground, m. */
 const JOIN_PX = 40;
-const MOST_JOIN_M = 30;
+const MOST_JOIN_M = 20;
 /** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
 const CORNER_HIT_PX = 10;
 
