@@ -228,12 +228,12 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       };
     case "titles": {
       const [titles, unregistered] = h.grade!.split(",").map(Number);
-      const gap = unregistered >= LOOSE_PCT ? `about ${Math.round(unregistered / 5) * 5}% of it isn’t in ${titles === 1 ? "it" : "any of them"}, and that part’s owner has to be proved from old deeds` : null;
+      const gap = unregistered >= LOOSE_PCT ? `about ${Math.round(unregistered / 5) * 5}% of it isn’t in ${titles === 1 ? "it" : "any of them"}, and that part’s owner may have to be proved from old deeds` : null;
       return {
         couldStop: false,
         means:
           titles === 0
-            ? "HM Land Registry’s map shows no registered freehold here, so whoever sells it has to prove it’s theirs from old deeds."
+            ? "HM Land Registry’s map shows no registered freehold here, so whoever sells it may have to prove it’s theirs from old deeds."
             : titles === 1
               ? `One registered title covers this land, but ${gap}.`
               : `${titles} registered titles cover this land, so there may be more than one owner to deal with.${gap ? ` And ${gap}.` : ""}`,
