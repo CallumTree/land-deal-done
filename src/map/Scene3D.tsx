@@ -455,7 +455,7 @@ function canDraw3D() {
 
 export function Scene3D(props: Scene3DProps) {
   const [ok] = useState(canDraw3D);
-  const sorry = <p className="absolute inset-0 grid place-items-center px-8 text-center text-ink-2">This browser can’t draw 3D. The plan has everything else.</p>;
+  const sorry = <p className="absolute inset-0 grid place-items-center px-8 text-center"><span className="rounded-md bg-sheet px-4 py-3">This browser can’t draw 3D. The plan has everything else.</span></p>;
   return ok ? (
     <Catch fallback={sorry}>
       <View3D {...props} />
