@@ -77,7 +77,11 @@ function Tool() {
   const hadSite = useRef(false);
   useEffect(() => {
     if (!s.ready) return;
-    if (hasSite && !hadSite.current) setTab("design");
+    if (hasSite && !hadSite.current) {
+      setTab("design");
+      // On a phone the drawing comes first. The panel is a tap away.
+      setSheet("low");
+    }
     if (!hasSite) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTab("site");
@@ -204,9 +208,23 @@ function Tool() {
                 {hasSite && <IconButton icon="fit" label="Show the whole site" onClick={() => s.show({ fit: s.site.boundary })} />}
               </div>
             )}
+            {/* On a phone the panel is in the way of the map, so the one thing that starts on the map is on it. */}
+            {flat && tab === "design" && editable && s.canAddRoad && !s.addingSideRoad && (
+              <Button
+                icon="plus"
+                className="shadow-lift md:hidden"
+                onClick={() => {
+                  s.selectRoad(null);
+                  s.setAddingSideRoad(true);
+                  toMap();
+                }}
+              >
+                Add a road
+              </Button>
+            )}
           </div>
 
-          <Hint s={s} saving={saving} showing={showing} onPutAway={putAway} />
+          <Hint s={s} saving={saving} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
             {!flat && <span className="block">Drag to turn, pinch or scroll to zoom</span>}
             {OS_CREDIT}
@@ -340,7 +358,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
 }
 
 /** What to do on the map right now, with the buttons to do it. */
-function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; showing: Showing; onPutAway: () => void }) {
+function Hint({ s, saving, showing, onPutAway, designing }: { s: Site; saving: Saving; showing: Showing; onPutAway: () => void; designing: boolean }) {
   const { draw } = s;
   const n = draw.points.length;
   let text: React.ReactNode = null;
@@ -380,7 +398,7 @@ function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; show
   } else if (s.isDragging && s.roadStop) {
     text = `It can’t go there. ${s.roadStop}`;
   } else if (s.addingSideRoad) {
-    text = s.roadStop ?? "Tap a road, or drag a new one out of it";
+    text = s.roadStop ?? "Drag from one road to another, or into empty land";
     buttons = <IconButton icon="close" label="Cancel" onClick={() => s.setAddingSideRoad(false)} />;
   } else if (s.roadProblem) {
     text = <span className="font-medium text-red">{s.roadProblem}</span>;
@@ -391,6 +409,16 @@ function Hint({ s, saving, showing, onPutAway }: { s: Site; saving: Saving; show
       <>
         {showing.again && <Button onClick={showing.again}>Again</Button>}
         <IconButton icon="close" label="Close" onClick={onPutAway} />
+      </>
+    );
+  } else if (designing && s.finishing?.offer && !s.isDragging && (s.finishing.canStart || s.finishing.isWorking || s.finishing.note)) {
+    const { joined, isWorking, canStart, note, start } = s.finishing;
+    const stops = s.streets?.deadEnds ?? 0;
+    text = isWorking ? <span className="working">Finishing your roads</span> : (note ?? (!joined ? "The roads don’t meet" : stops > 0 ? `${stops} dead ${stops === 1 ? "end" : "ends"}` : "Your roads"));
+    buttons = !isWorking && (
+      <>
+        {s.selectedRoad && <IconButton icon="bin" label="Remove this road" onClick={s.removeSelectedRoad} />}
+        {canStart && <Button onClick={start}>Finish it for me</Button>}
       </>
     );
   } else if (s.selectedRoad) {
@@ -514,8 +542,15 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
       <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
         <dt className="sr-only">Rules</dt>
         <dd className="flex items-center gap-2">
-          {s.rules && <VerdictMark verdict={s.rules.verdict} />}
-          <span className="font-medium">{s.rules?.text ?? "Checking the rules"}</span>
+          {/* A verdict on a design that's about to be beaten is only alarming. */}
+          {s.isImproving && s.rules?.verdict !== "fail" ? (
+            <span className="working font-medium">Trying for a better design</span>
+          ) : (
+            <>
+              {s.rules && <VerdictMark verdict={s.rules.verdict} />}
+              <span className="font-medium">{s.rules?.text ?? "Checking the rules"}</span>
+            </>
+          )}
         </dd>
       </div>
     </dl>

@@ -8,7 +8,7 @@ import * as geo from "@/engine/geometry";
 import { dependsOn, nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import { checkRoads, MIN_SIDE_ROAD_M } from "@/engine/userRoads";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
+import { addSideRoad, handRoadPaths, JOIN_WITHIN_M, joinings, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
 
 export interface Land {
   boundary: BNGPolygon;
@@ -50,8 +50,11 @@ export interface Dragged {
   stop: { reason: string; shortM: number } | null;
 }
 
-/** Take hold of a road. Call what comes back with each new position; it answers with the roads as they should be. */
-export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint) => Dragged {
+/**
+ * Take hold of a road. Call what comes back with each new position; it answers with the roads as they should be.
+ * `joinWithinM`: how near another road an end has to come to run into it.
+ */
+export function holdRoad(base: HandRoads, grip: Grip, land: Land, joinWithinM = JOIN_WITHIN_M): (p: BNGPoint) => Dragged {
   const isNew = !("part" in grip);
   const road = isNew ? base.sideRoads.length + 1 : grip.road;
   const part = isNew ? "end" : grip.part;
@@ -80,6 +83,14 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
 
   return (finger) => {
     const p = onTrack(finger);
+    // Near another road, joining it is almost always what's meant.
+    const ways = joinings(base, grip, p, joinWithinM);
+    for (const joined of [...ways, ...ways.slice(0, 2).flatMap(curved)]) {
+      const roads = makeRoom(joined, road, check);
+      if (!roads) continue;
+      last = { at: p, roads };
+      return { roads, stop: null };
+    }
     const squared = square(p);
     for (const at of [squared, p]) {
       const roads = at && settle(at);
@@ -103,6 +114,20 @@ export function holdRoad(base: HandRoads, grip: Grip, land: Land): (p: BNGPoint)
     if (tidied) last = { at: tidy, roads: tidied };
     return { roads: last.roads, stop: { reason, shortM: geo.length(geo.sub(p, last.at)) } };
   };
+
+  /** A straight road that would meet another too sharply may do it with a curve, the gentlest first. */
+  function curved(r: HandRoads): HandRoads[] {
+    if (road === 0 ? r.bend : r.sideRoads[road - 1].bend) return [];
+    const [start, end] = handRoadPaths(r)[road];
+    const middle = geo.scale(geo.add(start, end), 0.5);
+    const across: BNGPoint = [start[1] - end[1], end[0] - start[0]];
+    return [0.12, 0.2, 0.3, 0.42].flatMap((k) =>
+      [k, -k].map((by) => {
+        const bend = geo.add(middle, geo.scale(across, by)).map((v) => Math.round(v * 10) / 10) as BNGPoint;
+        return road === 0 ? { ...r, bend } : { ...r, sideRoads: r.sideRoads.map((s, n) => (n === road - 1 ? { ...s, bend } : s)) };
+      })
+    );
+  }
 
   /** A start only moves along what it starts from. */
   function onTrack(p: BNGPoint): BNGPoint {

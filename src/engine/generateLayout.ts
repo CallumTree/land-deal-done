@@ -11,7 +11,7 @@
 import { finalize } from "./appraisal";
 import { clearanceMap } from "./clearance";
 import { averagePlot } from "./estimate";
-import { designRoads, type Designed, type RoadDesign } from "./designer";
+import { designRoads, finishRoads, scoutRoads, type Designed, type DesignerInput, type Leader, type RoadDesign, type Scout } from "./designer";
 import { followRoads } from "./followRoads";
 import * as geo from "./geometry";
 import { heightAt } from "./ground";
@@ -42,6 +42,31 @@ const EFFORT = {
 const HOME_WORTH = 30000;
 
 export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs = {}): EngineOutput {
+  return engine(boundary, entrance, inputs, "design") as EngineOutput;
+}
+
+/** One search for good roads, working on plans in the world rather than in the engine's own frame. */
+export type LayoutScout = Scout<RoadPlan>;
+/** The best designs a search has found, each with what a rough look at it came to. */
+export type Scouted = Leader<RoadPlan>[];
+export function scoutLayouts(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs): LayoutScout {
+  return engine(boundary, entrance, inputs, "scout") as LayoutScout;
+}
+/** The best of these designs, worked out in full. */
+export function finishLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, plans: RoadPlan[]): EngineOutput {
+  return engine(boundary, entrance, inputs, plans) as EngineOutput;
+}
+/** Where no road can be tried at all. */
+const NOBODY: LayoutScout = {
+  *look() {
+    return [];
+  },
+  *polish() {
+    return [];
+  },
+};
+
+function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, job: "design" | "scout" | RoadPlan[]): EngineOutput | LayoutScout {
   boundary = geo.stripClosingDuplicate(boundary);
   const draft = inputs.quality === "draft";
   const jurisdiction = resolveJurisdiction(inputs.localAuthority);
@@ -73,6 +98,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
 
   const buildable = geo.offsetPolygonInward(site, rules.BOUNDARY_OFFSET_M);
   if (!geo.isValidOffsetResult(site, buildable)) {
+    if (job === "scout") return NOBODY;
     compliance.push({ id: "boundary-offset", label: "Boundary offset / no-build zone", status: "fail", ruleRef: `${rules.BOUNDARY_OFFSET_M}m offset`, detail: "The site is too narrow or complex to work out where homes can go." });
     return finalize({ plots: [], roads: [], parkingSpacesBng: [] }, compliance, siteM2, inputs, jurisdiction, "none", {
       cause: "boundary-too-complex",
@@ -186,18 +212,31 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     guess: (paths: BNGPoint[][]) => guessGroundworks(paths, heights, GROUND_RATES) / HOME_WORTH,
     cost: (paths: BNGPoint[][], placed: Placement) => roughGroundworks(paths, placed.homes, placed.heads, heights, GROUND_RATES) / HOME_WORTH,
   };
-  const designs = designRoads({ start, onGround, seed: inputs.effort?.seed, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, otherWaysIn });
+  const asked: DesignerInput = { start, keep: inputs.keep && localPlan(inputs.keep), onGround, seed: inputs.effort?.seed, part: inputs.effort?.part, counted: inputs.effort?.counted, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, otherWaysIn };
+  if (job === "scout") {
+    const scout = scoutRoads(asked);
+    const outside = (leaders: Leader<RoadDesign>[]): Scouted => leaders.map(({ plan, value }) => ({ plan: toPlan(plan), value }));
+    return {
+      *look(most, from) {
+        return outside(yield* scout.look(most, from && localPlan(from)));
+      },
+      *polish(most, best) {
+        return outside(yield* scout.polish(most, best.map(localPlan)));
+      },
+    } satisfies LayoutScout as LayoutScout;
+  }
+  const designs = job === "design" ? designRoads(asked) : finishRoads(asked, job.map(localPlan));
 
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
   const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front) ?? 0);
-  const toOption = (d: Designed): DesignOption => ({ label: d.label, homes: d.homes, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) });
-  if (front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) {
+  const toOption = (d: Designed): DesignOption => ({ label: d.label, homes: d.homes, offMix: d.offMix, score: d.score, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) });
+  if (!inputs.keep && front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) {
     // A road would earn less than it costs, but say how many homes it would bring.
     const most = designs.reduce<Designed | null>((a, d) => (d.homes > (a?.homes ?? front.homes.length + 1) ? d : a), null);
     const plots = front.homes.reduce((sum, h) => sum + geo.area(h.plot), 0);
-    const options: DesignOption[] = [{ label: "Best value", homes: front.homes.length, roadM: 0, openPercent: (1 - plots / siteM2) * 100, plan: null }];
-    return { ...finish(front, [], "frontage-ribbon"), score: frontScore, ...(most && { options: [...options, { ...toOption(most), label: "Most homes" }] }) };
+    const options: DesignOption[] = [{ label: "Best value", homes: front.homes.length, offMix: placing.offMix(front.homes), score: frontScore, roadM: 0, openPercent: (1 - plots / siteM2) * 100, plan: null }];
+    return { ...finish(front, [], "frontage-ribbon"), score: frontScore, options: most ? [...options, { ...toOption(most), label: "Most homes" }] : options };
   }
 
   if (designs.length === 0) return noRoom();

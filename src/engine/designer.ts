@@ -17,6 +17,7 @@ import { clipToSite } from "./clip";
 import { dependsOn, layRoads, nearestOnPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE } from "./roadPath";
 import { BAY_WITH_PAVEMENT_M2, LEAST_DEAD_END_M } from "./turningBay";
 import { checkRoads, deadEnds, deadEndsPaidFor, runsThrough, MIN_SIDE_ROAD_M, placeHomes, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
+import { offered, type DesignLabel, type WorkedOut } from "./options";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 export interface RoadDesign {
@@ -27,17 +28,16 @@ export interface RoadDesign {
   second?: BNGPoint;
 }
 
-export interface Designed {
-  label: "Best value" | "Through road" | "One way in" | "Most homes" | "Most green";
+export interface Designed extends WorkedOut {
+  label: DesignLabel;
   design: RoadDesign;
-  homes: number;
-  /** Of those, how many are over their share of the mix. */
-  offMix: number;
-  roadM: number;
-  openPercent: number;
-  /** Homes in the mix, less what their roads cost. */
-  score: number;
   arrangement?: Arrangement;
+}
+
+/** A design worth working out in full, with what a rough look at it came to. */
+export interface Leader<Plan> {
+  plan: Plan;
+  value: number;
 }
 
 export interface DesignerInput {
@@ -52,6 +52,12 @@ export interface DesignerInput {
   snapped: (d: RoadDesign) => RoadDesign;
   /** A design to try alongside the rest, and to stay with unless something is clearly better. */
   start?: RoadDesign | null;
+  /** Roads somebody has set. The search only adds to them: more side roads, and ways through between them. */
+  keep?: RoadDesign | null;
+  /** Which of so many searches side by side this is. They share out the starting patterns between them. */
+  part?: { nth: number; of: number };
+  /** Time goes by looks taken, not the clock. */
+  counted?: boolean;
   seed?: number;
   /** Other places a road may come in. One is used at most, and only where it helps. */
   otherWaysIn: BNGPoint[];
@@ -90,8 +96,8 @@ const GUESSES_PER_TRY = 5;
 const GUESSING_SHARE = 0.5;
 /** How often a change aims a new road at land nothing is using. */
 const INTO = 0.2;
-/** How much better a new design has to be before the search leaves the one it was given to start from. */
-const WORTH_MOVING = 0.02;
+/** The narrowest gap a road with a pavement on one side could get through, less the metre grid it's looked for on. */
+const NARROWEST_M = rules.ROAD_WIDTH_M + rules.PAVEMENT_WIDTH_M - 1;
 /** How often a change joins one road to another. */
 const LINKING = 0.15;
 
@@ -111,11 +117,59 @@ const turn = (v: BNGPoint, rad: number): BNGPoint => [v[0] * Math.cos(rad) - v[1
 
 /** The best designs, most homes first. Empty when no road with homes fits. */
 export function designRoads(input: DesignerInput): Designed[] {
+  return designer(input).search();
+}
+/**
+ * Only looks. Working one design out in full takes longer than trying
+ * hundreds roughly, so when several searches run side by side they compare
+ * notes first and only the best of them all is worked out (lib/search.ts).
+ */
+export const scoutRoads = (input: DesignerInput): Scout<RoadDesign> => designer(input).scout;
+/** How long to look: this many looks (a quick guess is one, working a design out roughly is twelve), or this long if the machine is slow. */
+export interface Enough {
+  looks: number;
+  ms: number;
+}
+/** Work that stops for breath every so often, so whoever is running it can call it off. */
+export type Pausing<T = void> = Generator<void, T, void>;
+/** One search. Looking comes first, from nothing. Polishing carries on from the best that any search has found. */
+export interface Scout<Plan> {
+  /** `start`: a design to weigh up alongside. */
+  look(most: Enough, start: Plan | null): Pausing<Leader<Plan>[]>;
+  polish(most: Enough, best: Plan[]): Pausing<Leader<Plan>[]>;
+}
+export function toTheEnd<T>(work: Pausing<T>): T {
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+/** Works these out in full, best first. */
+export const finishRoads = (input: DesignerInput, designs: RoadDesign[]): Designed[] => designer(input).finishAll(designs);
+
+function designer(input: DesignerInput) {
   const rule = input.rules;
   const boundary = rule.boundary;
   const rand = random(20261222 + (input.seed ?? 0));
-  const startedAt = performance.now();
-  const outOfTime = () => performance.now() - startedAt > input.timeBudgetMs;
+  /** Looks so far, in quick guesses. Working one out roughly takes about twelve times as long. */
+  let looks = 0;
+  const ROUGHLY = 12;
+  let most: Enough = { looks: Infinity, ms: input.timeBudgetMs };
+  let from = { looks: 0, at: performance.now() };
+  const allow = (enough: Enough) => {
+    most = enough;
+    from = { looks, at: performance.now() };
+  };
+  /** How much of what's allowed has gone, 0 to 1. */
+  const gone = () => Math.max((looks - from.looks) / most.looks, input.counted ? 0 : (performance.now() - from.at) / most.ms);
+  const outOfTime = () => gone() > 1;
+  const BREATH_MS = 40;
+  let lastBreath = performance.now();
+  function* breath(): Pausing {
+    if (performance.now() - lastBreath < BREATH_MS) return;
+    yield;
+    lastBreath = performance.now();
+  }
   const barred = rule.nothingHere;
   const depthM = Math.min(...rule.mixCycle.map((t) => rule.shapeOf(t).totalDepthM));
   const front = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M;
@@ -176,7 +230,52 @@ export function designRoads(input: DesignerInput): Designed[] {
   // the council may want a through road, or its highways officer may not agree to one.
   const KIND = 4;
   const kinds = input.otherWaysIn.length > 0 && !rule.draft ? { through: [] as Entry[], oneWay: [] as Entry[] } : null;
-  const kindOf = (d: RoadDesign): Entry[] | null => (!kinds ? null : !d.second ? kinds.oneWay : runsThrough(d.sideRoads) ? kinds.through : null);
+  const kindOf = (d: RoadDesign): Entry[] | null => kinds && (d.second ? kinds.through : kinds.oneWay);
+  const { keep: kept = null } = input;
+  const samePlace = (a: BNGPoint | null | undefined, b: BNGPoint | null | undefined) => (a && b ? geo.length(geo.sub(a, b)) < 0.02 : !a === !b);
+  /** Every road that was set is still there, in the same place and with the same number. */
+  const keeps = (d: RoadDesign) =>
+    !kept ||
+    (samePlace(d.end, kept.end) &&
+      samePlace(d.bend, kept.bend) &&
+      (!kept.second || samePlace(d.second, kept.second)) &&
+      kept.sideRoads.every((k, i) => {
+        const s = d.sideRoads[i];
+        return s && s.from === k.from && Math.abs(s.at - k.at) < 0.0002 && samePlace(s.bend, k.bend) && s.joins?.road === k.joins?.road && (k.joins ? Math.abs(s.joins!.at - k.joins.at) < 0.0002 : samePlace(s.end, k.end));
+      }));
+  /**
+   * Two ways in and no way between them: two estates back to back, with two junctions to pay for. Never worth showing,
+   * unless the land itself is in two halves and no road could get from one to the other.
+   */
+  const isSplit = (d: RoadDesign) => d.second !== undefined && !runsThrough(d.sideRoads) && canReach(d.second);
+  const reached = new Map<string, boolean>();
+  function canReach(second: BNGPoint): boolean {
+    const known = reached.get(String(second));
+    if (known !== undefined) return known;
+    // Spreads out from the entrance a metre at a time, wherever the middle of a road could go.
+    const open = ([x, y]: BNGPoint) => {
+      const p: BNGPoint = [x, y];
+      if (!geo.pointInPolygon(p, boundary) || barred.some((z) => geo.pointInPolygon(p, z))) return false;
+      return [boundary, ...barred].every((ring) => ring.every((a, i) => geo.distancePointToSegment(p, a, ring[(i + 1) % ring.length]) >= NARROWEST_M / 2));
+    };
+    const seen = new Set<string>();
+    // A way in is on the boundary, where there's never room, so start from anywhere near it that has some.
+    const nearBy = ([x, y]: BNGPoint) => Array.from({ length: 21 * 21 }, (_, k): BNGPoint => [Math.round(x) + (k % 21) - 10, Math.round(y) + Math.floor(k / 21) - 10]).filter(open);
+    const queue = nearBy(ORIGIN);
+    queue.forEach((p) => seen.add(String(p)));
+    const goals = new Set(nearBy(second).map(String));
+    let found = false;
+    for (let p = queue.pop(); p && !found; p = queue.pop()) {
+      if (goals.has(String(p))) found = true;
+      for (const next of [[p[0] + 1, p[1]], [p[0] - 1, p[1]], [p[0], p[1] + 1], [p[0], p[1] - 1]] as BNGPoint[]) {
+        if (seen.has(String(next))) continue;
+        seen.add(String(next));
+        if (open(next)) queue.push(next);
+      }
+    }
+    reached.set(String(second), found);
+    return found;
+  }
   /** The kind the best so far isn't. */
   const otherKind = (): Entry[] | null => kinds && (pool[0]?.design.second ? kinds.oneWay : kinds.through);
   const earns = (into: Entry[] | null, value: number, most: number) => into !== null && (into.length < most || value > into[into.length - 1].value);
@@ -188,9 +287,10 @@ export function designRoads(input: DesignerInput): Designed[] {
   let guesses = 0;
   const guess = (d: RoadDesign) => {
     const key = nameOf(d);
-    if (guessed.has(key)) return;
+    if (guessed.has(key) || isSplit(d) || !keeps(d)) return;
     guessed.add(key);
     guesses++;
+    looks++;
     const paths = lay(d);
     let value = estimate.homes(paths, d.sideRoads);
     if (value <= 0) return;
@@ -212,6 +312,8 @@ export function designRoads(input: DesignerInput): Designed[] {
     const known = seen.get(key);
     if (known !== undefined) return known;
     tried++;
+    looks += ROUGHLY;
+    if (isSplit(d) || !keeps(d)) return -Infinity;
     const kind = kindOf(d);
     const lists = [pool, fullest, ...(kind ? [kind] : [])];
     const got = attempt(d, pool.length < POOL || fullest.length < 4 || (kind && kind.length < KIND) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
@@ -265,7 +367,7 @@ export function designRoads(input: DesignerInput): Designed[] {
       let next: RoadDesign | null = null;
       for (const w of ways.sort((a, b) => a.m - b.m).slice(0, 12)) {
         const tried = w.m > 8 && w.m < 120 ? w.to() : null;
-        if (tried && checkRoads(lay(tried), tried.sideRoads, boundary, barred, rule.onSite).fault === null) {
+        if (tried && keeps(tried) && checkRoads(lay(tried), tried.sideRoads, boundary, barred, rule.onSite).fault === null) {
           next = tried;
           break;
         }
@@ -316,104 +418,11 @@ export function designRoads(input: DesignerInput): Designed[] {
     }).filter((d) => d.sideRoads.length <= MAX_SIDE_ROADS);
   };
 
-  // ------------------------------------------------ 1. complete patterns
-  // Useful directions: straight in, and along every long side of the site.
-  const headings = [0];
-  boundary.forEach((a, i) => {
-    const e = geo.sub(boundary[(i + 1) % boundary.length], a);
-    if (geo.length(e) < 12) return;
-    for (const v of [e, geo.scale(e, -1)]) {
-      const h = Math.atan2(v[0], v[1]);
-      if (Math.abs(h) < 1.2 && !headings.some((o) => Math.abs(o - h) < 0.05)) headings.push(h);
-    }
-  });
-
-  const seeds: RoadDesign[] = [];
-  const seedMain = (heading: number, frac: number, bow: number) => {
-    const dir = unit(heading);
-    const lengthM = run(ORIGIN, dir) * frac - 0.5;
-    if (lengthM < LEAST_DEAD_END_M) return;
-    const end = geo.scale(dir, lengthM);
-    seeds.push({ end, bend: bow === 0 ? null : geo.add(geo.scale(end, 0.5), geo.scale([dir[1], -dir[0]], bow * lengthM)), sideRoads: [] });
-  };
-  for (const h of [...headings, -0.8, -0.4, 0.4, 0.8]) for (const f of [0.35, 0.5, 0.65, 0.8, 0.9, 1]) for (const b of [0, -0.12, 0.12]) seedMain(h, f, b);
-  // First look widely with guesses: this many, or for this share of the time.
-  const mostGuesses = input.tries * GUESSES_PER_TRY;
-  const guessUntil = startedAt + input.timeBudgetMs * GUESSING_SHARE;
-  const doneGuessing = (share: number) => guesses > mostGuesses * share || performance.now() > startedAt + (guessUntil - startedAt) * share;
-  if (input.start) guess(input.start);
-  for (const s of seeds) {
-    if (doneGuessing(0.5) && pool.length >= POOL) break;
-    guess(s);
-  }
-
-  // Combs: side roads square to the main road, or parallel to a long side.
-  for (const main of seeds) {
-    if (doneGuessing(0.45)) break;
-    const path = layRoads(ORIGIN, main.end, main.bend)[0];
-    const lengthM = pathLength(path);
-    for (const first of [0.5, 0.75, 1]) {
-      for (const spread of [1, 1.15]) {
-        for (const sides of [[1], [-1], [1, -1]]) {
-          const d: RoadDesign = { ...main, sideRoads: [] };
-          for (let along = first * pitchM * 0.5 + front; along <= lengthM && d.sideRoads.length < MAX_SIDE_ROADS; along += pitchM * spread) {
-            const at = Math.min(1, along / lengthM);
-            const dir = pathAt(path, along).dir;
-            for (const s of sides) {
-              const r = spur(d, 0, at, turn(dir, (s * Math.PI) / 2), 0.5);
-              if (r && d.sideRoads.length < MAX_SIDE_ROADS) d.sideRoads.push(r);
-            }
-          }
-          if (d.sideRoads.length > 0) guess(d);
-        }
-      }
-    }
-  }
-
-  for (const more of [0, 6, 14, 24]) {
-    for (const corners of [7, 5, 4]) for (const d of doneGuessing(0.47) ? [] : rings(front + depthM + more, corners)) guess(d);
-  }
-
-  // A second way in: its road tried on top of the best patterns so far.
+  /** Roads that could come in from a second way in. */
   const secondRoads: { second: BNGPoint; road: SideRoad }[] = [];
   const withSecond = (d: RoadDesign, second: BNGPoint, road: SideRoad): RoadDesign => ({ ...d, second, sideRoads: [...d.sideRoads, road] });
-  const patternsSoFar = [...pool];
-  for (const second of input.otherWaysIn) {
-    const into = geo.entranceEdgeFrame(boundary, second, Infinity).normal;
-    const straight = Math.atan2(into[0], into[1]);
-    const ways = [straight];
-    boundary.forEach((a, i) => {
-      const e = geo.sub(boundary[(i + 1) % boundary.length], a);
-      if (geo.length(e) < 12) return;
-      for (const v of [e, geo.scale(e, -1)]) {
-        const h = Math.atan2(v[0], v[1]);
-        if (geo.dot(unit(h), into) > 0.36 && !ways.some((o) => Math.abs(o - h) < 0.05)) ways.push(h);
-      }
-    });
-    for (const h of ways) {
-      const far = run(second, unit(h));
-      for (const f of [0.2, 0.35, 0.5, 0.7, 0.9, 1]) {
-        const lengthM = far * f - 0.5;
-        if (lengthM >= LEAST_DEAD_END_M) secondRoads.push({ second, road: { from: SECOND_ENTRANCE, at: 0, end: geo.add(second, geo.scale(unit(h), lengthM)) } });
-      }
-    }
-    for (const { design } of patternsSoFar) {
-      if (design.sideRoads.length >= MAX_SIDE_ROADS) continue;
-      for (const s of secondRoads) if (s.second === second) guess(withSecond(design, second, s.road));
-      // And as a way through: straight to the end of the main road, or to the nearest place on any road.
-      const paths = lay(design);
-      paths.forEach((p, road) => {
-        for (const at of new Set([1, nearly(nearestOnPath(p, second).at, p), 0.5])) guess(withSecond(design, second, { from: SECOND_ENTRANCE, at: 0, end: pathAt(p, at * pathLength(p)).point, joins: { road, at } }));
-      });
-    }
-  }
-  // The best so far with their dead ends joined up.
-  for (const { design } of [...pool]) {
-    if (doneGuessing(0.5)) break;
-    joinedUp(design).forEach(guess);
-  }
 
-  // ------------------------------------------------ 2. keep improving
+  // ------------------------------------------------ small changes to a design
   const pick = <T,>(list: T[]): T => list[Math.floor(rand() * list.length)];
   const nudge = (p: BNGPoint, m: number): BNGPoint => [p[0] + (rand() - 0.5) * 2 * m, p[1] + (rand() - 0.5) * 2 * m];
   const drop = (d: RoadDesign, road: number): RoadDesign => {
@@ -436,8 +445,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (secondRoads.length > 0 && n < MAX_SIDE_ROADS && !d.second && rand() < 0.15) {
       const { second, road } = pick(secondRoads);
       const added = withSecond(d, second, road);
-      // Straight on to whichever road it's heading for, more often than not.
-      return rand() < 0.6 ? (carriedTo(added, lay(added), n + 1, Math.floor(rand() * (n + 1))) ?? added) : added;
+      return canReach(second) ? carriedTo(added, lay(added), n + 1, Math.floor(rand() * (n + 1))) : added;
     }
     if (n > 0 && rand() < LINKING) {
       const paths = lay(d);
@@ -512,45 +520,187 @@ export function designRoads(input: DesignerInput): Designed[] {
     return swap(i, s.bend ? { from: s.from, at: s.at, end: s.end } : { ...s, bend: nudge(middle, step) });
   };
 
+  /** How much of that goes on the best with the other number of ways in. Polishing shares it out evenly, because by then it's behind. */
+  let onOther = 0.2;
   /** Small changes to the best so far, mostly the leaders, until told to stop. */
-  const improve = (judge: (d: RoadDesign) => void, stop: () => boolean) => {
+  function* improve(judge: (d: RoadDesign) => void, stop: () => boolean): Pausing {
     while (pool.length > 0 && !stop()) {
+      yield* breath();
       const other = otherKind();
-      const from = other && other.length > 0 && rand() < 0.2 ? other : pool;
+      const from = other && other.length > 0 && rand() < onOther ? other : pool;
       let d: RoadDesign | null = from[Math.floor(rand() * rand() * from.length)].design;
       for (let k = 1 + Math.floor(rand() * 3); k > 0 && d; k--) d = change(d);
       if (d) judge(d);
       else tried++; // So a site where nothing can change still finishes.
     }
-  };
-  // One search tends to settle on variations of a single idea. So start
-  // several from different patterns, then carry on from the best of them all.
-  const patterns = pool.splice(0);
-  const found: Entry[] = [];
-  const starts = Math.min(rule.draft ? 1 : 4, patterns.length);
-  const stuck = () => tried > mostGuesses;
-  for (let i = 0; i < starts; i++) {
-    pool.push(...patterns.filter((_, k) => k % starts === i));
-    improve(guess, () => stuck() || doneGuessing(0.5 + (0.35 * (i + 1)) / starts));
-    found.push(...pool.splice(0, 12));
-    pool.length = 0;
   }
-  pool.push(...found.sort((x, y) => y.value - x.value).slice(0, POOL));
-  improve(guess, () => stuck() || doneGuessing(1));
+  // ------------------------------------------------ looking
+  function* look(start: RoadDesign | null = input.start ?? null): Pausing {
+    // 1. Complete patterns.
+    // Useful directions: straight in, and along every long side of the site.
+    const headings = [0];
+    boundary.forEach((a, i) => {
+      const e = geo.sub(boundary[(i + 1) % boundary.length], a);
+      if (geo.length(e) < 12) return;
+      for (const v of [e, geo.scale(e, -1)]) {
+        const h = Math.atan2(v[0], v[1]);
+        if (Math.abs(h) < 1.2 && !headings.some((o) => Math.abs(o - h) < 0.05)) headings.push(h);
+      }
+    });
 
-  // Then work the promising ones out properly, and polish those.
-  const promising = [...pool.splice(0), ...found].sort((x, y) => y.value - x.value);
-  tried = 0;
-  if (input.start) consider(input.start);
-  // Their values so far are only guesses.
-  for (const list of kinds ? [kinds.through, kinds.oneWay] : []) for (const e of list.splice(0)) consider(e.design);
-  for (const e of promising) {
-    if ((outOfTime() && tried >= 8) || tried >= input.tries * 0.4) break;
-    consider(e.design);
+    // Side by side, each search takes its share of the patterns, so they all get looked at sooner.
+    let dealt = 0;
+    const mine = () => !input.part || dealt++ % input.part.of === input.part.nth;
+    const seeds: RoadDesign[] = [];
+    const seedMain = (heading: number, frac: number, bow: number) => {
+      const dir = unit(heading);
+      const lengthM = run(ORIGIN, dir) * frac - 0.5;
+      if (lengthM < LEAST_DEAD_END_M) return;
+      const end = geo.scale(dir, lengthM);
+      seeds.push({ end, bend: bow === 0 ? null : geo.add(geo.scale(end, 0.5), geo.scale([dir[1], -dir[0]], bow * lengthM)), sideRoads: [] });
+    };
+    for (const h of [...headings, -0.8, -0.4, 0.4, 0.8]) for (const f of [0.35, 0.5, 0.65, 0.8, 0.9, 1]) for (const b of [0, -0.12, 0.12]) seedMain(h, f, b);
+    // First look widely with guesses: this many, or for this share of the time.
+    const mostGuesses = input.tries * GUESSES_PER_TRY;
+    const doneGuessing = (share: number) => guesses > mostGuesses * share || gone() > GUESSING_SHARE * share;
+    if (start) guess(start);
+    if (kept) {
+      // Its own, and every simple way of joining one of its roads to another.
+      seeds.length = 0;
+      guess(kept);
+      const paths = lay(kept);
+      paths.forEach((path, i) =>
+        paths.forEach((to, j) => {
+          for (const at of [1, 0.75, 0.5]) for (const onto of new Set([1, nearly(nearestOnPath(to, pathAt(path, at * pathLength(path)).point).at, to), 0.5])) {
+            const d = linked(kept, paths, i, at, j, onto);
+            if (d) guess(d);
+          }
+        })
+      );
+      joinedUp(kept).forEach((d) => guess(d));
+    }
+    for (const s of seeds) {
+      if (doneGuessing(0.5) && pool.length >= POOL) break;
+      yield* breath();
+      if (mine()) guess(s);
+    }
+
+    // Combs: side roads square to the main road, or parallel to a long side.
+    for (const main of seeds) {
+      if (doneGuessing(0.45)) break;
+      yield* breath();
+      const path = layRoads(ORIGIN, main.end, main.bend)[0];
+      const lengthM = pathLength(path);
+      for (const first of [0.5, 0.75, 1]) {
+        for (const spread of [1, 1.15]) {
+          for (const sides of [[1], [-1], [1, -1]]) {
+            if (!mine()) continue;
+            const d: RoadDesign = { ...main, sideRoads: [] };
+            for (let along = first * pitchM * 0.5 + front; along <= lengthM && d.sideRoads.length < MAX_SIDE_ROADS; along += pitchM * spread) {
+              const at = Math.min(1, along / lengthM);
+              const dir = pathAt(path, along).dir;
+              for (const s of sides) {
+                const r = spur(d, 0, at, turn(dir, (s * Math.PI) / 2), 0.5);
+                if (r && d.sideRoads.length < MAX_SIDE_ROADS) d.sideRoads.push(r);
+              }
+            }
+            if (d.sideRoads.length > 0) guess(d);
+          }
+        }
+      }
+    }
+
+    for (const more of kept ? [] : [0, 6, 14, 24]) {
+      for (const corners of [7, 5, 4]) for (const d of doneGuessing(0.47) ? [] : rings(front + depthM + more, corners)) if (mine()) guess(d);
+    }
+
+    // A second way in: its road tried on top of the best patterns so far.
+    const patternsSoFar = [...pool];
+    for (const second of input.otherWaysIn) {
+      const into = geo.entranceEdgeFrame(boundary, second, Infinity).normal;
+      const straight = Math.atan2(into[0], into[1]);
+      const ways = [straight];
+      boundary.forEach((a, i) => {
+        const e = geo.sub(boundary[(i + 1) % boundary.length], a);
+        if (geo.length(e) < 12) return;
+        for (const v of [e, geo.scale(e, -1)]) {
+          const h = Math.atan2(v[0], v[1]);
+          if (geo.dot(unit(h), into) > 0.36 && !ways.some((o) => Math.abs(o - h) < 0.05)) ways.push(h);
+        }
+      });
+      for (const h of ways) {
+        const far = run(second, unit(h));
+        for (const f of [0.2, 0.35, 0.5, 0.7, 0.9, 1]) {
+          const lengthM = far * f - 0.5;
+          if (lengthM >= LEAST_DEAD_END_M) secondRoads.push({ second, road: { from: SECOND_ENTRANCE, at: 0, end: geo.add(second, geo.scale(unit(h), lengthM)) } });
+        }
+      }
+      for (const { design } of patternsSoFar) {
+        yield* breath();
+        if (design.sideRoads.length >= MAX_SIDE_ROADS) continue;
+        if (!canReach(second)) for (const s of secondRoads) if (s.second === second) guess(withSecond(design, second, s.road));
+        // Straight to the end of the main road, or to the nearest place on any road.
+        const paths = lay(design);
+        paths.forEach((p, road) => {
+          for (const at of new Set([1, nearly(nearestOnPath(p, second).at, p), 0.5])) guess(withSecond(design, second, { from: SECOND_ENTRANCE, at: 0, end: pathAt(p, at * pathLength(p)).point, joins: { road, at } }));
+        });
+      }
+    }
+    // The best so far with their dead ends joined up.
+    for (const { design } of [...pool]) {
+      if (doneGuessing(0.5)) break;
+      joinedUp(design).forEach((d) => guess(d));
+    }
+
+    // One search tends to settle on variations of a single idea. So start
+    // several from different patterns, then carry on from the best of them all.
+    const patterns = pool.splice(0);
+    const found: Entry[] = [];
+    const starts = Math.min(rule.draft ? 1 : 4, patterns.length);
+    const stuck = () => tried > mostGuesses;
+    for (let i = 0; i < starts; i++) {
+      pool.push(...patterns.filter((_, k) => k % starts === i));
+      yield* improve(guess, () => stuck() || doneGuessing(0.5 + (0.35 * (i + 1)) / starts));
+      found.push(...pool.splice(0, 12));
+      pool.length = 0;
+    }
+    pool.push(...found.sort((x, y) => y.value - x.value).slice(0, POOL));
+    yield* improve(guess, () => stuck() || doneGuessing(1));
+
+    // Then work the promising ones out properly, and polish those.
+    const promising = [...pool.splice(0), ...found].sort((x, y) => y.value - x.value);
+    tried = 0;
+    if (start) consider(start);
+    // Their values so far are only guesses.
+    for (const list of kinds ? [kinds.through, kinds.oneWay] : []) for (const e of list.splice(0)) consider(e.design);
+    for (const e of promising) {
+      if ((outOfTime() && tried >= 8) || tried >= input.tries * 0.4) break;
+      yield* breath();
+      consider(e.design);
+    }
+    yield* improve(consider, () => outOfTime() || tried >= input.tries);
   }
-  improve(consider, () => outOfTime() || tried >= input.tries);
 
-  // ------------------------------------------------ 3. finish properly
+  /** Small changes to the best that any search has found, until time is up. */
+  function* polish(best: RoadDesign[]): Pausing {
+    for (const d of best) {
+      yield* breath();
+      if (!outOfTime()) consider(d);
+    }
+    onOther = 0.5;
+    yield* improve(consider, outOfTime);
+  }
+
+  /** The best so far, and what each of `asked` came to if it was legal. */
+  const leaders = (asked: RoadDesign[]): Leader<RoadDesign>[] =>
+    [...pool.slice(0, 8).map((e) => e.design), ...(otherKind() ?? []).slice(0, 2).map((e) => e.design), ...fullest.slice(0, 1).map((e) => e.design), ...asked]
+      .map((d) => input.snapped(d))
+      .flatMap((design) => {
+        const value = seen.get(nameOf(design)) ?? -Infinity;
+        return value > -Infinity ? [{ plan: design, value }] : [];
+      });
+
+  // ------------------------------------------------ working one out in full
   const finish = (list: Entry[], most: number) => {
     const out: Omit<Designed, "label">[] = [];
     for (const e of list) {
@@ -564,23 +714,25 @@ export function designRoads(input: DesignerInput): Designed[] {
     }
     return out;
   };
-  const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2)), ...finish(otherKind() ?? [], 1)].sort((a, b) => b.score - a.score);
-  const [stay] = input.start ? finish([{ design: input.start, value: 0 }], 1) : [];
-  if (stay) {
-    // Redrawing the whole site for one more home in fifty is a jolt, not an improvement.
-    if (done.length === 0 || done[0].score - stay.score < WORTH_MOVING * Math.abs(stay.score)) done.unshift(stay);
-    else done.push(stay);
-  }
-  if (done.length === 0) return [];
-  const best: Designed = { label: "Best value", ...done[0] };
-  // The others only earn a place by being clearly different, without giving up more than a fifth of the homes.
-  const others = done.filter((d) => d.homes >= best.homes * 0.8 && d.homes > 0);
-  const most = others.reduce((a, b) => (b.homes - b.offMix > a.homes - a.offMix ? b : a), done[0]);
-  const green = others.reduce((a, b) => (b.openPercent > a.openPercent ? b : a), done[0]);
-  const options = [best];
-  const other = kinds && others.find((d) => (best.design.second ? !d.design.second : !!d.design.second && runsThrough(d.design.sideRoads)));
-  if (other) options.push({ label: best.design.second ? "One way in" : "Through road", ...other });
-  if (most !== other && most.homes >= best.homes + Math.max(2, best.homes * 0.02)) options.push({ label: "Most homes", ...most });
-  if (green !== other && green !== most && green.openPercent > best.openPercent + 3) options.push({ label: "Most green", ...green });
-  return options;
+  return {
+    search: () => {
+      toTheEnd(look());
+      const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2)), ...finish(otherKind() ?? [], 1)];
+      const [stay] = input.start ? finish([{ design: input.start, value: 0 }], 1) : [];
+      return offered(done, stay, (d) => d.design.second !== undefined);
+    },
+    scout: {
+      *look(most, start) {
+        allow(most);
+        yield* look(start);
+        return leaders(start ? [start] : []);
+      },
+      *polish(most, best) {
+        allow(most);
+        yield* polish(best);
+        return leaders(best);
+      },
+    } satisfies Scout<RoadDesign> as Scout<RoadDesign>,
+    finishAll: (designs: RoadDesign[]) => offered(finish(designs.map((design) => ({ design, value: 0 })), designs.length), undefined, (d) => d.design.second !== undefined),
+  };
 }

@@ -4,7 +4,7 @@ import { homeName } from "@/copy/homes";
 import { HOUSE_TYPES } from "@/engine/mixPlan";
 import { SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "@/engine/sizeTiers";
 import type { HouseTypeId } from "@/engine/types";
-import { fromPlan, handRoadPaths, MAX_SIDE_ROADS } from "@/lib/handRoads";
+import { fromPlan, handRoadPaths } from "@/lib/handRoads";
 import type { MixMode } from "@/lib/siteState";
 import { homeColour, mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
@@ -74,11 +74,11 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
             </dl>
           )}
           <p className="text-ink-2">
-            {s.roadsAreTheirs ? "The roads stay as they are now, whatever else you change." : "Drag any road by its ends to move it, or by its middle to bend it. Let an end go on another road and they join up."}
+            {s.roadsAreTheirs ? "Your roads stay where you put them. Finishing joins up the loose ends and adds roads where homes would pay for them." : "Drag any road by its ends to move it, or by its middle to bend it. Let an end go near another road and they join up."}
           </p>
           {s.streets?.waysIn === 2 && <p className="mt-2 text-ink-2">The council’s highways officer has to agree the second way in.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
-            {s.roads && s.roads.sideRoads.length < MAX_SIDE_ROADS && (
+            {s.canAddRoad && (
               <Button
                 icon="plus"
                 onClick={() => {
@@ -87,11 +87,17 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
                   onLeave();
                 }}
               >
-                Add a side road
+                Add a road
+              </Button>
+            )}
+            {(s.finishing?.canStart || s.finishing?.isWorking) && (
+              <Button onClick={s.finishing.start} disabled={s.finishing.isWorking}>
+                {s.finishing.isWorking ? <span className="working">Finishing</span> : "Finish it for me"}
               </Button>
             )}
             {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
           </div>
+          {s.finishing?.note && <p className="mt-2 text-ink-2">{s.finishing.note}.</p>}
         </Block>
       )}
 

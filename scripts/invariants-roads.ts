@@ -185,6 +185,19 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     });
     return met;
   };
+  /** How far along road `i` each other road leaves it or runs into it, as drawn. */
+  const junctions = (i: number): number[] => {
+    const ends = lines.flatMap((l, j) => (j > 0 && sides[j - 1].joins?.road === i ? [l[l.length - 1]] : []));
+    const joined = ends.flatMap((p) => {
+      let before = 0;
+      for (const [a, b] of segments(lines[i])) {
+        if (geo.distancePointToSegment(p, a, b) <= 0.02) return [before + dist(a, p)];
+        before += dist(a, b);
+      }
+      return [];
+    });
+    return [...leaving(i).map((o) => o.m), ...joined];
+  };
   /** The road each end of road `i` meets, as drawn: where it starts from, then what it runs into. */
   const meets = (i: number): [number | null, number | null] => (i === 0 ? [null, null] : [comesInAt[i] ? null : sides[i - 1].from, sides[i - 1].joins?.road ?? null]);
   /**
@@ -249,6 +262,9 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (keepsGoing(i, total)) return 0;
     let last = -Infinity;
     if (sides.some((x) => x.joins)) for (let m = 0; m < total; m += 0.5) if (keepsGoing(i, m)) last = m;
+    // That's only to the nearest metre. A way round ends where another road meets this one, and that can be measured.
+    const corner = junctions(i).reduce((a, m) => (Math.abs(m - last) < Math.abs(a - last) ? m : a), Infinity);
+    if (Math.abs(corner - last) < 1) last = corner;
     if (!comesInAt[i]) {
       const parent = sides[i - 1].from;
       const met = leaving(parent);

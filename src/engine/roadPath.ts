@@ -123,7 +123,7 @@ export function dependsOn(sideRoads: SideRoad[], road: number, on: number, seen 
   const s = sideRoads[road - 1];
   if (!s || seen.has(road)) return false;
   seen.add(road);
-  return [s.from, s.joins?.road ?? 0].some((r) => r === on || (r > 0 && dependsOn(sideRoads, r, on, seen)));
+  return [s.from, ...(s.joins ? [s.joins.road] : [])].some((r) => r === on || (r > 0 && dependsOn(sideRoads, r, on, seen)));
 }
 
 /** Centrelines of the main road (first) and every side road, in order. */

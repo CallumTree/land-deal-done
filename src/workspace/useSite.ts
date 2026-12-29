@@ -15,7 +15,7 @@ import { slopeOf } from "@/lib/ground/slope";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
 import { pathLength } from "@/engine/roadPath";
-import { streetsThatStop } from "@/engine/userRoads";
+import { runsThrough, streetsThatStop } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
@@ -25,7 +25,8 @@ import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
 import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
-import { addSideRoad, fromPlan, handRoadPaths, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
+import { FREE } from "@/lib/search";
+import { addSideRoad, fromPlan, handRoadPaths, MAX_SIDE_ROADS, removeSideRoad, squareEnds, type HandRoads } from "@/lib/handRoads";
 import { councilAt, type SiteCouncil } from "@/lib/places";
 import { moneyInputs, PEMBROKESHIRE, pricesAt, roadsToShare, siteEngineInputs } from "@/lib/siteEngineInputs";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
@@ -474,6 +475,35 @@ export function useSite() {
   const optionsAreOld = designs !== null && designs.key !== landKey && !roadEnd && sameLand(designs.boundary, boundary);
   const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen ?? null) }));
 
+  // --- Finishing the user's roads ---
+  // Theirs stay exactly where they are. The app joins up the loose ends and puts roads into what's left.
+  const roadsKey = roadEnd ? JSON.stringify([boundary, entranceShown, roadEnd, roadBend, sideRoads, secondEntrance]) : "";
+  const [isFinishing, setIsFinishing] = useState(false);
+  /** The roads it was last done for, so it isn't offered twice, and what to say if it couldn't help. */
+  const [finished, setFinished] = useState<{ key: string; note: string | null } | null>(null);
+  const joined = !secondEntrance || runsThrough(sideRoads);
+  const { addTo } = live;
+  const finishRoads = async () => {
+    if (!roadEnd || !entranceShown || !planOnScreen) return;
+    setSelectedRoad(null);
+    setIsFinishing(true);
+    try {
+      const found = await addTo(planOnScreen, { ...landInputs, ...FREE, ...(otherWaysIn.length > 0 && { otherWaysIn }) });
+      if (!found) return;
+      const more = found.plan && found.plan.sideRoads && found.plan.sideRoads.length > sideRoads.length ? fromPlan(entranceShown, found.plan) : null;
+      if (more) setRoads(more);
+      setFinished(
+        more
+          ? { key: JSON.stringify([boundary, more.entrance, more.end, more.bend, more.sideRoads, more.second ?? null]), note: null }
+          : { key: roadsKey, note: joined ? "Another road here would cost more than it makes" : "They can’t be joined from where they are. Move one and try again" }
+      );
+    } catch {
+      setFinished({ key: roadsKey, note: "That didn’t finish. Move a road and try again" });
+    } finally {
+      setIsFinishing(false);
+    }
+  };
+
   // --- Rules ---
   const ruleChecks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
   const tightPlotIds = useMemo(() => new Set(ruleChecks.flatMap((c) => (PER_PLOT_CHECKS.has(c.id) ? (c.affectedPlotIds ?? []) : []))), [ruleChecks]);
@@ -649,12 +679,18 @@ export function useSite() {
     },
     /** The user has moved a road, so the engine leaves them alone. */
     roadsAreTheirs: roadEnd !== null && !options.some((o) => o.showing),
+    /** Roads the user has set, and what the app can do for them. Null while they're the app's own. */
+    finishing:
+      roadEnd !== null && !options.some((o) => o.showing) && homes > 0
+        ? { joined, /** Not on a design that has only been opened. */ offer: past.length > 0 || !joined, isWorking: isFinishing, canStart: finished?.key !== roadsKey && !isFinishing && sideRoads.length < MAX_SIDE_ROADS, note: finished?.key === roadsKey ? finished.note : null, start: () => void finishRoads() }
+        : null,
     redesign: () => {
       edit(NO_ROADS);
       setSelectedRoad(null);
       setAddingSideRoad(false);
     },
     roads,
+    canAddRoad: homes > 0 && roads !== null && roads.sideRoads.length < MAX_SIDE_ROADS,
     /** The roads are fixed, so moving the entrance moves them. Otherwise it's designed again from there. */
     roadsAreSet: roadEnd !== null,
     setRoads,

@@ -7,9 +7,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nearestOnPath, pathAt, pathLength, SECOND_ENTRANCE } from "@/engine/roadPath";
+import { PAST_JUNCTION_M } from "@/engine/rules";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
-import { handRoadPaths, type HandRoads, type RoadHandle } from "@/lib/handRoads";
+import { handRoadPaths, JOIN_WITHIN_M, type HandRoads, type RoadHandle } from "@/lib/handRoads";
 import { sameLand } from "@/lib/land";
 import type { Pipe } from "@/lib/pipes";
 import { lessMotion } from "@/ui/motion";
@@ -159,6 +160,11 @@ interface SiteCanvasProps {
 
 /** Touch target around each road handle, px from its centre: a 56px circle, comfortably a thumb. */
 const HANDLE_HIT_PX = 28;
+/** A thumb resting on the glass moves this far without meaning to, px. Any less isn't a drag. */
+const MEANT_PX = 6;
+/** An end let go this near the middle of another road joins it: a fingertip off its edge, px. Never more than this on the ground, m. */
+const JOIN_PX = 40;
+const MOST_JOIN_M = 30;
 /** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
 const CORNER_HIT_PX = 10;
 
@@ -171,7 +177,7 @@ const isWayIn = (roads: HandRoads, { road, part }: RoadHandle) => part === "star
  */
 function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandle; pos: BNGPoint }[] {
   const paths = handRoadPaths(roads);
-  const atItsEnd = (road: number, at: number) => (1 - at) * pathLength(paths[road]) < 1;
+  const atItsEnd = (road: number, at: number) => (1 - at) * pathLength(paths[road]) < PAST_JUNCTION_M;
   return paths.flatMap((path, road) => {
     const lengthPx = pathLength(path) / resolution;
     const side = roads.sideRoads[road - 1];
@@ -335,11 +341,12 @@ export function SiteCanvas(props: SiteCanvasProps) {
       type Held =
         | { kind: "entrance"; grabOffset: BNGPoint }
         | { kind: "road"; handle: RoadHandle; base: HandRoads; grabOffset: BNGPoint }
-        | { kind: "new"; from: number; at: number; base: HandRoads; pressedPx: number[] };
+        | { kind: "new"; from: number; at: number; base: HandRoads };
       let held: Held | null = null;
       /** Works out where the held road goes for each place the finger goes. */
       let follow: ((p: BNGPoint) => Dragged) | null = null;
       let latest: BNGPoint | null = null;
+      let pressedPx: number[] = [0, 0];
       let handleRafId: number | null = null;
       // A press on a handle also ends in a click, which must not then be
       // read as a tap on the road underneath.
@@ -381,7 +388,10 @@ export function SiteCanvas(props: SiteCanvasProps) {
         const nearest = handRoadPaths(roads)
           .map((path, from) => ({ from, ...nearestOnPath(path, p as BNGPoint) }))
           .sort((a, b) => a.distanceM - b.distanceM)[0];
-        return nearest.distanceM <= reachM ? nearest : null;
+        if (nearest.distanceM > reachM) return null;
+        // A press near the end of a road means its end: the new one carries on from there.
+        const beyondM = (1 - nearest.at) * pathLength(handRoadPaths(roads)[nearest.from]);
+        return beyondM < Math.max(PAST_JUNCTION_M, reachM / 2) ? { ...nearest, at: 1 } : nearest;
       }
       function sendHandle() {
         if (!held || !latest) return;
@@ -390,7 +400,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           if (b.length >= 3) moveEntrance(nearestPointOnPolygon(latest, b));
           return;
         }
-        follow ??= holdRoad(held.base, held.kind === "new" ? { from: held.from, at: held.at } : held.handle, { boundary: b, nothingHere: noRoads });
+        follow ??= holdRoad(held.base, held.kind === "new" ? { from: held.from, at: held.at } : held.handle, { boundary: b, nothingHere: noRoads }, Math.max(JOIN_WITHIN_M, Math.min(MOST_JOIN_M, JOIN_PX * (map!.getView().getResolution() ?? 1))));
         const { roads, stop } = follow(latest);
         if (roads !== held.base) moveRoads(roads);
         // A finger a little off the handle is just a finger.
@@ -400,13 +410,14 @@ export function SiteCanvas(props: SiteCanvasProps) {
       roadHandles = new PointerInteraction({
         handleDownEvent: (evt) => {
           latest = follow = null;
+          pressedPx = evt.pixel;
           ignoreNextClick = false;
           const { addingSideRoad: adding, roads, drawing } = propsRef.current;
           if (drawing) return false;
           if (adding) {
             const hit = roadAt(evt.pixel);
             if (!hit || !roads) return false;
-            held = { kind: "new", from: hit.from, at: hit.at, base: roads, pressedPx: evt.pixel };
+            held = { kind: "new", from: hit.from, at: hit.at, base: roads };
             ignoreNextClick = true;
             return true;
           }
@@ -423,6 +434,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
         handleDragEvent: (evt) => {
           if (!held) return;
           if (!isDraggingRef.current) {
+            if (Math.hypot(evt.pixel[0] - pressedPx[0], evt.pixel[1] - pressedPx[1]) < MEANT_PX) return;
             isDraggingRef.current = true;
             propsRef.current.onDragStateChange?.(true);
           }
@@ -441,7 +453,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           }
           if (held?.kind === "new") {
             const { onSideRoadAdded: added, onSideRoadTap: tapped } = propsRef.current;
-            const movedPx = Math.hypot(evt.pixel[0] - held.pressedPx[0], evt.pixel[1] - held.pressedPx[1]);
+            const movedPx = Math.hypot(evt.pixel[0] - pressedPx[0], evt.pixel[1] - pressedPx[1]);
             const dragged = movedPx < HANDLE_HIT_PX ? null : sendHandle();
             propsRef.current.onRoadStop(null);
             if (!dragged) tapped(held.base, held.from, held.at);
@@ -510,7 +522,11 @@ export function SiteCanvas(props: SiteCanvasProps) {
         // from here on lies over it.
         const hasSite = b.length >= 3;
         if (hasSite && !l) paint([b], fill(c.siteWash));
-        const isLit = (i: number) => i !== broken && (i === selected || adding);
+        // The held road, and the one it's about to join.
+        const joining = isDraggingRef.current && roads ? roads.sideRoads[(adding ? roads.sideRoads.length : (selected ?? 0)) - 1]?.joins?.road : undefined;
+        // The main road can't run into another, so there it's the other that runs into its end.
+        const mainEnd = isDraggingRef.current && held?.kind === "road" && held.handle.road === 0 && held.handle.part === "end";
+        const isLit = (i: number) => i !== broken && (i === selected || i === joining || (mainEnd && (i === 0 || (roads?.sideRoads[i - 1]?.joins?.road === 0 && roads.sideRoads[i - 1].joins!.at === 1))) || (adding && !isDraggingRef.current) || (adding && i === roads?.sideRoads.length));
         const origin = b[0] ?? [0, 0];
         const style = styleFor(rough ? "lines" : look, theme);
         if (!l || rough) hasArrived = false;

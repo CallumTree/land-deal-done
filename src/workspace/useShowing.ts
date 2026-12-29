@@ -33,7 +33,7 @@ export interface Showing {
 export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => void): Showing {
   const { layout, metrics, levels, entrance, show, land } = s;
   const site = s.site.boundary;
-  const [asked, setAsked] = useState<{ what: Ask; layout: LayoutResult | null; time: number } | null>(null);
+  const [asked, setAsked] = useState<{ what: Ask; /** Undefined until it's on screen. */ layout?: LayoutResult | null; time: number } | null>(null);
   /** The round that has been watched to the end. */
   const [home, setHome] = useState<number | null>(null);
   const now = asked && asked.layout === layout && able && !s.isDragging && !s.isRough ? asked : null;
@@ -44,6 +44,12 @@ export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => v
 
   // Kept after it's put away, so its result stays on the list.
   const [sent, setSent] = useState<LayoutResult | null>(null);
+  // It's about whichever design is up by the time it shows. A better one can land in the same moment as the tap,
+  // and what was asked for mustn't vanish because of it.
+  if (asked && asked.layout === undefined) {
+    setAsked({ ...asked, layout });
+    if (asked.what === "lorry") setSent(layout);
+  }
   const { rounds, failed } = useLorry(sent === layout ? layout : null);
   const lorry = useMemo(() => (rounds ? lorryResult(rounds) : null), [rounds]);
 
@@ -72,8 +78,7 @@ export function useShowing(s: Site, dark: boolean, able: boolean, onAsk: () => v
   }, [isClose, show, site]);
   const start = (what: Ask) => {
     onAsk();
-    if (what === "lorry") setSent(layout);
-    setAsked({ what, layout, time: performance.now() });
+    setAsked({ what, time: performance.now() });
     show({ fit: workOut(what)?.closeUp ?? site });
   };
   const isWorking = on === "lorry" && !rounds && !failed;

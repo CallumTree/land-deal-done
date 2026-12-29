@@ -13,6 +13,7 @@ import { spawn } from "node:child_process";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { packHeights } from "../src/lib/ground/types";
+import { DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
 import { AccountServer } from "./account-stand-in";
 
 const fernRise = JSON.parse(readFileSync("test-sites/ground/fern-rise-neyland.json", "utf8"));
@@ -599,6 +600,8 @@ await test("a sewer drawn across the site keeps homes off it, and can be removed
 await test("a shared link opens the same homes for someone else", async (page) => {
   await page.getByRole("button", { name: /Beaconing Fields/ }).click();
   await designed(page);
+  // While it's still looking, homes are filled in quickly and can be one or two short.
+  await page.getByText("Trying for a better design").waitFor({ state: "detached", timeout: DESIGNED });
   await settled(page);
   await page.getByRole("button", { name: "Share" }).click();
   const n = await homes(page);
@@ -707,11 +710,11 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await page.keyboard.press("Escape");
   // Changing roads belongs to the plan: nothing about it is left on screen in 3D. The map is, so its credit stays.
   await page.getByRole("tab", { name: "Design" }).click();
-  await page.getByRole("button", { name: "Add a side road" }).click();
-  await page.getByText("Tap a road, or drag a new one out of it").waitFor();
+  await page.getByRole("button", { name: "Add a road" }).click();
+  await page.getByText("Drag from one road to another, or into empty land").waitFor();
   await page.getByRole("radio", { name: "3D" }).click();
   await page.getByRole("img", { name: "The site in 3D" }).waitFor();
-  assert.equal(await page.getByText("Tap a road, or drag a new one out of it").count(), 0);
+  assert.equal(await page.getByText("Drag from one road to another, or into empty land").count(), 0);
   await page.getByText("Contains OS data © Crown copyright").first().waitFor();
   // The plan stays under it until the first picture is up, and is there again the moment you go back.
   await page.locator(".ol-viewport").waitFor({ state: "hidden" });
@@ -849,6 +852,62 @@ await test("phone: open a site, pull the panel up by its tabs, tap the map to pu
   await page.getByRole("button", { name: "Close", exact: true }).tap();
   await page.waitForTimeout(500);
   assert.ok((await top()) < low - 100, "the panel should come back up");
+}, { phone: true });
+
+await test("phone: two roads that don't meet are joined with a finger, then finished", async (page) => {
+  const at = (x: number, y: number): [number, number] => [193500 + x, 210900 + y];
+  const site: SiteState = {
+    ...{ mixMode: "nearby", sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 }, bungalows: 0, garages: false, faceRoad: null, money: DEFAULT_MONEY },
+    ...{ restrictions: [], pipes: [], floodOverrides: {}, roadBend: null },
+    boundary: [at(0, 0), at(160, 0), at(160, 150), at(0, 150)],
+    entrance: at(80, 0),
+    roadEnd: at(80, 60),
+    secondEntrance: at(150, 0),
+    sideRoads: [{ from: -1, at: 0, end: at(150, 90) }],
+  };
+  await page.goto(`${BASE}/design#${encodeSiteStateToHash(site)}`);
+  await page.reload();
+  await settled(page);
+  await page.getByText("The roads don’t meet").waitFor({ timeout: DESIGNED });
+  await page.waitForTimeout(900); // the map glides to the site
+  const box = (await page.locator(".ol-viewport").boundingBox())!;
+  // How the app fits a site to a phone: this much space above, beside and below.
+  const [top, side, bottom] = [60, 24, 208];
+  const mPerPx = Math.max(160 / (box.width - 2 * side), 150 / (box.height - top - bottom));
+  const px = (x: number, y: number) => ({ x: box.x + box.width / 2 + (x - 80) / mPerPx, y: box.y + top + (box.height - top - bottom) / 2 - (y - 75) / mPerPx });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", p?: { x: number; y: number }) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
+
+  // A thumb that only rests on a road changes nothing.
+  const end = px(80, 60);
+  await touch("touchStart", end);
+  await touch("touchMove", { x: end.x + 3, y: end.y + 2 });
+  await touch("touchEnd");
+  await page.waitForTimeout(400);
+  assert.equal(await page.getByRole("button", { name: "Undo" }).first().isDisabled(), true);
+
+  // Pulled near the other road, not on it, it joins.
+  const near = px(134, 58);
+  await touch("touchStart", end);
+  for (let k = 1; k <= 10; k++) {
+    await touch("touchMove", { x: end.x + ((near.x - end.x) * k) / 10, y: end.y + ((near.y - end.y) * k) / 10 });
+    await page.waitForTimeout(50);
+  }
+  await touch("touchEnd");
+  await page.getByText("1 dead end").waitFor({ timeout: DESIGNED });
+  await settled(page);
+  const before = await homes(page);
+
+  await page.getByRole("button", { name: "Finish it for me" }).first().tap();
+  await page.getByText("Finishing your roads").waitFor();
+  await page.getByText("Finishing your roads").waitFor({ state: "detached", timeout: DESIGNED });
+  await settled(page);
+  const after = await homes(page);
+  assert.ok(after > before * 1.5, `${before} homes to ${after}`);
+  // It's one thing to undo.
+  await page.getByRole("button", { name: "Undo" }).first().tap();
+  await settled(page);
+  assert.equal(await homes(page), before);
 }, { phone: true });
 
 // --- Accounts ---

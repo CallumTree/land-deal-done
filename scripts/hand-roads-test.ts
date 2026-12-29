@@ -8,6 +8,7 @@ import { generateLayout, geo, unusedLandPercent } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, SideRoad } from "../src/engine/types";
 import { addSideRoad, handRoadPaths, moveHandle, removeSideRoad, fromPlan, type HandRoads } from "../src/lib/handRoads";
 import { breaksARule, holdRoad, type Grip } from "../src/lib/dragRoad";
+import { runsThrough } from "../src/engine/userRoads";
 import { QUICK } from "./effort";
 import { generateShapes } from "./fuzz-shapes";
 import { checkInvariants } from "./invariants";
@@ -126,6 +127,23 @@ check("a bend keeps its shape when the end moves", geo.length(geo.sub(carried.be
   const slideIn = holdRoad(through, { road: 1, part: "start" }, land)(at(135, -4)).roads;
   check("the second way in slides along the edge", slideIn.second?.[1] === at(0, 0)[1] && Math.abs(slideIn.second[0] - at(135, 0)[0]) < 3 && !breaksARule(slideIn, land), JSON.stringify(slideIn));
 
+  // Two roads from two ways in that don't meet (Callum, 29 Dec 2026: "could if could easily connect them"). A fingertip away is near enough, whichever is pulled.
+  const FINGERTIP_M = 25;
+  const apart = (secondM: number): HandRoads => ({ ...straight, end: at(80, 60), second: at(150, 0), sideRoads: [{ from: -1, at: 0, end: at(150, secondM) }] });
+  const meets = (name: string, r: HandRoads, grip: Grip, finger: BNGPoint, count: number) => {
+    const { roads, stop } = holdRoad(r, grip, land, FINGERTIP_M)(finger);
+    const made = run(roads).metrics;
+    check(name, runsThrough(roads.sideRoads) && stop === null && !breaksARule(roads, land) && roads.sideRoads.length === count && made.totalUnits > 0, JSON.stringify({ roads, stop, why: made.zeroHomesReason }));
+    return roads;
+  };
+  check("two roads that don't meet aren't a way through", !runsThrough(apart(60).sideRoads));
+  meets("the second road let go near the end of the first joins it", apart(60), { road: 1, part: "end" }, at(98, 64), 1);
+  meets("the first let go near the end of the second joins it too", apart(60), { road: 0, part: "end" }, at(138, 66), 1);
+  const met = meets("...and part of the way along, the second carries on past it", apart(130), { road: 0, part: "end" }, at(136, 62), 2);
+  check("...to where it went before", near(ends(met)[2], at(150, 130), 0.2) && near(ends(met)[1], ends(met)[0], 0.01), JSON.stringify(ends(met)));
+  meets("a new road pulled from one to the other joins them", apart(130), { from: 0, at: 0.9 }, at(132, 58), 2);
+  check("further off, they stay apart", !runsThrough(holdRoad(apart(60), { road: 1, part: "end" }, land, FINGERTIP_M)(at(125, 75)).roads.sideRoads));
+
   // Pulled out from nothing: a proper road from the first moment, on the side it's pulled to.
   const pull = holdRoad(straight, { from: 0, at: 0.5 }, land);
   const steps = [3, 6, 9, 12, 20, 40, 60, 90, 120].map((m) => pull(at(80 + m, 71)));
@@ -200,7 +218,7 @@ for (const [index, shape] of shapes.entries()) {
         const grip: Grip = d === 5 ? { from: road, at: 0.2 + rand() * 0.6 } : { road, part: (["start", "middle", "end", "end", "middle"] as const)[d] };
         const path = handRoadPaths(roads)[road];
         let p = path[!("part" in grip) || grip.part === "start" ? 0 : path.length - 1];
-        const drag = holdRoad(roads, grip, land);
+        const drag = holdRoad(roads, grip, land, d % 2 === 0 ? undefined : 25);
         const count = roads.sideRoads.length + ("part" in grip ? 0 : 1);
         const way = rand() * 2 * Math.PI;
         for (let step = 0; step < 12; step++) {

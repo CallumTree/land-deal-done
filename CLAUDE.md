@@ -51,7 +51,10 @@ The flow: **find → design → snags → pack → apply.** See "The flow" below
   3. **Snags.** Each has one of three answers: **sorted** by the design, **in the costs**, or **somebody to ring**. Why: "if it becomes too overwhelming people just won't use it".
   4. **Lender pack.** "Costs, expenses, sales = £, done, simple. Detail listed in an expansion."
   5. **Apply.** The official form only: England's law allows no other, and Wales wants its own "or a form substantially to the like effect". We fill it in from the design; the applicant checks, signs and pays.
+- **Roads always meet, and making your own is easy (Callum, 29 Dec).** He opened a link on his phone to 74 homes on two roads that didn't join: "awful design plan two roads non connected could create my own road if could easily connect them". So no design with two ways in and no way between them is ever shown, not even the first guess, unless the land is in two halves and no road could get across. And the app finishes what somebody starts. See "Roads somebody has drawn".
 - **Banked, and worth working towards (Callum, 29 Dec): sending applications in Wales ourselves.** "If we can eliminate pain points and be the reason planning and houses now get built would be massive for me personally." The door is open: Wales's own manual (September 2026, 7.2) says other companies may offer the service besides the Planning Portal. But Planda, which does it in England, said it would start in Wales on 12 October 2026, and its own pages disagree on whether it has. So check that first, and go through them if it's quicker. What nobody else has is the design and the evidence that go in with the form.
+
+- **Open source worth knowing (looked 29 Dec):** [Plot](https://github.com/RobertWalterJ/plot), a street and plot designer for Toronto. Apache 2.0, so its code and ideas can be used with credit. Its best idea for us is laying streets from the edges in. The other site planners we found had no licence, or were for games.
 
 New ideas go on the parked list. This section changes only when Callum agrees and the reason is written down.
 
@@ -126,7 +129,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 
 ## How the engine works
 `src/engine/generateLayout.ts` is the way in. Read its header first.
-- `designer.ts` tries thousands of complete road patterns, fills each with homes and keeps improving the best. It must never go back to growing one road network step by step: that failed (`claude/network-generator-topology`). Half the time goes on wide, cheap guesses (`estimate.ts` paints squares instead of placing homes), the rest on filling the promising ones properly.
+- `designer.ts` tries thousands of complete road patterns, fills each with homes and keeps improving the best. It must never go back to growing one road network step by step: that failed (`claude/network-generator-topology`). Half the time goes on wide, cheap guesses (`estimate.ts` paints squares instead of placing homes), the rest on filling the promising ones roughly. Only what's offered is worked out in full (`finishRoads`).
 - **Layouts are scored on homes in the mix less what the roads cost** (as a share of a home). So the first design offered is "Best value"; "Most homes" and "Most green" are offered beside it only when they really differ. The score uses a fixed road cost, so changing a price never redraws a site.
 - `userRoads.ts` fills any set of roads with homes. Designed and hand-dragged roads go through exactly the same code.
 - `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
@@ -148,12 +151,24 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 - `designer.ts` starts from rings as well as straight roads and combs, joins up the dead ends of the best designs, and each dead end after the first costs two homes in the score. Our choice. The first is free: a small site is often one short street. `streetsThatStop` counts them back to the last real junction, because the search learnt to dodge the cost with stubs.
 - **A second way in** goes where a real road runs along the red line, at least 60 m from the first (Worcestershire's figure), and only counts if you can drive through. The best design with one and the best without are both offered: "Through road" beside "Best value", or "One way in". The highways officer has to agree it, and the Design tab says so.
 - **Turning bays** (`turningBay.ts`) are a stub 12 m from the middle of the road, 12 to 20 m back from its end: the smallest an 11.2 m lorry turns in with three moves. The bay goes far enough back that a home still fits beyond it.
-- Let go of a road's end within 7 m of another road and they join.
+- Two ways in with no way between them isn't a design (`isSplit`): the search never keeps one.
 - Where no new road earns its cost, homes face the road outside, and the design with a road is offered beside it as "Most homes".
 - Against the day before, on six real sites, three searches each: level to 11% more homes (4% on average), and half the turning bays. Beaconing Fields went from 5 bays to none or one. Narrow sites (Nant y Dderwen, Meads) still need two.
 
+### Roads somebody has drawn
+- **Pull an end near another road and it joins,** and both light up. Near means 40 px, up to 30 m, because a finger doesn't shrink when the map does (`JOIN_PX`). It goes square if that's close, and a road that would meet too sharply curves to do it (`dragRoad.ts`). The main road can't run into another, so there the other is made to run into it, in two pieces if it's met part way along (`mainOnto`).
+- **"Add a road"** is on the map on a phone: drag from one road to another, or into empty land.
+- **"Finish it for me"** keeps every road where it was put and designs the rest: joins the loose ends and adds roads where homes pay for them. It's the same search, told what to `keep`, for three seconds. One undo takes it back. On a plain field, one short road went from 26 homes to 87.
+- Resting a thumb on a road isn't a drag: it has to move 6 px. An accidental nudge used to fix the roads and stop the search.
+
 ### On screen
-- `useLiveLayout.ts` runs up to four searches side by side (`engineLane.ts`, one worker each) and shows better designs as they turn up.
+- **How a design is found** (`src/lib/search.ts`): up to four workers look side by side, three times each and longer each time, then polish the best that any of them found. What's best so far is shown after each look with a quick fill (a home or two short, a tenth of a second). Only the few worth offering are worked out in full, at the end.
+  - Before 29 Dec each worker also worked its own finalists out in full, which took more than half the time. Slowed down six times in a phone browser, his Milford Haven site ended on 92 and 62 homes. Now it ends on 119 to 125. At full speed it's level with before, and the first design comes a few seconds sooner.
+  - **Each look starts again from nothing.** Carrying on from the best so far gets stuck on it: look for look, starting afresh was up to a fifth better.
+  - New workers practise on a plain field until they're needed (`worker-entry.ts`): browsers run new code slowly, and a cold first half second finds a third as much. Calling a look off doesn't end its worker, for the same reason.
+  - While it's still looking, the line under the figures says so. A verdict on a design about to be beaten is only alarming.
+  - `npm run test:search` runs the same search in Node, fast and slow, and checks everything it would have shown. It counts looks, not time, so the answer is the same on any machine.
+- On a phone the panel starts down, so the drawing is the first thing seen.
 - **Dragging never searches.** The roads keep their shape and follow the land or the entrance (`followRoads.ts`), and only the newest position is worked out. Letting go fills the same roads properly at once, then looks for better. `npm run test:follow` checks every frame is legal and that going back brings back the same design.
 - **A dragged road never breaks** (`dragRoad.ts`). It follows the finger until a rule stops it, slides along whatever is in the way, and says why it won't go further. It checks roads in the engine's own frame (`geo.siteFrame`): worked out any other way, a road that just fits on screen can just fail in the engine. It goes square when it's nearly square, side roads shorten to make room, and pulling a road longer or shorter leaves the roads off it where they are. A side road is only added where one fits. `npm run test:hand-roads` drags roads about on random sites and checks every stop.
 - `npm run report:speed` times the engine and fingerprints each layout, to prove a speed-up changed nothing. Time it bundled, not through `tsx`, which is several times slower.
@@ -227,7 +242,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run 29 Dec 2026 with roads that join up, 0 checker failures. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
+Run 29 Dec 2026 with roads that join up, 0 checker failures. Beaconing Fields was run again that evening, once its two ways in had to meet (council mix 148 before; its likely scheme is from before). "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
 | Scheme | Site | Real | Council mix | Likely scheme | Same mix | Reading |
 |---|---|---|---|---|---|---|
@@ -236,12 +251,12 @@ Run 29 Dec 2026 with roads that join up, 0 checker failures. "Council mix" is th
 | Sageston | 0.65 ha | 12 | 19 | 17 | not known | |
 | Fern Rise | 0.51 ha | 9 | 19 | 16 | 8 | All bungalows, as approved |
 | Gibbas Way | 2.70 ha | 50 | 91 | 80 | not known | Audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | 148 | 130 | 82 | **Failed the blind test** (112, 38% over). Same mix is with garages |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | 141 | 130 | 83 | **Failed the blind test** (112, 38% over). Same mix is with garages |
 | **Nant y Dderwen (blind)** | 2.04 ha | 39 | 63 | 60 | 55 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
 | Meads | 2.93 ha | 59 | 93 | not run | not known | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
-- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +1%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 7 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
+- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +2%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 7 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
 - **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
@@ -256,13 +271,13 @@ Run 29 Dec 2026 with roads that join up, 0 checker failures. "Council mix" is th
 - **Where homes are dear, the land may come out too high.** On the government's own assumptions we agree with its land values in the middle council, but in the dearest quarter (over about £4,700 a m²) we're 12% of sales over. New homes are bigger there and we use one set of sizes. Councils' own studies don't show it, so nothing was changed. Settle it with floor areas from the national energy certificate file: see `test-sites/LAND-VALUE-TEST.md`.
 - **Preston coming out at a loss is real.** Its own council's study finds the same, and ours is within £6,000 a home of it.
 - **We can't tell which part of a council a site is in.** Cornwall and Durham go by parish, and we know the parish, so that could be automatic.
-- The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long search and several short ones come out equal for the same work.
+- The same site moves by about 5% from one search to the next. Don't read anything into smaller differences. One long look beats several short ones for the same work.
 - Garages are off unless asked for (one beside each detached house and bungalow). The evidence splits: Beaconing Fields kept 43, Slade Lane had all of its taken out in October 2023. Only single garages beside the house: no pairs, doubles or integral ones.
 - **Where Beaconing Fields came up short** (tested one at a time, 23 Dec, at the old oversized homes): shorter gardens and spacing +1 to 6, 90m² bungalows +2 to 4, no play area, pump or pipeline 0 to +4, no green +1 to 3, less parking 0. Not tried: roads that join up, and parking beside the house instead of in front.
 - **Slade Lane's entrance is 39m from any road** in our tracing, so the site or its entrance is in the wrong place. Its counts stand (they don't depend on where it sits), but don't use it to test roads.
 - The app says when buildings stand on the land, but not yet when there's already a road on it.
 - When a drag cuts off the roads altogether, that frame falls back to a rough design and the count dips until you let go.
-- On very steep land the best value can be a handful of homes where far more fit. The Design tab says so ("4 homes worth building... 70 would fit"). A slow phone also stops looking sooner, so it can miss the better design.
+- On very steep land the best value can be a handful of homes where far more fit. The Design tab says so ("4 homes worth building... 70 would fit"). A slow phone gets fewer looks in, so it can miss the better design.
 - **Bungalows don't yet go beside the neighbours' houses on purpose,** which is where architects put them. The building shapes come with `/api/roads`, so the engine could be told.
 - The front page pictures (`src/front/plan.json`) were made before bungalows were kept together. Make them again once the logo is settled.
 - A semi can end up standing alone when its other half doesn't fit.

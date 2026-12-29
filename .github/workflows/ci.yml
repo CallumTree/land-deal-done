@@ -49,6 +49,8 @@ jobs:
       # moved, always checked.
       - run: npm run test:road
       - run: npm run test:hand-roads
+      # The search as people meet it, fast and slow: nothing it shows is in two halves or breaks a rule.
+      - run: npm run test:search
       # Homes face outwards only where a real road runs along the red line.
       - run: npm run test:beside-road
       # The drawing never shows anything the layout doesn't have.

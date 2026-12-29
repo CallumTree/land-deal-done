@@ -6,6 +6,7 @@
 
 import type { Ground } from "./ground";
 import type { GroundRates } from "./levels";
+import type { DesignLabel, WorkedOut } from "./options";
 import type { MarketBand } from "../rules/jurisdictions/types";
 import type { SizeTier } from "./sizeTiers";
 
@@ -188,11 +189,17 @@ export interface EngineInputs {
     timeBudgetMs: number;
     /** Searches with different numbers look in different places, so several can run side by side. */
     seed?: number;
+    /** And which of how many this is, so they share out the patterns every search starts with. */
+    part?: { nth: number; of: number };
+    /** Time counted in looks instead of on the clock, about one a millisecond, so a test gets the same answer on any machine. */
+    counted?: boolean;
   };
   /** Homes may face a road outside the site, each with its own drive. Omit = yes. The user says no where it's a main road, say. */
   faceExistingRoad?: boolean;
   /** Stretches of the red line with a road right against them (lib/roads/besideRoad.ts), each along one side of the boundary. Omit to take the whole side the entrance is on as having one. */
   roadsOutside?: [BNGPoint, BNGPoint][];
+  /** Roads somebody has set, for a search to add to. It never moves or drops one of them. Without `roadEnd`. */
+  keep?: RoadPlan;
   /**
    * A design to carry on from, and the land it was made for. A quick preview
    * keeps its roads, fitted to the land as it is now. A full search tries it
@@ -270,13 +277,8 @@ export interface SideRoad {
 export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInputs, "roadBend" | "sideRoads" | "secondEntrance">;
 
 /** One of the engine's own road designs. */
-export interface DesignOption {
-  label: "Best value" | "Through road" | "One way in" | "Most homes" | "Most green";
-  homes: number;
-  /** Length of new road, m. */
-  roadM: number;
-  /** Share of the site with no plot or road on it, 0 to 100. */
-  openPercent: number;
+export interface DesignOption extends WorkedOut {
+  label: DesignLabel;
   /** Null for no new road: every home on the one outside. */
   plan: RoadPlan | null;
 }

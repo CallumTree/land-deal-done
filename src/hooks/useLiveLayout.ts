@@ -6,15 +6,16 @@
 //   roads and refills them, one frame at a time, always the newest. Frames
 //   that can't be reached in time are skipped, never queued.
 // - When it's let go, or a setting changes, the same roads are refilled at
-//   once so there is always an answer on screen. Then the search looks for
-//   something better, on several workers side by side: a short look first,
-//   then a long one.
+//   once so there is always an answer on screen. Then several workers look
+//   for something better side by side (src/lib/search.ts).
 // - A design already found is remembered, so undo brings back exactly what
 //   was there.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, RoadPlan } from "@/engine/types";
+import { runsThrough } from "@/engine/userRoads";
 import { sameLand } from "@/lib/land";
+import { ADDING, findDesign, onThese, orders, type Crew } from "@/lib/search";
 import { EngineLane, searchLanes } from "./engineLane";
 
 export interface UseLiveLayoutOptions {
@@ -42,6 +43,8 @@ export interface UseLiveLayoutResult {
   error: string | null;
   /** After an error: ask the same question again. */
   retry: () => void;
+  /** The best design that keeps `keep` as it is and adds to it. null when something else came first. */
+  addTo: (keep: RoadPlan, inputs: UseLiveLayoutOptions["inputs"]) => Promise<EngineOutput | null>;
 }
 
 export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, { ...inputs, ground: inputs.ground?.key }]);
@@ -57,9 +60,7 @@ interface Shown extends Asked {
   output: EngineOutput;
 }
 
-/** Enough to beat the first idea on any site we've tested. The next look takes as long as people are happy to leave it. */
-const SHORT = { tries: 1e6, timeBudgetMs: 900 };
-const LONG = { tries: 1e6, timeBudgetMs: 9000 };
+const MAP_BACK_MS = 800;
 const REMEMBER = 30;
 
 class Designer {
@@ -74,16 +75,23 @@ class Designer {
   private atRest = false;
   private known = new Map<string, { output: EngineOutput; finished: boolean }>();
 
-  constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry">>) => void) {
+  constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry" | "addTo">>) => void) {
     this.live.warm();
     for (const lane of this.search) lane.warm();
   }
 
+  /** Somebody is looking closely at what's on screen. The newest design waits here until they've finished. */
   private looking = false;
-  private whenDone: (() => void)[] = [];
+  private waiting: (() => void) | null = null;
   look(on: boolean) {
     this.looking = on;
-    if (!on) for (const go of this.whenDone.splice(0)) go();
+    if (on) return;
+    // The map is on its way back to where it was. A new design landing on top of that would make it stumble.
+    setTimeout(() => {
+      if (this.looking) return;
+      this.waiting?.();
+      this.waiting = null;
+    }, MAP_BACK_MS);
   }
 
   close() {
@@ -101,6 +109,9 @@ class Designer {
 
   private halt() {
     for (const lane of this.search) lane.stop();
+    this.adding++;
+    this.overtaken?.();
+    this.overtaken = null;
   }
 
   private show(asked: Asked, output: EngineOutput) {
@@ -149,7 +160,51 @@ class Designer {
     );
   }
 
+  /**
+   * The best that can be done by adding to these roads, or null when it's overtaken by something else.
+   * Only once the roads have settled: it borrows the searchers, who have nothing to do then.
+   */
+  private adding = 0;
+  async addTo(asked: Asked): Promise<EngineOutput | null> {
+    const { current } = this;
+    const turn = ++this.adding;
+    const stale = () => this.current !== current || this.adding !== turn;
+    const over = new Promise<null>((go) => (this.overtaken = () => go(null)));
+    const { keep } = asked.inputs;
+    const joined = !keep?.secondEntrance || runsThrough(keep.sideRoads ?? []);
+    // Nothing on screen changes until it's done, so there's nobody to tell about the ones on the way.
+    return Promise.race([over, findDesign(this.crew(asked, stale), joined ? (keep ?? null) : null, () => {}, ADDING)]);
+  }
+  private overtaken: (() => void) | null = null;
+
   // --- At rest ---
+
+  /** Everyone who can work on a question. Once it's stale nobody starts anything more on it. */
+  private crew({ boundary, entrance, inputs }: Asked, stale: () => boolean): Crew {
+    const never = new Promise<never>(() => {});
+    return {
+      scouts: this.search.length,
+      look: (nth, round, most, start) => (stale() ? never : this.search[nth].run({ kind: "look", boundary, entrance, inputs: orders(inputs, nth, round, this.search.length), most, start })),
+      polish: (nth, most, best) => (stale() ? never : this.search[nth].run({ kind: "polish", most, best })),
+      fill: async (plan) => {
+        while (!stale()) {
+          if (this.live.isBusy) await this.live.done;
+          else return this.live.run({ kind: "layout", boundary, entrance, inputs: { ...onThese(inputs, plan), quality: "draft" } });
+        }
+        return never;
+      },
+      finish: async (plan, by) => {
+        // The spare first, because the others are about to be sent out looking.
+        const lanes = by === "spare" ? [this.live] : [this.live, ...this.search];
+        while (!stale()) {
+          const free = lanes.find((lane) => !lane.isBusy);
+          if (!free) await Promise.race(lanes.map((lane) => lane.done));
+          else return free.run({ kind: "finish", boundary, entrance, inputs, plans: plan ? [plan] : [] });
+        }
+        return never;
+      },
+    };
+  }
 
   async settle(asked: Asked, again = false): Promise<void> {
     if (asked.key === this.current && this.atRest) return;
@@ -158,6 +213,7 @@ class Designer {
     this.next = null;
     if (this.live.isBusy) this.live.stop();
     this.previewing = false;
+    this.waiting = null;
     this.current = asked.key;
     const stale = () => this.current !== asked.key;
     this.tell({ isProper: false });
@@ -169,6 +225,10 @@ class Designer {
       this.known.set(asked.key, { output, finished });
       if (this.known.size > REMEMBER) this.known.delete(this.known.keys().next().value!);
       this.tell({ isRough: false, isComputing: false, isProper: true, isImproving: !finished, error: null });
+    };
+    const whenLookedAt = (go: () => void) => {
+      if (this.looking) this.waiting = go;
+      else go();
     };
 
     try {
@@ -185,27 +245,27 @@ class Designer {
         return;
       }
 
-      // Something to look at straight away.
+      // Something to look at straight away: the roads already there, or a first idea.
+      const follow = this.from(this.shown, asked);
       if (!before && this.shown?.key !== asked.key) {
-        const startFrom = this.from(this.shown, asked);
-        if (!startFrom) this.tell({ isComputing: true });
-        const output = await this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom } });
+        if (!follow) this.tell({ isComputing: true });
+        const first = this.live.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, quality: "draft", startFrom: follow } }).then((output) => {
+          if (stale() || this.shown?.key === asked.key) return;
+          this.show(asked, output);
+          this.tell(follow ? { isRough: false, isComputing: false } : { isRough: true });
+        });
+        // The search carries on from roads that are already there. A first idea is only something to look at, so it needn't wait.
+        if (follow) await first;
+        else first.catch(() => {});
         if (stale()) return;
-        this.show(asked, output);
-        this.tell(startFrom ? { isRough: false, isComputing: false } : { isRough: true });
       }
       this.tell({ isImproving: true, error: null });
 
-      for (const effort of [SHORT, LONG]) {
-        const startFrom = this.from(this.shown, asked);
-        const found = await Promise.all(
-          this.search.map((lane, i) => lane.run({ kind: "layout", boundary, entrance, inputs: { ...inputs, effort: { ...effort, seed: i + (effort === LONG ? this.search.length : 0) }, startFrom } }))
-        );
-        if (this.looking) await new Promise<void>((go) => this.whenDone.push(go));
-        if (stale()) return;
-        const best = found.reduce((a, b) => ((b.score ?? 0) > (a.score ?? 0) ? b : a));
-        settleOn(best, effort === LONG);
-      }
+      const start = follow && this.shown!.output.metrics.totalUnits > 0 ? (this.shown!.output.plan ?? null) : null;
+      const found = await findDesign(this.crew(asked, stale), start, (output) => {
+        if (!stale()) whenLookedAt(() => settleOn(output, false));
+      });
+      if (!stale()) whenLookedAt(() => settleOn(found, true));
     } catch (e) {
       if (stale()) return;
       this.current = "";
@@ -217,7 +277,7 @@ class Designer {
 }
 
 export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLooking }: UseLiveLayoutOptions): UseLiveLayoutResult {
-  const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry">>(NOTHING);
+  const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry" | "addTo">>(NOTHING);
   const designer = useRef<Designer | null>(null);
   useEffect(() => {
     const d = new Designer((s) => setState((was) => ({ ...was, ...s })));
@@ -235,6 +295,11 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLookin
     if (last.current) void designer.current?.settle(last.current, true);
   }, []);
 
+  const addTo = useCallback(async (keep: RoadPlan, inputs: UseLiveLayoutOptions["inputs"]) => {
+    const now = last.current;
+    return now && designer.current ? designer.current.addTo({ ...now, inputs: { ...inputs, keep } }) : null;
+  }, []);
+
   const isValid = boundary.length >= 3 && entrance !== null;
   useEffect(() => {
     const d = designer.current;
@@ -247,5 +312,5 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLookin
     else void d.settle(asked);
   }, [isValid, boundary, entrance, inputs, isDragging]);
 
-  return isValid ? { ...state, retry } : { ...NOTHING, retry };
+  return isValid ? { ...state, retry, addTo } : { ...NOTHING, retry, addTo };
 }
