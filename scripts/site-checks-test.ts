@@ -12,7 +12,8 @@ import { builtShare, wildlifeFindings, wildlifeOn } from "../src/lib/nature/look
 import type { Nature } from "../src/lib/nature/types";
 import { entranceView } from "../src/lib/roads/entranceView";
 import type { Building } from "../src/lib/roads/types";
-import { shapeOf } from "../src/lib/siteLayers/server/floodEngland";
+import { zonesOn } from "../src/lib/siteLayers/server/flood";
+import { sorted } from "../src/lib/siteLayers/server/floodEngland";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
 import { findings, flooding, keepOffLand, notChecked, standingOn } from "../src/lib/siteChecks/what";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
@@ -185,10 +186,13 @@ test("England's are held to England's rule: safer land first, not never", () => 
   assert.ok(!edge.couldStop && /nowhere safer nearby/.test(edge.means));
 });
 
-test("flood shapes from the government's map are read whole, holes and all", () => {
-  const { length, 0: first } = shapeOf("MULTIPOLYGON (((0 50, 1 50, 1 51, 0 50), (0.2 50.2, 0.4 50.2, 0.4 50.3, 0.2 50.2)), ((2 50, 3 50, 3 51, 2 50)))");
-  assert.equal(length, 2);
-  assert.equal(first.length, 2);
+test("England's flood shapes: no land is counted twice", () => {
+  const at = (w: number, e: number) => [[[w, 900], [e, 900], [e, 1200], [w, 1200], [w, 900]]];
+  const shape = (flood_zone: string, flood_source: string, ...coordinates: number[][][][]) => ({ properties: { flood_zone, flood_source }, geometry: { type: "MultiPolygon", coordinates } });
+  const { zones, anyPct } = zonesOn(SITE, sorted([shape("FZ2", "river", at(900, 1050)), shape("FZ3", "river", at(900, 1020)), shape("FZ3", "sea", at(900, 1030)), shape("FZ2", "sea", at(1080, 1300))], SITE));
+  assert.deepEqual(Object.fromEntries(zones.map((z) => [z.id, Math.round(z.percent)])), { "rivers-3": 20, "rivers-2": 20, "sea-3": 10, "sea-2": 20 });
+  assert.equal(Math.round(anyPct), 70);
+  assert.deepEqual(sorted([], SITE), { rivers: { 2: [], 3: [] }, sea: { 2: [], 3: [] } });
 });
 
 const box = (w: number, s: number, across: number, up = across): BNGPolygon => [[w, s], [w + across, s], [w + across, s + up], [w, s + up]];
