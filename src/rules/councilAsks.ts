@@ -96,8 +96,8 @@ export const COUNCIL_ASKS: Record<string, CouncilAsks> = {
   E07000120: { asks: land(20, 10), source: "Hyndburn Local Plan 2040, policy SP10, adopted July 2026", url: "https://www.hyndburnbc.gov.uk/67313/" },
   E06000008: { asks: all(20), source: "Blackburn with Darwen Local Plan, policy CP4, adopted January 2024", url: "https://blackburn-darwen.org.uk/wp-content/uploads/Blackburn-with-Darwen-Local-Plan-2021-2037.pdf" },
   E06000009: {
-    asks: by(["Outside the inner area", 30, 15], ["Inner area", 0]),
-    source: "Blackpool Core Strategy, policy CS14, in its July 2023 guide. From 3 to 14 homes it asks for money instead, which isn’t in these figures",
+    asks: by(["Outside the inner area (under 15 homes pay money instead, not included here)", 30, 15], ["Inner area", 0]),
+    source: "Blackpool Core Strategy, policy CS14, in its July 2023 guide",
     url: "https://www.blackpool.gov.uk/Residents/Planning-environment-and-community/Planning/Planning-policy/Blackpool-local-plan/Supplementary-planning-documents-and-guidance/Affordable-housing.aspx",
   },
   // Not in: Burnley sets no share, it's agreed site by site on what the scheme can stand (policy HS2). Pendle (policy DM23,
