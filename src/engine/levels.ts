@@ -116,7 +116,8 @@ export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STAT
   const ats = lengths.map((long, i) => {
     const n = Math.max(1, Math.ceil(long / stationM));
     const even = Array.from({ length: n + 1 }, (_, k) => (k / n) * long);
-    const met = [...new Set([...joins, ...ends].flatMap((j) => (j?.road === i ? [j.at] : [])))];
+    // Two roads that meet this one at the same place share a station.
+    const met = [...joins, ...ends].flatMap((j) => (j?.road === i ? [j.at] : [])).filter((m, k, all) => all.findIndex((o) => Math.abs(o - m) < 0.05) === k);
     return [...even.filter((at, k) => k === 0 || !met.some((m) => Math.abs(m - at) < 0.3)), ...met.filter((m) => m > 0)].sort((a, b) => a - b);
   });
   const raw = ats.map((list, i) =>
@@ -143,7 +144,7 @@ export function roadLevels(paths: BNGPoint[][], ground: Heights, stationM = STAT
     if (!j) smooth[i][0] = raw[i][0].z;
   });
 
-  const spot = (j: { road: number; at: number } | null) => (j ? Math.max(0, ats[j.road].indexOf(j.at)) : -1);
+  const spot = (j: { road: number; at: number } | null) => (j ? ats[j.road].reduce((best, at, k, all) => (Math.abs(at - j.at) < Math.abs(all[best] - j.at) ? k : best), 0) : -1);
   const [starts, finishes] = [joins.map(spot), ends.map(spot)];
   /** Lets every place pull down those it's joined to, until none is more than `slope` a metre above another. Roads that branch need one go. A way round needs a few. */
   const settle = (lower: (i: number, k: number, v: number) => void, now: (i: number, k: number) => number, slope: number) => {

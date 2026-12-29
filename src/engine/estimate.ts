@@ -8,8 +8,8 @@
 
 import * as rules from "./rules";
 import { greenNeededM2 } from "./openSpace";
-import { BAY, BAY_WITH_PAVEMENT_M2 } from "./turningBay";
-import { deadEnds, streetsThatStop, type PlacementRules } from "./userRoads";
+import { backFor, BAY, BAY_WITH_PAVEMENT_M2 } from "./turningBay";
+import { deadEnds, deadEndsPaidFor, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 const FRONT = rules.ROAD_WIDTH_M / 2 + rules.PAVEMENT_WIDTH_M;
@@ -40,6 +40,7 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, cost: RoadCos
   const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
   const [wide, tall] = [Math.max(...xs) - x0, Math.max(...ys) - y0];
   const cell = wide * tall > 12000 ? 2 : 1;
+  const backM = backFor(plot.widthM);
   const w = Math.ceil(wide / cell) + 1;
   const h = Math.ceil(tall / cell) + 1;
   const ground = new Uint8Array(w * h).fill(BARRED);
@@ -107,7 +108,7 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, cost: RoadCos
       if (turning[r]) {
         const end = path[path.length - 1];
         // The side it goes on is the one that's on the site, or the left.
-        const c: BNGPoint = [end[0] - d[0] * BAY, end[1] - d[1] * BAY];
+        const c: BNGPoint = [end[0] - d[0] * backM, end[1] - d[1] * backM];
         const n = [1, -1].map((s): BNGPoint => [-d[1] * s, d[0] * s]).find((v) => free(c[0] + v[0] * BAY, c[1] + v[1] * BAY)) ?? [-d[1], d[0]];
         heads.push({ c, d, n });
         for (let a = -FRONT + cell / 2; a < FRONT; a += cell) for (let b = FRONT; b < BAY + rules.PAVEMENT_WIDTH_M; b += cell) bar(c[0] + d[0] * a + n[0] * b, c[1] + d[1] * a + n[1] * b);
@@ -195,7 +196,7 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, cost: RoadCos
     const openM2 = rule.openSpace.siteM2 - pavedM2 - homes * plotM2;
     const short = Math.max(rule.openSpace.leastOpenM2, green(homes)) - openM2;
     if (short > 0) homes -= short / plotM2;
-    return homes - cost.perM * roadM - cost.bay * heads.length - cost.deadEnd * Math.max(0, streetsThatStop(sideRoads, paths) - 1);
+    return homes - cost.perM * roadM - cost.bay * heads.length - cost.deadEnd * deadEndsPaidFor(sideRoads, paths);
   };
 
   /** How many squares in each direction must be free for a spot to be worth a road. */

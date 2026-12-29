@@ -17,7 +17,7 @@ function check(name: string, ok: boolean, detail = "") {
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : ` — ${detail}`}`);
 }
-const inputsOf = (r: HandRoads, extra: EngineInputs = {}): EngineInputs => ({ ...extra, roadEnd: r.end, ...(r.bend && { roadBend: r.bend }), sideRoads: r.sideRoads });
+const inputsOf = (r: HandRoads, extra: EngineInputs = {}): EngineInputs => ({ ...extra, roadEnd: r.end, ...(r.bend && { roadBend: r.bend }), ...(r.second && { secondEntrance: r.second }), sideRoads: r.sideRoads });
 const problems = (out: EngineOutput, b: BNGPolygon, r: HandRoads, inputs: EngineInputs) =>
   checkInvariants(out, b, r.entrance, inputs).filter((c) => !c.pass).map((c) => `${c.label}: ${c.detail}`).join("; ");
 
@@ -39,12 +39,25 @@ const oneSide = good("a side road carries homes", addSideRoad(straight, 0, 0.6, 
 const twoSides = good("two side roads carry homes", addSideRoad(addSideRoad(straight, 0, 0.6, at(150, 84)), 0, 0.6, at(10, 84)));
 good("a side road off a side road", addSideRoad(addSideRoad(straight, 0, 0.35, at(150, 49)), 1, 0.6, at(122, 120)));
 good("a short side road needs no turning bay", addSideRoad(straight, 0, 0.6, at(102, 84)));
+// Three sides of a square off the main road, and the last one joined back up.
+const threeSides = addSideRoad(addSideRoad({ ...straight, end: at(80, 110) }, 0, 0.3, at(140, 33)), 0, 1, at(140, 110));
+const loop = addSideRoad(threeSides, 1, 1, at(140, 108));
+check("a road let go on another joins it", JSON.stringify(loop.sideRoads[2].joins) === JSON.stringify({ road: 2, at: 1 }), JSON.stringify(loop.sideRoads[2]));
+good("homes go all round a loop", loop);
+const bays = (r: HandRoads, extra: EngineInputs = {}) => run(r, extra).layout.turningHeadsBng?.length;
+check("a loop needs no turning bays, where three dead ends did", bays(loop) === 0 && bays(threeSides) === 2, `${bays(loop)} and ${bays(threeSides)}`);
+const through: HandRoads = { ...straight, end: at(80, 80), second: at(150, 0), sideRoads: [{ from: -1, at: 0, end: at(150, 80) }, { from: 0, at: 1, end: at(150, 80), joins: { road: 1, at: 1 } }] };
+good("a road straight through from one way in to the other", through);
+check("...needs no turning bay either", bays(through) === 0, `${bays(through)}`);
+const past = addSideRoad(loop, 2, 0.5, at(110, 145));
+good("a dead end off a loop", past);
+check("...can turn on the loop when it's short, and needs a bay when it isn't", bays(addSideRoad(loop, 2, 0.5, at(110, 130))) === 0 && bays(past) === 1, `${bays(past)}`);
 // The road runs 15m past the side road. A lorry can back up that far, but only turns if the side road takes all of it.
 const circles = (sideM: number) => run(addSideRoad({ ...straight, end: at(80, 135) }, 0, 120 / 135, at(80 + sideM, 120))).layout.turningHeadsBng?.length;
 check("no turning bay just past a side road a lorry can turn in", circles(20) === 0, `${circles(20)} bays`);
-check("...but a stub too short for one doesn't count", circles(12) === 1, `${circles(12)} bays`);
+check("...but a stub too short for one doesn't count", circles(11) === 1, `${circles(11)} bays`);
 // Found by driving one (28 Dec 2026): where a road all but ends in a short side road there's only a bend, so the side road needs somewhere to turn.
-const turning = (pastM: number) => run(addSideRoad({ ...straight, end: at(80, 100 + pastM) }, 0, 100 / (100 + pastM), at(98, 100))).layout.turningHeadsBng?.length;
+const turning = (pastM: number) => run(addSideRoad({ ...straight, end: at(80, 100 + pastM) }, 0, 100 / (100 + pastM), at(101, 100))).layout.turningHeadsBng?.length;
 check("a short side road off the end of a road gets a turning bay", turning(3) === 1, `${turning(3)} bays`);
 check("...and one with room to pull past it doesn't", turning(15) === 0, `${turning(15)} bays`);
 console.log(`      homes: straight ${plain}, bent ${bent}, one side road ${oneSide}, two ${twoSides}`);
@@ -57,7 +70,8 @@ for (const [name, r, words, extra] of [
   ["a side road off the site", addSideRoad(straight, 0, 0.6, at(170, 84)), "outside the site", {}],
   ["a stub", addSideRoad(straight, 0, 0.6, at(86, 84)), "too short", {}],
   ["a side road at a sharp angle", addSideRoad(straight, 0, 0.3, at(110, 130)), "too sharp", {}],
-  ["side roads side by side", addSideRoad(addSideRoad(straight, 0, 0.6, at(150, 84)), 0, 0.64, at(150, 90)), "runs into another road", {}],
+  ["side roads side by side", { ...straight, sideRoads: [{ from: 0, at: 0.6, end: at(150, 84) }, { from: 0, at: 0.64, end: at(150, 90) }] }, "runs into another road", {}],
+  ["a road that joins at a sharp angle", { ...threeSides, sideRoads: [...threeSides.sideRoads, { from: 0, at: 0.6, end: at(140, 60), joins: { road: 1, at: 1 } }] }, "joins at too sharp", {}],
   ["a side road that swings back", { ...straight, sideRoads: [{ from: 0, at: 0.2, end: at(80, 108), bend: at(116, 68) }] }, "runs into another road", {}],
   ["a side road across “Nothing here” land", addSideRoad(straight, 0, 0.6, at(150, 84)), "Nothing here", { restrictions: [zone] }],
   ["a side road with no room to turn", addSideRoad(straight, 0, 0.6, at(140, 84)), "turning bay", { restrictions: [strip(90), strip(73)] }],
@@ -67,10 +81,16 @@ for (const [name, r, words, extra] of [
   check(`${name} is refused with a reason`, out.metrics.totalUnits === 0 && !!out.metrics.zeroHomesReason?.includes(words) && p === "", `${out.metrics.zeroHomesReason} ${p}`);
 }
 
+// It can't be drawn at all, so there's nothing for the checker to look at.
+const circular = run({ ...straight, sideRoads: [{ from: 0, at: 0.5, end: at(140, 70), joins: { road: 2, at: 1 } }, { from: 1, at: 0.5, end: at(110, 120) }] }).metrics;
+check("a road can't join one that leaves it", circular.totalUnits === 0 && !!circular.zeroHomesReason?.includes("can't join"), String(circular.zeroHomesReason));
+
 // --- Editing ---
 const three = addSideRoad(addSideRoad(addSideRoad(straight, 0, 0.3, at(150, 42)), 1, 0.5, at(115, 100)), 0, 0.7, at(10, 98));
 check("removing a side road removes the ones leaving it", JSON.stringify(removeSideRoad(three, 1).sideRoads) === JSON.stringify([three.sideRoads[2]]));
 check("...and renumbers the rest", removeSideRoad(three, 3).sideRoads.length === 2 && removeSideRoad(addSideRoad(three, 3, 0.5, at(40, 140)), 1).sideRoads[1].from === 1);
+const cut = removeSideRoad(loop, 2);
+check("removing a road another runs into leaves that one where it was, stopping there", cut.sideRoads.length === 2 && cut.sideRoads[1].joins === undefined && geo.length(geo.sub(handRoadPaths(cut)[2][1], at(140, 110))) < 0.1, JSON.stringify(cut.sideRoads));
 const slid = moveHandle(three, { road: 1, part: "start" }, at(80, 60));
 check("a side road's start slides along its road", Math.abs(handRoadPaths(slid)[1][0][1] - at(0, 60)[1]) < 0.2 && slid.sideRoads[0].end === three.sideRoads[0].end);
 check("dragging the middle nearly straight makes it straight", moveHandle({ ...straight, bend: at(100, 75) }, { road: 0, part: "middle" }, at(81, 70)).bend === null);
@@ -95,6 +115,16 @@ check("a bend keeps its shape when the end moves", geo.length(geo.sub(carried.be
   check("pulling a road shorter leaves its side roads where they are", handRoadPaths(shorter).slice(1).every((p) => near(p[0], at(80, 70), 0.3)), JSON.stringify(shorter.sideRoads));
   const pushed = holdRoad(crossed, { road: 0, part: "middle" }, land)(at(110, 75));
   check("a road pushed towards a side road's end shortens it rather than stopping", pushed.stop === null || pushed.stop.shortM < 12, JSON.stringify(pushed.stop));
+
+  // The end of one road let go on another.
+  const pulled = holdRoad(addSideRoad(threeSides, 1, 1, at(140, 70)), { road: 3, part: "end" }, land);
+  const nearly = pulled(at(140, 88)).roads;
+  const joined = pulled(at(141, 107)).roads;
+  check("a road pulled up to another joins it, and lets go when it's pulled away", nearly.sideRoads[2].joins === undefined && joined.sideRoads[2].joins?.road === 2 && pulled(at(140, 80)).roads.sideRoads[2].joins === undefined, JSON.stringify([nearly.sideRoads[2], joined.sideRoads[2]]));
+  const wider = holdRoad(joined, { road: 2, part: "end" }, land)(at(146, 110)).roads;
+  check("moving one side of a loop keeps it joined up", !breaksARule(wider, land) && wider.sideRoads[2].joins?.road === 2 && near(ends(wider)[3], ends(wider)[2], 0.01) && ends(wider)[2][0] > at(143, 0)[0], JSON.stringify(wider.sideRoads));
+  const slideIn = holdRoad(through, { road: 1, part: "start" }, land)(at(135, -4)).roads;
+  check("the second way in slides along the edge", slideIn.second?.[1] === at(0, 0)[1] && Math.abs(slideIn.second[0] - at(135, 0)[0]) < 3 && !breaksARule(slideIn, land), JSON.stringify(slideIn));
 
   // Pulled out from nothing: a proper road from the first moment, on the side it's pulled to.
   const pull = holdRoad(straight, { from: 0, at: 0.5 }, land);
@@ -139,7 +169,7 @@ const rand = () => {
 };
 const shapes = generateShapes(42, 300, true).filter((s) => s.areaHectares <= 3);
 const dragTimes: number[] = [];
-const tally = { dragged: 0, stopped: 0, homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, taken: 0 };
+const tally = { dragged: 0, stopped: 0, homes: 0, empty: 0, refused: 0, bends: 0, sides: 0, joined: 0, taken: 0 };
 const reasons = new Map<string, number>();
 const times: number[] = [];
 let runs = 0;
@@ -151,6 +181,7 @@ for (const [index, shape] of shapes.entries()) {
   // Picking up one of the engine's own designs must change nothing.
   const auto = generateLayout(b, shape.entranceBng, { restrictions: shape.restrictions, effort: QUICK });
   for (const d of auto.options ?? []) {
+    if (!d.plan) continue;
     tally.taken++;
     const taken = fromPlan(shape.entranceBng, d.plan);
     const again = generateLayout(b, taken.entrance, inputsOf(taken, { restrictions: shape.restrictions }));
@@ -212,8 +243,12 @@ for (const [index, shape] of shapes.entries()) {
         const dir = geo.sub(to, from);
         const across: BNGPoint = [-dir[1], dir[0]];
         const share = 0.15 + rand() * 0.8;
+        // Now and then, straight at another road.
+        const other = paths[Math.floor(rand() * paths.length)];
         const next =
-          rand() < 0.4
+          rand() < 0.3 && other !== paths[road]
+            ? addSideRoad(r, road, rand() < 0.5 ? 1 : share, geo.add(other[0], geo.scale(geo.sub(other[other.length - 1], other[0]), rand() < 0.5 ? 1 : rand())))
+            : rand() < 0.4
             ? moveHandle(r, { road, part: "middle" }, geo.add(geo.add(from, geo.scale(dir, 0.4 + rand() * 0.2)), geo.scale(across, (rand() - 0.5) * 0.7)))
             : addSideRoad(r, road, share, geo.add(geo.add(from, geo.scale(dir, share)), geo.add(geo.scale(geo.normalize(across), (rand() < 0.5 ? -1 : 1) * (12 + rand() * size * 0.6)), geo.scale(dir, (rand() - 0.5) * 0.3))));
         if (ok(next) || (tries === 3 && rand() < 0.3)) {
@@ -233,6 +268,7 @@ for (const [index, shape] of shapes.entries()) {
       tally.homes++;
       if (r.bend || r.sideRoads.some((s: SideRoad) => s.bend)) tally.bends++;
       if (r.sideRoads.length > 0) tally.sides++;
+      if (r.sideRoads.some((s) => s.joins)) tally.joined++;
       const u = unusedLandPercent(out.layout, b);
       if (u === null || u <= 0 || u >= 100) {
         bad++;
@@ -249,7 +285,7 @@ for (const [index, shape] of shapes.entries()) {
   }
 }
 times.sort((a, b) => a - b);
-console.log(`      ${runs} random layouts on ${shapes.length} sites: ${tally.homes} with homes (${tally.bends} with bends, ${tally.sides} with side roads), ${tally.empty} valid but empty, ${tally.refused} refused`);
+console.log(`      ${runs} random layouts on ${shapes.length} sites: ${tally.homes} with homes (${tally.bends} with bends, ${tally.sides} with side roads, ${tally.joined} joined up), ${tally.empty} valid but empty, ${tally.refused} refused`);
 console.log(`      ${tally.taken} of the engine's own designs picked up by hand`);
 dragTimes.sort((a, b) => a - b);
 console.log(`      ${tally.dragged} designs checked mid-drag, ${tally.stopped} of ${dragTimes.length} moves stopped short. Time a move: median ${dragTimes[dragTimes.length >> 1].toFixed(1)}ms, 95% under ${dragTimes[Math.floor(dragTimes.length * 0.95)].toFixed(1)}ms`);

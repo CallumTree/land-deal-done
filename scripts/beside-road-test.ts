@@ -114,6 +114,16 @@ test("homes face outwards only along the streets", () => {
   console.log(`      ${none.homes} homes with no street outside, ${top.homes} with one along the top`);
 });
 
+test("where a road would earn less than it costs, the homes it would bring are still offered", () => {
+  const strip = [at(0, 0), at(46, 0), at(46, 190), at(0, 190)];
+  const out = generateLayout(strip, at(23, 0), { mix: { "3-bed-bungalow": 1 }, garages: true, effort: QUICK });
+  const [first, more] = out.options!;
+  assert.deepEqual([first.plan, first.homes, first.roadM, out.layout.roads.length], [null, out.metrics.totalUnits, 0, 0]);
+  assert.equal(more.label, "Most homes");
+  assert.ok(more.homes > first.homes + 1 && more.plan);
+  assert.equal(generateLayout(strip, at(23, 0), { mix: { "3-bed-bungalow": 1 }, garages: true, ...more.plan }).metrics.totalUnits, more.homes);
+});
+
 test("areas asked for are whole squares, and nothing else is accepted", () => {
   assert.equal(areaRound(site), "199900,199900,200200,200200");
   assert.deepEqual(readArea(areaRound(site)), [199900, 199900, 200200, 200200]);

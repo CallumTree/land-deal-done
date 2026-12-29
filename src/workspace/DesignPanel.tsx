@@ -63,10 +63,10 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
                   onClick={() => s.chooseDesign(d)}
                   className={`rounded-md border p-2 text-left transition-colors ${d.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
                 >
-                  <RoadsSvg boundary={d.boundary} roads={handRoadPaths(fromPlan(d.entrance, d.plan))} palette={palette} className="mb-2 h-16 w-full" />
+                  <RoadsSvg boundary={d.boundary} roads={d.plan ? handRoadPaths(fromPlan(d.entrance, d.plan)) : []} palette={palette} className="mb-2 h-16 w-full" />
                   <span className="block leading-tight font-medium">{d.label}</span>
                   <span className="block text-ink-2">{d.homes} homes</span>
-                  <span className="block text-ink-2">{Math.round(d.roadM)} m of road</span>
+                  <span className="block text-ink-2">{d.plan ? `${Math.round(d.roadM)} m of road` : "No new road"}</span>
                 </button>
               ))}
             </div>
@@ -83,7 +83,7 @@ export function DesignPanel({ s, showing, onLeave, onLevels }: { s: Site; showin
           </p>
           {s.secondWayIn.possible && !s.roadsAreTheirs && (
             <div className="mt-2">
-              <Switch checked={!s.site.oneWayIn} onChange={(v) => s.edit({ oneWayIn: !v })} label="Two ways in" note={s.secondWayIn.used || s.site.oneWayIn ? "Through from one road to another. The council’s highways officer has to agree the second" : "Not needed on this design, but it would be used if it helped"} />
+              <Switch checked={!s.site.oneWayIn} onChange={(v) => s.edit({ oneWayIn: !v })} label="Two ways in" note={s.secondWayIn.through || s.site.oneWayIn ? "Through from one road to another. The council’s highways officer has to agree the second" : s.secondWayIn.used ? "In from two roads. The council’s highways officer has to agree the second" : "Not needed on this design. Used wherever it helps"} />
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2">

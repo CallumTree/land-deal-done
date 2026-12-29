@@ -262,24 +262,6 @@ await test("a rule says its number, and the tape measure goes to the tightest sp
   assert.equal(await scale(), wide, "the map didn't come back");
 });
 
-await test("the bin lorry goes round, comes back and says how many moves; a better design waits until it's done", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await settled(page);
-  const fit = await homes(page);
-  await page.getByRole("button", { name: "Send a bin lorry round" }).click();
-  await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
-  assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
-  await page.getByText("A bin lorry gets in, round and out, turning in 3 moves").waitFor({ timeout: 40_000 });
-  assert.equal(await homes(page), fit);
-  assert.match(await page.getByRole("button", { name: /Met Bin lorry/ }).innerText(), /3 moves/);
-  await page.getByRole("button", { name: "Again" }).click();
-  await page.getByText("The bin lorry is on its round").waitFor();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.waitForTimeout(100);
-  assert.equal(await answering(page), 0);
-});
-
 await test("a change says what it was worth, and a better design turning up doesn't", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
   await designed(page);
@@ -351,6 +333,27 @@ await test("homes face the road outside where there is one", async (page) => {
   await page.getByText("Wherever one runs along the red line").waitFor();
   assert.equal(await page.getByText(/short of a road/).count(), 0);
 }, { roads: [across(210904)] });
+
+await test("a road on both sides: the roads can run through, and that can be turned off", async (page) => {
+  const { corner } = await drawSite(page);
+  await page.mouse.click(...corner(0));
+  await designed(page);
+  await settled(page);
+  const line = async (label: string) => (await page.locator("dl", { hasText: "Ways in" }).innerText()).match(new RegExp(`${label}\\s+(\\S+)`))![1];
+  const two = page.getByRole("switch", { name: "Two ways in" });
+  assert.equal(await two.getAttribute("aria-checked"), "true");
+  assert.equal(await line("Ways in"), "2");
+  assert.equal(await line("Dead ends"), "None");
+  await two.click();
+  await designed(page);
+  await settled(page);
+  assert.equal(await line("Ways in"), "1");
+  assert.equal(await two.getAttribute("aria-checked"), "false");
+  assert.ok((await homes(page)) > 0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await settled(page);
+  assert.equal(await two.getAttribute("aria-checked"), "true");
+}, { roads: [across(210904), across(211002)] });
 
 await test("no road against the land: homes don't face out, and it says the way in stops short", async (page) => {
   const { corner } = await drawSite(page);
@@ -742,10 +745,6 @@ await test("somebody who has asked for less movement gets the design straight aw
   await designed(page);
   assert.equal(await page.evaluate(() => document.querySelector("[data-rolling]") !== null), false);
   assert.ok((await homes(page)) > 0);
-  // The bin lorry has already been.
-  await page.getByRole("button", { name: "Send a bin lorry round" }).click();
-  await page.getByText("Working out every turn").waitFor({ state: "detached", timeout: 30_000 });
-  await page.getByRole("button", { name: "Again" }).waitFor({ timeout: 1500 });
 });
 
 await test("a browser that can't draw 3D says so and carries on", async (page) => {

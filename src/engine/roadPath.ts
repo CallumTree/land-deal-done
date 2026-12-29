@@ -118,19 +118,24 @@ export function tightestRadius(path: BNGPoint[]): number {
 /** `SideRoad.from` for the road that starts at the second entrance rather than off another road. */
 export const SECOND_ENTRANCE = -1;
 
+/** Whether road `road` depends on road `on` for where it is: leaves it or runs into it, directly or by way of others. */
+export function dependsOn(sideRoads: SideRoad[], road: number, on: number, seen = new Set<number>()): boolean {
+  const s = sideRoads[road - 1];
+  if (!s || seen.has(road)) return false;
+  seen.add(road);
+  return [s.from, s.joins?.road ?? 0].some((r) => r === on || (r > 0 && dependsOn(sideRoads, r, on, seen)));
+}
+
 /** Centrelines of the main road (first) and every side road, in order. */
 export function layRoads(entrance: BNGPoint, end: BNGPoint, bend: BNGPoint | null | undefined, sideRoads: SideRoad[] = [], secondEntrance?: BNGPoint): BNGPoint[][] {
   const paths: BNGPoint[][] = [roadPath(entrance, end, bend)];
   const on = (road: number, at: number) => pathAt(lay(road), at * pathLength(lay(road))).point;
   // A road that runs into a later one has to wait for it, so each is laid when it's first needed.
-  const laying = new Set<number>();
   const lay = (road: number): BNGPoint[] => {
     const side = sideRoads[road - 1];
     if (paths[road] || !side) return paths[road] ?? paths[0];
-    laying.add(road);
     const start = side.from === SECOND_ENTRANCE && secondEntrance ? secondEntrance : on(Math.max(0, side.from), side.at);
-    const far = side.joins && !laying.has(side.joins.road) ? on(side.joins.road, side.joins.at) : side.end;
-    laying.delete(road);
+    const far = side.joins && side.joins.road !== road && !dependsOn(sideRoads, side.joins.road, road) ? on(side.joins.road, side.joins.at) : side.end;
     return (paths[road] = roadPath(start, far, side.bend));
   };
   for (let i = 1; i <= sideRoads.length; i++) lay(i);

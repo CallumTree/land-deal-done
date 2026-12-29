@@ -90,7 +90,7 @@ for (const deg of [0, 17, 45, 90, 133]) {
   // Everywhere the engine puts a turning bay: either side of the road, 12m from its end or a little further back.
   const road: BNGPoint[] = [[0, 0], [0, 70]];
   const places = baysOn(road);
-  assert.equal(places.length, 4);
+  assert.equal(places.length, 6);
   for (const bay of places) {
     const l = { ...layoutOf(road.map(turn)), turningHeadsBng: [bay.map(turn)] };
     assert.deepEqual(movesOf(l), [3], `turned ${deg}°, a bay at ${bay[2]}`);

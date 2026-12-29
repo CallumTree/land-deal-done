@@ -225,7 +225,11 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       seen[a] = 1;
       while (todo.length > 0) {
         const at = todo.pop()!;
-        for (const b of next[at]) if (!seen[b] && !(at === a && b === a + 1) && !(at === a + 1 && b === a)) (seen[b] = 1), todo.push(b);
+        for (const b of next[at]) {
+          if (seen[b] || (at === a && b === a + 1) || (at === a + 1 && b === a)) continue;
+          seen[b] = 1;
+          todo.push(b);
+        }
       }
       known.set(a, seen[a + 1] === 1);
       return seen[a + 1] === 1;
@@ -287,7 +291,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     // On a corner either edge may be the access, but only one of them: both kerbs are judged against the same one.
     let latest = 0; // how far in the slower kerb gets before it is on site
     // A quarter of a metre sideways into the land next door is within the accuracy of any map, so it may be refused but needn't be.
-    const outsideFrom = (edge: BNGPoint[] | null, slackM: number) => {
+    // The engine measures the mouth along the kerb, this along the centreline. On a bend the inner kerb is up to a seventh shorter.
+    const outsideFrom = (edge: BNGPoint[] | null, slackM: number, mouthM = rules.ROAD_WIDTH_M) => {
       let outside = 0;
       for (const x of [-HALF, 0, HALF]) {
         let entered = false;
@@ -298,7 +303,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
           const inside = geo.pointInPolygon(q, boundary);
           if (inside && !entered) latest = Math.max(latest, along);
           entered ||= inside;
-          run = inside || (!entered && along <= rules.ROAD_WIDTH_M && edge && acrossAccess(q, edge, slackM)) ? 0 : run + 0.1;
+          run = inside || (!entered && along <= mouthM && edge && acrossAccess(q, edge, slackM)) ? 0 : run + 0.1;
           outside = Math.max(outside, run);
         }
         if (!entered) outside = Infinity;
@@ -306,7 +311,7 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
       return outside;
     };
     const outside = Math.min(...(access.length > 0 ? access : [null]).map((e) => outsideFrom(e, 0.05)));
-    const surelyOutside = Math.min(...(access.length > 0 ? access : [null]).map((e) => outsideFrom(e, 0.26)));
+    const surelyOutside = Math.min(...(access.length > 0 ? access : [null]).map((e) => outsideFrom(e, 0.26, rules.ROAD_WIDTH_M * 1.16)));
     // Where a bend is drawn in short straights, the outer kerb goes furthest at the joints, which the walk steps past.
     const joints = segments(line).slice(1).some(([p, b], k) => {
       const [u, v] = [geo.normalize(geo.sub(p, line[k])), geo.normalize(geo.sub(b, p))];
@@ -383,8 +388,9 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
     if (deadEndM(i) > BACK_UP_M + HALF) {
       let found = false;
       const fromEnd = walk([...line].reverse(), 0.25).map((a) => ({ ...a, dir: geo.scale(a.dir, -1) }));
-      for (const a of fromEnd) {
-        if (a.along < BAY - 0.01 || a.along > BACK_UP_M || lengthM - a.along < HALF) continue;
+      for (let m = BAY; m <= BACK_UP_M && lengthM - m >= HALF - 0.01; m += 0.25) {
+        const last = fromEnd.reduce((best, x) => (x.along <= m + 1e-9 ? x : best));
+        const a = { dir: last.dir, p: geo.sub(last.p, geo.scale(last.dir, m - last.along)) };
         for (const x of [1, -1]) {
           const spot = (along: number, across: number): BNGPoint => [a.p[0] + a.dir[0] * along - a.dir[1] * across * x, a.p[1] + a.dir[1] * along + a.dir[0] * across * x];
           // Ten centimetres less all round: the engine may only just have fitted one, on a bend measured from the other end.
@@ -423,7 +429,8 @@ export function checkRoadLayout(output: EngineOutput, boundary: BNGPolygon, entr
   });
   heads.forEach((h, k) => {
     if (Math.abs(geo.area(h) - BAY * 2 * HALF) > 0.01 || Math.abs(dist(h[0], h[1]) - 2 * HALF) > 0.01) bayProblem = "A turning bay is the wrong size.";
-    if (bayOn[k].offM > 0.01 || bayOn[k].square > 0.1) bayProblem = "A turning bay isn't square to its road.";
+    // A bend is drawn in short straights, up to 7 degrees from one to the next.
+    if (bayOn[k].offM > 0.01 || bayOn[k].square > 0.15) bayProblem = "A turning bay isn't square to its road.";
     if (!geo.convexPolygonFullyInside(h, boundary)) bayProblem = "A turning bay leaves the site.";
     if (ctx.nothingHere.some((z) => geo.convexPolygonsOverlap(h, z))) bayProblem = 'A turning bay is on "Nothing here" land.';
     if (lines.some((l, i) => i !== bayOn[k].i && corridor(l).some((c) => geo.convexPolygonsOverlap(c, h)))) bayProblem = "A turning bay runs into another road.";

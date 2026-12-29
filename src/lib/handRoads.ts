@@ -2,7 +2,7 @@
 // move roads in exactly the same way.
 
 import * as geo from "@/engine/geometry";
-import { layRoads, nearestOnPath, pathAt, pathLength, SECOND_ENTRANCE } from "@/engine/roadPath";
+import { dependsOn, layRoads, nearestOnPath, pathAt, pathLength, SECOND_ENTRANCE } from "@/engine/roadPath";
 import { PAST_JUNCTION_M } from "@/engine/rules";
 import type { BNGPoint, RoadPlan, SideRoad } from "@/engine/types";
 
@@ -34,12 +34,6 @@ export function handRoadPaths(r: HandRoads): BNGPoint[][] {
 
 /** Let go this near another road, a road's end joins it. */
 export const JOIN_WITHIN_M = 7;
-
-/** Whether road `road` depends on road `on`: leaves it or runs into it, directly or by way of others. */
-export const dependsOn = (sideRoads: SideRoad[], road: number, on: number): boolean => {
-  const s = sideRoads[road - 1];
-  return s !== undefined && [s.from, s.joins?.road ?? 0].some((r) => r === on || (r > 0 && dependsOn(sideRoads, r, on)));
-};
 
 /** The road the end of side road `road` would join if it was let go at `p`, or null. Not the one it leaves, nor any that depend on it. */
 function joinAt(sideRoads: SideRoad[], paths: BNGPoint[][], road: number, from: number, p: BNGPoint): SideRoad["joins"] | null {
@@ -97,7 +91,7 @@ export function moveHandle(base: HandRoads, { road, part }: RoadHandle, p: BNGPo
       const second = snap(p);
       return withEnds({ ...base, second, sideRoads: base.sideRoads.map((s, i) => (i === road - 1 && s.bend ? { ...s, bend: carryBend(s.bend, [start, end], [second, end]) } : s)) });
     }
-    const { joins: _, ...free } = side;
+    const free: SideRoad = { ...side, joins: undefined };
     const joins = part === "end" ? joinAt(base.sideRoads, before, road, side.from, p) : null;
     const moved: SideRoad =
       part === "end"

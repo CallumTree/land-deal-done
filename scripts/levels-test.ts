@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { generateLayout, geo } from "../src/engine";
 import { heightAt, type Ground } from "../src/engine/ground";
-import { guessGroundworks, levelsOf, roughGroundworks, groundworksCost, type Heights, type Levels } from "../src/engine/levels";
+import { guessGroundworks, levelsOf, roughGroundworks, groundworksCost, type Heights, type Levels, roadLevels, STEEPEST_ROAD } from "../src/engine/levels";
 import { distanceToPath } from "../src/engine/roadPath";
 import type { BNGPoint, BNGPolygon, LayoutResult } from "../src/engine/types";
 import { spread } from "../src/lib/ground/server";
@@ -163,6 +163,27 @@ test("England's survey tiles are named and split the way Ordnance Survey does it
   assert.deepEqual(four.map((t) => t.tile.name).sort(), ["SE01ne", "SE01nw", "SE01se", "SE01sw"]);
   assert.equal(four.reduce((sum, t) => sum + (t.e - t.w) * (t.n - t.s), 0), 200 * 400, "the parts don't make up the box");
   assert.equal(tilesOver(400000, 415000, 405000, 420000).length, 1);
+});
+
+test("roads that join up meet at the same level, on ground that rises and falls", () => {
+  const lumpy = ([x, y]: BNGPoint) => 6 * Math.sin((x - 200000) / 23) + 5 * Math.cos((y - 200000) / 31) + (x - 200000) * 0.04;
+  const p = (x: number, y: number): BNGPoint => [200000 + x, 200000 + y];
+  const loop = [[p(80, 0), p(80, 110)], [p(80, 33), p(140, 33)], [p(80, 110), p(140, 110)], [p(140, 33), p(140, 110)]];
+  // From one way in to another, the second one meeting the first partway along.
+  const through = [[p(20, 0), p(20, 120)], [p(130, 0), p(130, 60)], [p(130, 60), p(20, 60)]];
+  for (const paths of [loop, through]) {
+    const levels = roadLevels(paths, lumpy);
+    levels.forEach(({ stations, steepest }, i) => {
+      assert.ok(steepest <= STEEPEST_ROAD + 1e-9, `road ${i + 1} is ${(steepest * 100).toFixed(1)}%`);
+      for (const at of [stations[0], stations[stations.length - 1]])
+        levels.forEach((other, j) => {
+          const met = j === i ? undefined : other.stations.find((s) => geo.length(geo.sub(s.p, at.p)) < 0.01);
+          if (met) assert.ok(Math.abs(met.z - at.z) < 1e-6, `roads ${i + 1} and ${j + 1} meet ${Math.abs(met.z - at.z).toFixed(2)}m apart`);
+        });
+    });
+  }
+  const last = roadLevels(loop, lumpy)[3].stations;
+  assert.ok(roadLevels(loop, lumpy)[2].stations.some((s) => geo.length(geo.sub(s.p, last[last.length - 1].p)) < 0.01), "the last side of the loop doesn't reach the others");
 });
 
 test("the steeper the ground, the more it costs, whichever way it's worked out", () => {

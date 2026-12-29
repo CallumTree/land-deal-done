@@ -159,8 +159,9 @@ export function roomInMix(plan: MixPlan, type: HouseTypeId, homes: { houseType: 
   const shares = plan.shares.filter((g) => !leftOut.includes(g));
   const g = shares.find((s) => s.types.includes(type));
   if (!g) return 0;
-  // What's left out may have had its homes already: bungalows go in first.
-  const rest = total - leftOut.reduce((sum, s) => sum + countOf(s, homes), 0);
+  // What's left out may have had its homes already: bungalows go in first. Where those came to less than their share,
+  // nothing else makes up the difference. Where none fit at all, the rest has the whole site.
+  const rest = total - leftOut.reduce((sum, s) => (countOf(s, homes) > 0 ? sum + Math.max(countOf(s, homes), s.share * total) : sum), 0);
   return Math.ceil((g.share / shares.reduce((sum, s) => sum + s.share, 0)) * rest) + 1 - countOf(g, homes);
 }
 

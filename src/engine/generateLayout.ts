@@ -10,7 +10,8 @@
 
 import { finalize } from "./appraisal";
 import { clearanceMap } from "./clearance";
-import { designRoads, type RoadDesign } from "./designer";
+import { averagePlot } from "./estimate";
+import { designRoads, type Designed, type RoadDesign } from "./designer";
 import { followRoads } from "./followRoads";
 import * as geo from "./geometry";
 import { heightAt } from "./ground";
@@ -190,11 +191,18 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
   const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front) ?? 0);
-  if (front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) return { ...finish(front, [], "frontage-ribbon"), score: frontScore };
+  const toOption = (d: Designed): DesignOption => ({ label: d.label, homes: d.homes, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) });
+  if (front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) {
+    // A road would earn less than it costs, but say how many homes it would bring.
+    const most = designs.reduce<Designed | null>((a, d) => (d.homes > (a?.homes ?? front.homes.length + 1) ? d : a), null);
+    const plots = front.homes.reduce((sum, h) => sum + geo.area(h.plot), 0);
+    const options: DesignOption[] = [{ label: "Best value", homes: front.homes.length, roadM: 0, openPercent: (1 - plots / siteM2) * 100, plan: null }];
+    return { ...finish(front, [], "frontage-ribbon"), score: frontScore, ...(most && { options: [...options, { ...toOption(most), label: "Most homes" }] }) };
+  }
 
   if (designs.length === 0) return noRoom();
   const best = build(toPlan(designs[0].design), false, designs[0].arrangement);
-  const options = designs.map((d): DesignOption => ({ label: d.label, homes: d.homes, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) }));
+  const options = designs.map(toOption);
   return { ...best, options, score: designs[0].score };
 
   // ------------------------------------------------------ 3. the homes
@@ -202,7 +210,7 @@ export function generateLayout(boundary: BNGPolygon, entrance: BNGPoint, inputs:
     const sideRoads = plan.sideRoads ?? [];
     const worldPaths = layRoads(entrance, plan.roadEnd, plan.roadBend, sideRoads, plan.secondEntrance);
     const paths = worldPaths.map((p) => p.map(toLocal));
-    const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere, placing.onSite);
+    const { fault, headChoices } = checkRoads(paths, sideRoads, site, nothingHere, placing.onSite, { homeWidthM: averagePlot(placing).widthM });
     const roads: RoadSegment[] = worldPaths.map((centerlineBng, i) => ({
       id: `road-${i + 1}`,
       centerlineBng,

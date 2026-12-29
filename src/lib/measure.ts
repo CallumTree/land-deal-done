@@ -23,21 +23,6 @@ export interface Gap {
   b: BNGPoint;
   m: number;
 }
-/** The shortest line from one shape to another. Where they run side by side it's taken halfway along. */
-function between(p: BNGPolygon, q: BNGPolygon): Gap {
-  const all: Gap[] = [];
-  const add = (a: BNGPoint, b: BNGPoint) => all.push({ a, b, m: geo.length(geo.sub(b, a)) });
-  for (const [a, b] of sides(q)) for (const v of p) add(v, onto(v, a, b));
-  for (const [a, b] of sides(p)) for (const v of q) add(onto(v, a, b), v);
-  const m = Math.min(...all.map((g) => g.m));
-  const near = all.filter((g) => g.m < m + 0.02);
-  const half = (k: "a" | "b") => middle(near.map((g) => g[k]));
-  const mid = { a: half("a"), b: half("b") };
-  // Halfway between the ends of a level stretch is only on both shapes when it really is level.
-  const long = geo.length(geo.sub(mid.b, mid.a));
-  return Math.abs(long - m) < 0.03 ? { ...mid, m } : near[0];
-}
-
 /** The nearest two homes that back onto each other. Null when none do. */
 export function nearestBacks(layout: LayoutResult): (Gap & { homes: [string, string] }) | null {
   const all = layout.plots.map((p) => ({ id: p.id, f: frameOf(p), house: p.footprintBng }));

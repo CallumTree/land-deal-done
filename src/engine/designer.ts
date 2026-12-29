@@ -14,9 +14,9 @@ import * as rules from "./rules";
 import { HEAD_AS_ROAD_M } from "../rules/roadRates";
 import { averagePlot, estimator } from "./estimate";
 import { clipToSite } from "./clip";
-import { layRoads, nearestOnPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE } from "./roadPath";
+import { dependsOn, layRoads, nearestOnPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE } from "./roadPath";
 import { BAY_WITH_PAVEMENT_M2, LEAST_DEAD_END_M } from "./turningBay";
-import { checkRoads, deadEnds, MIN_SIDE_ROAD_M, placeHomes, streetsThatStop, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
+import { checkRoads, deadEnds, deadEndsPaidFor, MIN_SIDE_ROAD_M, placeHomes, type Arrangement, type Placement, type PlacementRules } from "./userRoads";
 import type { BNGPoint, BNGPolygon, SideRoad } from "./types";
 
 export interface RoadDesign {
@@ -144,16 +144,17 @@ export function designRoads(input: DesignerInput): Designed[] {
   const seen = new Map<string, number>();
   let tried = 0;
 
+  const plot = averagePlot(rule);
   const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, d.second);
   const score = (got: { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement }) =>
     got.homes - got.offMix - COSTS.perM * got.roadM - COSTS.bay * got.placed.heads.length - COSTS.deadEnd * got.stops - got.ground;
 
   const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement } | null => {
     const paths = lay(d);
-    const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite);
+    const { fault, headChoices } = checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM });
     if (fault) return null;
     const placed = placeHomes(paths, headChoices, how);
-    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed) ?? 0, stops: Math.max(0, streetsThatStop(d.sideRoads, paths) - 1), placed };
+    return { homes: placed.homes.length, offMix: rule.offMix(placed.homes), roadM: paths.reduce((s, p) => s + pathLength(p), 0), ground: input.onGround?.cost(paths, placed) ?? 0, stops: deadEndsPaidFor(d.sideRoads, paths), placed };
   };
 
   interface Entry {
@@ -173,7 +174,7 @@ export function designRoads(input: DesignerInput): Designed[] {
 
   // Two ways to judge a design. `guess` takes about a thirtieth of the time
   // of `consider`, and puts designs in very nearly the same order.
-  const estimate = estimator(rule, averagePlot(rule), COSTS);
+  const estimate = estimator(rule, plot, COSTS);
   const guessed = new Set<string>();
   let guesses = 0;
   const guess = (d: RoadDesign) => {
@@ -187,7 +188,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (input.onGround && (pool.length < POOL || value > pool[pool.length - 1].value)) value -= input.onGround.guess(paths);
     if ( (pool.length >= POOL && value <= pool[pool.length - 1].value)) return;
     // Checking the roads are legal takes longer than the guess, so it's left till last.
-    if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite).fault === null) keep(pool, { design: d, value }, POOL);
+    if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM }).fault === null) keep(pool, { design: d, value }, POOL);
   };
   /** The designs with most homes, however much road they take: kept to offer as another option. */
   const fullest: Entry[] = [];
@@ -216,15 +217,10 @@ export function designRoads(input: DesignerInput): Designed[] {
     return lengthM < MIN_SIDE_ROAD_M ? null : { from, at, end: geo.add(start, geo.scale(dir, lengthM)) };
   };
 
-  /** Whether road `i` leaves road `j`, or runs into it, directly or by way of others. */
-  const dependsOn = (d: RoadDesign, i: number, j: number): boolean => {
-    const s = d.sideRoads[i - 1];
-    return s !== undefined && [s.from, s.joins?.road ?? 0].some((r) => r === j || (r > 0 && dependsOn(d, r, j)));
-  };
   /** Road `i` carried on to the nearest place on road `j`, or null where it can't be. */
   const carriedTo = (d: RoadDesign, paths: BNGPoint[][], i: number, j: number): RoadDesign | null => {
     const s = d.sideRoads[i - 1];
-    if (!s || s.joins || i === j || s.from === j || dependsOn(d, j, i)) return null;
+    if (!s || s.joins || i === j || s.from === j || dependsOn(d.sideRoads, j, i)) return null;
     const joins = { road: j, at: nearly(nearestOnPath(paths[j], paths[i][paths[i].length - 1]).at, paths[j]) };
     return { ...d, sideRoads: d.sideRoads.map((o, k) => (k === i - 1 ? { from: s.from, at: s.at, end: pathAt(paths[j], joins.at * pathLength(paths[j])).point, joins } : o)) };
   };
@@ -477,7 +473,7 @@ export function designRoads(input: DesignerInput): Designed[] {
     if (s.joins && roll > 0.63) {
       // Its far end slides along the road it runs into, or lets go of it.
       const { road, at } = s.joins;
-      const { joins: _, ...free } = s;
+      const free: SideRoad = { ...s, joins: undefined };
       if (roll > 0.95) return swap(i, free);
       if (roll > 0.88) return swap(i, s.bend ? { ...s, bend: undefined } : { ...s, bend: nudge(geo.scale(geo.add(start, s.end), 0.5), step) });
       const path = lay(d)[road];

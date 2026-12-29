@@ -15,7 +15,7 @@ import { slopeOf } from "@/lib/ground/slope";
 import type { BNGPoint, BNGPolygon, ComplianceCheck, DesignOption, RestrictionBars, RoadPlan } from "@/engine/types";
 import { followEntrance, followRoads } from "@/engine/followRoads";
 import { pathLength } from "@/engine/roadPath";
-import { streetsThatStop } from "@/engine/userRoads";
+import { runsThrough, streetsThatStop } from "@/engine/userRoads";
 import { useAutoEntrance } from "@/hooks/useAutoEntrance";
 import { useGround } from "@/hooks/useGround";
 import { questionKey, useLiveLayout } from "@/hooks/useLiveLayout";
@@ -456,7 +456,7 @@ export function useSite() {
   const planOnScreen: RoadPlan | undefined = roadEnd ? { roadEnd, ...(roadBend && { roadBend }), ...(secondEntrance && { secondEntrance }), ...(sideRoads.length > 0 && { sideRoads }) } : output?.plan;
   // After a change the last ones stay in place, greyed, until the new ones come: a panel that jumps about is hard to use.
   const optionsAreOld = designs !== null && designs.key !== landKey && !roadEnd && sameLand(designs.boundary, boundary);
-  const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen) }));
+  const options = (designs && (optionsAreOld || designs.key === landKey) ? designs.options : []).map((d) => ({ ...d, boundary: designs!.boundary, entrance: designs!.entrance, showing: !optionsAreOld && JSON.stringify(d.plan) === JSON.stringify(planOnScreen ?? null) }));
 
   // --- Rules ---
   const ruleChecks = useMemo(() => (output?.compliance ?? []).filter((c) => !MONEY_CHECKS.has(c.id)), [output]);
@@ -547,7 +547,7 @@ export function useSite() {
     /** The roads on screen in three figures. */
     streets,
     /** Whether a second way in is possible at all, and whether the roads on screen use one. */
-    secondWayIn: { possible: otherWaysIn.length > 0 || !!roads?.second, used: !!roads?.second },
+    secondWayIn: { possible: otherWaysIn.length > 0 || !!roads?.second, used: !!roads?.second, through: !!roads?.second && runsThrough(roads.sideRoads) },
     roadsOutside: { known: beside !== null, streets: beside?.streets.length ?? 0, wayInGapM },
     siteLayers,
     nation,
@@ -614,7 +614,8 @@ export function useSite() {
     options,
     optionsAreOld,
     chooseDesign: (d: DesignOption) => {
-      if (entranceShown) setRoads(fromPlan(entranceShown, d.plan));
+      if (!d.plan) edit(NO_ROADS);
+      else if (entranceShown) setRoads(fromPlan(entranceShown, d.plan));
       setSelectedRoad(null);
     },
     /** The user has moved a road, so the engine leaves them alone. */

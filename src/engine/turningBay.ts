@@ -14,8 +14,10 @@ const HALF = rules.ROAD_WIDTH_M / 2;
 export const BAY = rules.TURNING_BAY_M;
 /** The least road that has room for a bay and somewhere to pull past it. */
 export const LEAST_DEAD_END_M = BAY + HALF + rules.PAVEMENT_WIDTH_M;
-/** Tried in this order: the middle of the bay this far back from the end. No further than a lorry may back up. */
-const BACK_M = [BAY, BAY + 4];
+/** The middle of the bay this far back from the end. No further than a lorry may back up. */
+const BACK_M = [BAY, BAY + 4, BAY + 8];
+/** The one that leaves room for a home beside the road beyond the bay, or the nearest the end if none does. */
+export const backFor = (homeWidthM: number): number => BACK_M.find((m) => m - HALF - rules.PAVEMENT_WIDTH_M >= homeWidthM) ?? BACK_M[0];
 
 /** Its four corners. The first two are on the middle of the road, the last two at its far end. */
 function bayAt(path: BNGPoint[], backM: number, side: 1 | -1): BNGPolygon {
@@ -25,8 +27,11 @@ function bayAt(path: BNGPoint[], backM: number, side: 1 | -1): BNGPolygon {
   return [at(-HALF, 0), at(HALF, 0), at(HALF, BAY), at(-HALF, BAY)];
 }
 
-/** Every place on a road a bay could go, whether or not there's room. */
-export const baysOn = (path: BNGPoint[]): BNGPolygon[] => BACK_M.filter((m) => pathLength(path) - m >= HALF).flatMap((m) => [bayAt(path, m, 1), bayAt(path, m, -1)]);
+/** Every place on a road a bay could go, whether or not there's room, best first for homes this wide. */
+export function baysOn(path: BNGPoint[], homeWidthM = 0): BNGPolygon[] {
+  const first = backFor(homeWidthM);
+  return [first, ...BACK_M.filter((m) => m !== first)].filter((m) => pathLength(path) - m >= HALF).flatMap((m) => [bayAt(path, m, 1), bayAt(path, m, -1)]);
+}
 
 const middle = (a: BNGPoint, b: BNGPoint): BNGPoint => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 /** Its own middle line, from the middle of the road to the far end. */

@@ -277,7 +277,8 @@ export interface DesignOption {
   roadM: number;
   /** Share of the site with no plot or road on it, 0 to 100. */
   openPercent: number;
-  plan: RoadPlan;
+  /** Null for no new road: every home on the one outside. */
+  plan: RoadPlan | null;
 }
 
 export interface PlacedPlot {

@@ -18,7 +18,7 @@ const HALF_ROAD = rules.ROAD_WIDTH_M / 2;
 /** Road centreline to the front of a plot. */
 const PLOT_FRONT = HALF_ROAD + rules.PAVEMENT_WIDTH_M;
 /** Places tried for each turning bay: either side of the road, near its end, then a little further back. */
-const HEAD_CHOICES = 3;
+const HEAD_CHOICES = 4;
 /** A straight terrace on a bend leaves its ends set back; no home may be set back more than this behind the pavement. */
 export const MAX_SET_BACK_M = 1;
 /** Shortest side road worth building: clear of the road it leaves, with room for one narrow home. */
@@ -134,6 +134,29 @@ export function streetsThatStop(sideRoads: SideRoad[], paths: BNGPoint[][]): num
   return paths.filter((_, i) => !sideRoads[i - 1]?.joins && !sideRoads.some((s, k) => s.from === i && atEnd(i, s.at) && isStreet(k)) && back(i) - HALF_ROAD > rules.MAX_REVERSE_M).length;
 }
 
+/** Whether you can drive in one way and out the other. */
+export function runsThrough(sideRoads: SideRoad[]): boolean {
+  const group = [0, ...sideRoads.map((_, i) => i + 1)];
+  const link = (a: number, b: number) => {
+    const [from, to] = [group[a], group[b]];
+    for (let i = 0; i < group.length; i++) if (group[i] === from) group[i] = to;
+  };
+  for (const [i, s] of sideRoads.entries()) {
+    if (s.from !== SECOND_ENTRANCE) link(i + 1, s.from);
+    if (s.joins) link(i + 1, s.joins.road);
+  }
+  return sideRoads.some((s, i) => s.from === SECOND_ENTRANCE && group[i + 1] === group[0]);
+}
+
+/**
+ * The dead ends a layout pays for. The first is free: a small site is often one short street. A second way in that doesn't
+ * run through counts as one more, because it's another junction on the road outside for nothing.
+ */
+export function deadEndsPaidFor(sideRoads: SideRoad[], paths: BNGPoint[][]): number {
+  const secondForNothing = sideRoads.some((s) => s.from === SECOND_ENTRANCE) && !runsThrough(sideRoads);
+  return Math.max(0, streetsThatStop(sideRoads, paths) - 1) + (secondForNothing ? 1 : 0);
+}
+
 /** The first rule any hand-placed road breaks, in plain English, or where its turning bays can go. */
 export function checkRoads(
   paths: BNGPoint[][],
@@ -145,11 +168,14 @@ export function checkRoads(
   {
     still = () => false,
     turningLater = false,
+    homeWidthM = 0,
   }: {
     /** Roads that haven't moved since these roads last passed: what can't have changed is skipped. */
     still?: (road: number) => boolean;
     /** More side roads are to come, and lorries may turn in those. */
     turningLater?: boolean;
+    /** The average plot's width: a turning bay goes where one fits beyond it, if it can. */
+    homeWidthM?: number;
   } = {}
 ): CheckedRoads {
   const headChoices: (BNGPolygon[] | null)[] = [];
@@ -221,7 +247,7 @@ export function checkRoads(
     if (turningLater || !(turning ??= deadEnds(sideRoads, paths))[i]) headChoices.push(null);
     else {
       const choices: BNGPolygon[] = [];
-      for (const bay of baysOn(path)) {
+      for (const bay of baysOn(path, homeWidthM)) {
         const centre = geo.scale(geo.add(bay[0], bay[2]), 0.5);
         if (!((clearance?.atLeast(centre) ?? 0) > BAY || geo.convexPolygonFullyInside(bay, boundary))) continue;
         if (nothingHere.some((z) => geo.convexPolygonsOverlap(bay, z))) continue;

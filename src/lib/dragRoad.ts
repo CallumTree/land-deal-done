@@ -5,10 +5,10 @@
 
 import { clearanceMap, type Clearance } from "@/engine/clearance";
 import * as geo from "@/engine/geometry";
-import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
+import { dependsOn, nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
 import { checkRoads, MIN_SIDE_ROAD_M } from "@/engine/userRoads";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { addSideRoad, dependsOn, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
+import { addSideRoad, handRoadPaths, moveHandle, type HandRoads, type RoadHandle } from "./handRoads";
 
 export interface Land {
   boundary: BNGPolygon;
