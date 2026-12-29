@@ -8,9 +8,13 @@ import assert from "node:assert/strict";
 import { generateLayout, geo } from "../src/engine";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
+import { builtShare, wildlifeFindings, wildlifeOn } from "../src/lib/nature/look";
+import type { Nature } from "../src/lib/nature/types";
 import { entranceView } from "../src/lib/roads/entranceView";
+import type { Building } from "../src/lib/roads/types";
+import { shapeOf } from "../src/lib/siteLayers/server/floodEngland";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
-import { findings, keepOffLand, notChecked, standingOn, flooding } from "../src/lib/siteChecks/what";
+import { findings, flooding, keepOffLand, notChecked, standingOn } from "../src/lib/siteChecks/what";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
 let passed = 0;
@@ -172,6 +176,57 @@ test("Wales's flood zones are told in the same words as the rest", () => {
   assert.ok(!flooding("W", [z("sea", 3, 1, true)])!.couldStop);
   const letOn = flooding("W", [z("sea", 3, 0.4, false)])!;
   assert.ok(letOn.couldStop && /^Under 1%.*let homes onto it/.test(letOn.means));
+});
+
+test("England's are held to England's rule: safer land first, not never", () => {
+  const river = flooding("E", [{ source: "rivers", zone: 3, percent: 40, keptOff: true }])!;
+  assert.ok(river.couldStop && /only allowed in zone 3 when nowhere safer will do/.test(river.means) && !/Wales/.test(JSON.stringify(river)));
+  const edge = flooding("E", [{ source: "sea", zone: 2, percent: 5, keptOff: false }])!;
+  assert.ok(!edge.couldStop && /nowhere safer nearby/.test(edge.means));
+});
+
+test("flood shapes from the government's map are read whole, holes and all", () => {
+  const { length, 0: first } = shapeOf("MULTIPOLYGON (((0 50, 1 50, 1 51, 0 50), (0.2 50.2, 0.4 50.2, 0.4 50.3, 0.2 50.2)), ((2 50, 3 50, 3 51, 2 50)))");
+  assert.equal(length, 2);
+  assert.equal(first.length, 2);
+});
+
+const box = (w: number, s: number, across: number, up = across): BNGPolygon => [[w, s], [w + across, s], [w + across, s + up], [w, s + up]];
+const nature = (n: Partial<Nature>): Nature => ({ status: "ok", hedges: [], trees: [], ponds: [], ...n });
+const said = (n: Partial<Nature>, buildings: Building[] = []) => {
+  const { found, clear } = wildlifeFindings(wildlifeOn(SITE, nature(n), buildings), "W");
+  return { ids: found.map((f) => f.id), clear, means: found.map((f) => f.means).join(" ") };
+};
+
+test("bare land: nothing said about bats or newts but that they're unlikely", () => {
+  assert.deepEqual(said({}), { ids: [], clear: ["bats", "newts"], means: "" });
+});
+
+test("only the hedge beside the site counts, not the rest of it down the lane", () => {
+  const w = wildlifeOn(SITE, nature({ hedges: [[[700, 1083], [1400, 1083]]] }), []);
+  assert.ok(Math.abs(w.hedgeM - 119) < 4, `${w.hedgeM} m`);
+  assert.match(said({ hedges: [[[700, 1083], [1400, 1083]]] }).means, /^About 120 m of hedge on or beside the site/);
+  assert.deepEqual(said({ hedges: [[[700, 1200], [1400, 1200]]] }).ids, []);
+});
+
+test("an old barn on the land brings bats in; next door's doesn't, and neither does a new house", () => {
+  const barn = (at: BNGPolygon, more: Partial<Building> = { farm: true }): Building => ({ outline: at, home: false, ...more });
+  assert.deepEqual(said({}, [barn(box(1040, 1040, 12))]).ids, ["bats"]);
+  assert.deepEqual(said({}, [barn(box(1120, 1040, 12))]).ids, []);
+  assert.deepEqual(said({}, [barn(box(1040, 1040, 12), { home: true })]).ids, []);
+});
+
+test("a pond counts to 500 m in the country, and only close by in a town", () => {
+  assert.match(said({ ponds: [box(1300, 1040, 10)] }).means, /There’s a pond within 500 m, the nearest about 200 m away/);
+  assert.deepEqual(said({ ponds: [box(1650, 1040, 10)] }).ids, []);
+  assert.match(said({ ponds: [box(1050, 1040, 10), box(1300, 1040, 10)] }).means, /There are 2 ponds within 500 m, one of them on the site/);
+  const town = [box(905, 905, 290, 40), box(905, 1100, 290, 40)].map((outline): Building => ({ outline, home: true }));
+  assert.ok(builtShare(SITE, town) > 0.2);
+  assert.deepEqual(said({ ponds: [box(1300, 1040, 10)] }, town).ids, []);
+  // A pool among the streets is no use to a newt that can't get here from it.
+  assert.deepEqual(said({ ponds: [box(1160, 1040, 10)] }, town).ids, []);
+  assert.deepEqual(said({ ponds: [box(1160, 1040, 10)], trees: [box(1130, 1040, 8)] }, town).ids, ["newts"]);
+  assert.deepEqual(said({ ponds: [box(1050, 1040, 10)] }, town).ids, ["newts"]);
 });
 
 console.log(`\n${passed} passed`);

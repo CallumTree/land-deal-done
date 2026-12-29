@@ -15,9 +15,12 @@ import { PONDS_WITHIN_M, type Nature } from "./types";
 /** "On, or next to" the site. The outline is drawn by hand, and a hedge has two sides. */
 const BESIDE_M = 10;
 /**
- * With this much of the land round it under buildings, a site is in a town,
- * and newts don't cross streets: only a pond this close counts there
- * (Birmingham's own distance for small schemes). The share is our choice.
+ * With this much of the land round it under buildings, a site is in the
+ * middle of a town. Newts have to get here over grass, scrub or hedges, so
+ * only a pond this close counts there (Birmingham's own distance for small
+ * schemes), and only with something green round the site. The share is our
+ * choice: central Birmingham is 29 to 35% built on, the middle of
+ * Haverfordwest 22% and of Milford Haven 6% (300 m squares, 29 Dec 2026).
  */
 const TOWN = 0.2;
 const TOWN_POND_M = 100;
@@ -100,7 +103,8 @@ export function builtShare(site: BNGPolygon, buildings: Building[]): number {
 export function wildlifeOn(site: BNGPolygon, nature: Nature, buildings: Building[]): Wildlife {
   const hedges = nature.hedges.flatMap((l) => besidePartsOf(l, site));
   const touches = (ring: BNGPolygon) => ring.length > 2 && (geo.pointInPolygon(site[0], ring) || geo.pointInPolygon(ring[0], site) || gapBetween(site, ring).m <= BESIDE_M);
-  const within = builtShare(site, buildings) > TOWN ? TOWN_POND_M : PONDS_WITHIN_M;
+  const isGreen = nature.hedges.length + nature.trees.length > 0;
+  const within = builtShare(site, buildings) <= TOWN ? PONDS_WITHIN_M : isGreen ? TOWN_POND_M : 0;
   const ponds = nature.ponds
     .filter((r) => r.length > 2)
     .map((outline): Pond => (outline.some((p) => geo.pointInPolygon(p, site)) || geo.pointInPolygon(site[0], outline) ? { outline, m: 0, from: outline[0], to: outline[0] } : { outline, ...gapBetween(site, outline) }))

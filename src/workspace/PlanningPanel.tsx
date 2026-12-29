@@ -200,7 +200,7 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
           </div>
         </details>
       )}
-      {viewOut && <p className="mt-2 text-xs text-ink-2">The view is measured {EYE_BACK_M} m back from the kerb, without crossing anyone else’s land. We can’t see hedges, walls or dips.</p>}
+      {viewOut && <p className="mt-2 text-xs text-ink-2">The view is measured {EYE_BACK_M} m back from the kerb, without crossing anyone else’s land. It doesn’t allow for hedges, walls or dips.</p>}
     </>
   );
 }
