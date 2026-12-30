@@ -109,7 +109,7 @@ export async function drawBase(c: BaseLook, { names, alone }: Wanted): Promise<{
     const all = String(f.get("_name") ?? f.get("_name1") ?? f.get("_name2") ?? "").trim();
     // A long name in both languages covers the thing it's for.
     const text = all.length > 30 ? all.split("/")[0] : all;
-    return text.length > 5 && text === text.toUpperCase() ? text.toLowerCase().replace(/(^|[\s(-])\p{L}/gu, (l) => l.toUpperCase()) : text;
+    return text.length > 3 && /^[^\da-z]+$/.test(text) ? text.toLowerCase().replace(/(^|[\s(-])\p{L}/gu, (l) => l.toUpperCase()) : text;
   };
   const place = (layer: string, f: FeatureLike, r: number) => {
     // Every farm in the county, all at once, says nothing.
@@ -127,8 +127,9 @@ export async function drawBase(c: BaseLook, { names, alone }: Wanted): Promise<{
       case "Background":
         return area(c.sea, Z.sea);
       case "GB_land":
-      case "European_land":
         return area(c.land, Z.land);
+      case "European_land":
+        return area(c.abroad, Z.land);
       case "Urban_areas":
         return area(c.town, Z.cover);
       case "Functional_sites":

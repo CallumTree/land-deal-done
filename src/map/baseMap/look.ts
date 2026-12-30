@@ -5,6 +5,8 @@
 export interface BaseLook {
   sea: string;
   land: string;
+  /** Ireland and France. OS's map cuts them off square, so they only just show. */
+  abroad: string;
   /** Towns from far off, and yards and drives close to. */
   town: string;
   garden: string;
@@ -36,6 +38,7 @@ export interface BaseLook {
 export const DARK_BASE: BaseLook = {
   sea: "#0c1d28",
   land: "#121516",
+  abroad: "#0f1f29",
   town: "#191d1f",
   garden: "#161d19",
   wood: "#15291f",
@@ -62,6 +65,7 @@ export const DARK_BASE: BaseLook = {
 export const LIGHT_BASE: BaseLook = {
   sea: "#b4d8e6",
   land: "#f4f3ee",
+  abroad: "#bedce7",
   town: "#ebe9e4",
   garden: "#e9eedf",
   wood: "#c5dfc4",
