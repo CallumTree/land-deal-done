@@ -14,7 +14,9 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { packHeights } from "../src/lib/ground/types";
 import { decodeStoredSiteState, DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
+import { DARK_BASE, LIGHT_BASE } from "../src/map/baseMap/look";
 import { AccountServer } from "./account-stand-in";
+import { square } from "./map-stand-in";
 
 const fernRise = JSON.parse(readFileSync("test-sites/ground/fern-rise-neyland.json", "utf8"));
 const PORT = 3217;
@@ -152,6 +154,48 @@ await test("the app opens dark, and remembers when somebody would rather have it
   await page.getByRole("button", { name: "Use dark colours" }).click();
   await page.reload();
   assert.equal(await theme(), "dark");
+});
+
+await test("the map is in our own colours, pays for detail only close in, and never for paper", async (page) => {
+  const asked: number[] = [];
+  await page.context().route("**/api/map/**", (r) => {
+    const zoom = Number(new URL(r.request().url()).pathname.split("/").at(-3));
+    asked.push(zoom);
+    return r.fulfill({ body: square(zoom === 13), contentType: "application/vnd.mapbox-vector-tile" });
+  });
+  await page.reload();
+  /** Every colour in the map's own canvas, commonest first. */
+  const colours = () =>
+    page.locator(".base-map canvas").first().evaluate((c: HTMLCanvasElement) => {
+      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+      const seen: Record<string, number> = {};
+      for (let i = 0; i < data.length; i += 4 * 97) {
+        const at = `#${[data[i], data[i + 1], data[i + 2]].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+        seen[at] = (seen[at] ?? 0) + 1;
+      }
+      return Object.keys(seen).sort((a, b) => seen[b] - seen[a]);
+    });
+  const mostly = async (colour: string) => {
+    for (let i = 0; i < 40 && (await colours())[0] !== colour; i++) await page.waitForTimeout(150);
+    assert.equal((await colours())[0], colour);
+  };
+  await mostly(DARK_BASE.land);
+  assert.ok(asked.length > 0 && !asked.includes(13), `asked for ${asked}`);
+  await page.getByRole("button", { name: "Use light colours" }).click();
+  await mostly(LIGHT_BASE.land);
+
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.waitForTimeout(800);
+  assert.ok(asked.includes(13), "the detailed map comes close in");
+  assert.ok((await colours()).includes(LIGHT_BASE.road.small), "with its roads");
+
+  await page.getByRole("tab", { name: "Report" }).click();
+  asked.length = 0;
+  await page.getByRole("button", { name: "Open the report" }).last().click();
+  await page.locator("image, img[src^='data:image/jpeg']").first().waitFor({ state: "attached" });
+  assert.ok(asked.length > 0 && !asked.includes(13), "OS doesn't allow the map we pay for on paper");
+  assert.equal(await page.getByText("The background map isn’t set up here").count(), 0);
 });
 
 await test("search, draw a site, close it on the first point, get a design", async (page) => {

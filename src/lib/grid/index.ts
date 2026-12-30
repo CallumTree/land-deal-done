@@ -5,7 +5,7 @@
 
 import proj4 from "proj4";
 import type { BNGPoint } from "@/engine/types";
-import { EPSG_27700_PROJ4 } from "@/map/osTiles";
+import { EPSG_27700_PROJ4 } from "@/lib/grid/bng";
 import shift from "./shift.json";
 
 /** How far proj4 is out here, m. Nothing is known out at sea, so nothing is put right there. */

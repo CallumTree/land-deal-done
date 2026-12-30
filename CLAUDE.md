@@ -122,6 +122,21 @@ Step 1 of the flow. The map opens on England and Wales with every piece of land 
 - Still asked for live: England's registered titles (23 million), flood maps, drinking water zones, radon and everything in Wales but titles.
 - **Positions:** proj4 alone puts longitude and latitude about 2 m out on the National Grid, 3.6 m at worst. `src/lib/grid` puts that right to a few centimetres. Always go through it on the server.
 
+## The map under it
+Callum, 30 Dec 2026: "want something more modern like a actual Google maps style or satellite offering". `src/map/baseMap/`: `look.ts` is the colours (dark and light), `draw.ts` how each thing is drawn, `layers.ts` the layers.
+- **It's Ordnance Survey's map sent as shapes** (OS NGD API – Tiles), so the look is ours, it's sharp at any zoom, and it's already in National Grid metres. The old picture tiles were up to 3.6 m out against the red line. OS is retiring those, and expects its older vector service to go in autumn 2028.
+- **It stays quieter than anything drawn on top.** Streets have names, houses have numbers close in, and farms only show when there's room.
+- **Two layers.** OS's open map is always there and free. Closer than 0.6 m a pixel the detailed one lies over it: every kerb, garden and hedge. That one is paid for, 3.31p for four squares, with the first £1,000 a month free. Looking at a site on a phone takes about six squares, so roughly 20,000 looks a month before it costs anything.
+- **Only the open map goes on paper.** OS doesn't allow anything from its premium APIs in a PDF or print made for somebody else. `useBaseMap` never asks for it, and a test checks.
+- The squares come through `/api/map`, so that part of the key isn't in the page. Roads and nature go the same way. **Before launch take the key out of the page altogether:** rename `NEXT_PUBLIC_OS_API_KEY` on Vercel, because nothing in the browser needs it now.
+- The open map goes by OS's codes. The detailed one goes by OS's own descriptions, because its codes move when OS adds something.
+- Hedges, wooded strips and the edges of tree canopies are in it as lines. Useful for keeping them.
+- **OS says its logo has to be on the map**, as well as the credit line (docs.os.uk, "OS API branding"). Not done: do it before launch.
+- **Satellite isn't in yet: it needs a supplier.** What we found on 30 Dec 2026:
+  - **Google: no.** Its terms ban tracing over its photos, and a maker of map software passes on a rule against using them with or near anybody else's map. Everything we do is on OS's.
+  - **Mapbox and Esri: to look at, not to draw on.** Both are cheap and allow a paid app, but neither lets shapes drawn off their photos be used commercially. So the red line would only be drawn on the map, never on the photo.
+  - **Getmapping and Bluesky: the best for Britain,** 12.5 cm photos no older than about three years. Price on request. Ask for drawing boundaries over it, a public paid app and PDFs, in writing.
+
 ## The drawing
 `src/map/drawing/` draws a site once, for everything: the map, the outline, the report, the front page and 3D.
 - `siteDrawing.ts` puts it together from `homes.ts` (one plot: roof, drive, cars, garden), `land.ts` (roads, green, trees) and `roof.ts`. `styles.ts` paints it in colour, dark, or black and white. `paint.ts` puts it on a canvas or into SVG. `scene3d/buildScene.ts` stands the same furnishings up.
@@ -131,7 +146,6 @@ Step 1 of the flow. The map opens on England and Wales with every piece of land 
 - Never use `closePath` on a big path: Chrome is very slow at it. It was the slowest single step of a drag.
 - The map layer sits in a box of its own (`planLayer.ts`). A bare canvas gets drawn on by OpenLayers' next layer, and the red line lands in the wrong place.
 - 3D shows the Ordnance Survey map too, so its credit line stays on screen there. The map fades out before its edge, and roads can't be picked up in 3D.
-- There's no aerial photo under it. The Ordnance Survey maps we use don't include one, so it needs another supplier and their terms checked.
 
 ## The front page
 `src/app/page.tsx`. One full-screen picture, one line and one button at a time. Always dark, whatever the app is set to.
@@ -322,7 +336,6 @@ Run 29 Dec 2026 with roads that join up, 0 checker failures. Beaconing Fields wa
 - The size of the green (5%, from 10 homes) is our choice, not a sourced standard.
 - **House sizes are county-wide middle values** from energy certificates (`scripts/energy-certificates.py`), never under the smallest the space standard allows. Bedrooms are inferred from size, and sizes vary a lot by estate. Every council uses them: see "Local figures". Addresses and postcodes in that data can't be used in the product: licensed for energy purposes only.
 - **The app isn't UK-wide yet.** Parking, gardens and road rules are the usual national ones outside Pembrokeshire. Scotland has no sale prices and no count of what's built. Ground heights cover Wales and England, not Scotland. The map is Great Britain only: Northern Ireland has its own grid.
-- The OS map terms may want the OS logo on the map as well as the credit line. Check before launch.
 
 ## Users
 Two audiences, one tool, priced accessibly for both:

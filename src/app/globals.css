@@ -116,11 +116,6 @@ html:has(.night) body {
   font-stretch: 118%;
 }
 
-/* The map tiles, and the sea carried on round them, darkened for the dark look (OsMapBasemap). */
-.os-tiles {
-  filter: var(--tiles);
-}
-
 /* OpenLayers' map canvas should never show a browser focus box of its own. */
 .ol-viewport canvas {
   outline: none;

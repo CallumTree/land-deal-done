@@ -8,7 +8,7 @@ import { homeName } from "@/copy/homes";
 import { homesSaid } from "@/lib/find/land";
 import { getComplianceCopy } from "@/copy/labels";
 import { LIGHT_MAP, homeColour } from "@/map/palette";
-import { OS_CREDIT } from "@/map/osTiles";
+import { OS_CREDIT } from "@/map/baseMap/layers";
 import { extentOf, PlanSvg } from "@/map/PlanSvg";
 import { useBaseMap } from "@/map/useBaseMap";
 import { VerdictMark } from "@/ui/controls";
@@ -37,7 +37,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
   const frameM = { width: (PLAN.width * scale) / 1000, height: (PLAN.height * scale) / 1000 };
   const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-  const ground = useBaseMap(boundary, Math.max(frameM.width, frameM.height), 1400);
+  const ground = useBaseMap(boundary, Math.max(frameM.width, frameM.height), 1400, 2);
 
   const m = s.metrics!;
   const pages = s.needs ? 4 : 6;

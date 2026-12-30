@@ -3,7 +3,7 @@
 // are already National Grid metres.
 
 import type { BNGPoint } from "@/engine/types";
-import { EPSG_27700_PROJ4 } from "@/map/osTiles";
+import { EPSG_27700_PROJ4 } from "@/lib/grid/bng";
 
 const API = "https://api.postcodes.io";
 

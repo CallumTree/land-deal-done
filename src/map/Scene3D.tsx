@@ -226,7 +226,7 @@ interface MapPatch {
 
 /** `solid` is the share of the way out from the middle, 0 to 1, before it starts to fade. */
 async function mapPatch(boundary: BNGPolygon, dark: boolean, solid: number, spanM?: number): Promise<MapPatch | null> {
-  const got = await captureGroundTexture(boundary, dark, { spanM });
+  const got = await captureGroundTexture(boundary, { dark, spanM });
   if (!got?.canvas) return null;
   const canvas = document.createElement("canvas");
   const px = (canvas.width = canvas.height = got.canvas.width);

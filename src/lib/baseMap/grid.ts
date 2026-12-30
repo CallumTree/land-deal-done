@@ -10,9 +10,9 @@ export const metresPerPixel = (zoom: number) => ZOOM_0 / 2 ** zoom;
 /** The closest that's open data: free, as much as we like, and allowed on paper. */
 export const CLOSEST_OPEN = 11;
 /**
- * The one we pay for, with every kerb, building and garden fence. It's shapes
- * and not a picture, true to 6 cm, so it stays sharp however far in you go and
- * the closer ones would only cost more. The one before it is a blend of the two.
+ * The one we pay for, with every kerb, wall and garden. It's shapes and not a
+ * picture, true to 11 cm, so it stays sharp however far in you go. The two
+ * closer ones would cost more and show nothing new.
  */
 export const DETAILED = 13;
 

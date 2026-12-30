@@ -8,7 +8,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GridRulers, ScaleAndNorth } from "@/map/MapFrame";
-import { OS_CREDIT } from "@/map/osTiles";
+import { OS_CREDIT } from "@/map/baseMap/layers";
 import type { PlanView } from "@/map/Scene3D";
 import { SiteCanvas } from "@/map/SiteCanvas";
 import { CLEAR_M, PIPE_NAME } from "@/lib/pipes";

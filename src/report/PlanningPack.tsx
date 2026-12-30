@@ -28,7 +28,7 @@ import { contoursIn, contourStep, labelAt } from "@/map/contours";
 import { frameOf } from "@/map/drawing/homes";
 import { joinUp } from "@/lib/pack/dxf";
 import { LIGHT_MAP } from "@/map/palette";
-import { OS_CREDIT } from "@/map/osTiles";
+import { OS_CREDIT } from "@/map/baseMap/layers";
 import { extentOf, PlanSvg } from "@/map/PlanSvg";
 import { useBaseMap } from "@/map/useBaseMap";
 import { resolveJurisdiction } from "@/rules/jurisdictions";
@@ -86,7 +86,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
   const locationScale = [1250, 2500, 5000].find((n) => ((e.width + 40) * 1000) / n <= location.width && ((e.height + 40) * 1000) / n <= location.height) ?? 10000;
   const { size, scale } = sheetFor(e.width, e.height);
   const drawing = { width: PAPER[size][0] - MARGINS, height: PAPER[size][1] - MARGINS / 2 - BELOW };
-  const roundMap = useBaseMap(boundary, (Math.max(location.width, location.height) * locationScale) / 1000, 1800);
+  const roundMap = useBaseMap(boundary, (Math.max(location.width, location.height) * locationScale) / 1000, 1800, 2);
   const underMap = useBaseMap(boundary, (Math.max(drawing.width, drawing.height) * scale) / 1000, 2200);
 
   const pagesOfHomes = Math.ceil(rows.length / ROWS_A_PAGE);
