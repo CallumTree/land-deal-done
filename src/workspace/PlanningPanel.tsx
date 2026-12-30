@@ -10,10 +10,9 @@
 // dealt with it. A problem with no answer beside it is only a worry.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { getComplianceCopy } from "@/copy/labels";
+import { getComplianceCopy, isWorthSaying } from "@/copy/labels";
 import { onDay } from "@/ui/when";
-import { EYE_BACK_M } from "@/lib/roads/entranceView";
-import { callsToMake, PRICES_FROM, type Call } from "@/lib/pack/jobs";
+import { callsToMake, type Call } from "@/lib/pack/jobs";
 import { needsOf } from "@/lib/pack/needs";
 import { notChecked, TITLES, type Finding } from "@/lib/siteChecks/what";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
@@ -64,13 +63,13 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
 
       <Block title="Depends on the site">
         {checks.status === "waiting" && s.place !== null && <p className="working text-ink-2">Checking the open maps</p>}
-        {(checks.status === "unavailable" || (checks.status === "waiting" && s.place === null)) && <p className="mb-2 text-ink-2">The open maps didn’t answer. Reload to try again, and don’t take it that the land is clear.</p>}
+        {(checks.status === "unavailable" || (checks.status === "waiting" && s.place === null)) && <p className="mb-2 text-ink-2">The open maps didn’t answer, so nothing here is checked. Reload to try again.</p>}
         {calls.length > 0 && (
           <Group id="to-do" title="To do">
             {calls.map((c) => (
               <CallFor key={c.who} c={c} s={s} showing={showing} />
             ))}
-            {calls.some((c) => c.price) && <p className="mt-2 text-xs text-ink-2">Rough prices, from published guides. They come out of the fees in the costs.</p>}
+            {calls.some((c) => c.price) && <p className="mt-2 text-xs text-ink-2">Rough prices, not quotes.</p>}
           </Group>
         )}
         {costed.length > 0 && (
@@ -90,7 +89,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
             ))}
             {clear.length > 0 && (
               <Item verdict="pass" title="Unlikely here" figure={clear.length}>
-                <p>{clear.map((id) => TITLES[id]).join(", ")}. The maps show nothing for these on this land or near enough to matter.{checks.status === "ok" && checks.copied && ` Our copy of England’s planning maps is from ${onDay(checks.copied)}.`}</p>
+                <p>{clear.map((id) => TITLES[id]).join(", ")}.{checks.status === "ok" && checks.copied && ` Going by maps from ${onDay(checks.copied)}.`}</p>
               </Item>
             )}
           </Group>
@@ -108,15 +107,17 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
                   <p>{checks.failed.map((id) => TITLES[id]).join(", ")}. Reload to try again.</p>
                 </Item>
               )}
-              <Item verdict="warn" title="What we can’t check for you">
+              <Item verdict="warn" title="Ask about these">
                 <ul className="space-y-1.5">
                   {notChecked(checks.nation).map((n) => (
                     <li key={n.what}>
-                      <span className="font-medium text-ink">{n.what}.</span> {n.ask}{" "}
-                      {n.url && (
+                      <span className="font-medium text-ink">{n.what}.</span>{" "}
+                      {n.url ? (
                         <a href={n.url} target="_blank" rel="noreferrer" className="font-medium text-blue">
-                          Look it up
+                          {n.ask}
                         </a>
+                      ) : (
+                        n.ask
                       )}
                     </li>
                   ))}
@@ -204,7 +205,7 @@ function Checklist({ s }: { s: Site }) {
       live = false;
     };
   }, [nation]);
-  const [name, url] = nation === "W" ? ["What councils in Wales ask to be sent", "https://www.gov.wales/development-management-manual"] : [`${councilName}’s own checklist`, links?.[localAuthority]];
+  const [name, url] = nation === "W" ? ["Checklist for Wales", "https://www.gov.wales/development-management-manual"] : [`${councilName}’s checklist`, links?.[localAuthority]];
   if (!url) return null;
   return (
     <p className="mt-3">
@@ -225,16 +226,15 @@ function Found({ f, s, showing, when }: { f: Finding; s: Site; showing: Showing;
         <p>{f.means}</p>
         {f.needs && (
           <p>
-            <span className="font-medium text-ink">You’ll need:</span> {f.needs}
+            <span className="font-medium text-ink">Needs:</span> {f.needs}
           </p>
         )}
         {f.cost && (
           <p>
-            <span className="font-medium text-ink">Cost:</span> {f.cost} Put in your own figure under Costs.
+            <span className="font-medium text-ink">Cost:</span> {f.cost}
           </p>
         )}
         <p className="text-xs">
-          From{" "}
           <a href={f.source.url} target="_blank" rel="noreferrer" className="text-blue">
             {f.source.name}
           </a>
@@ -283,7 +283,7 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
   const sorted = [...s.checks].sort((a, b) => order[a.status] - order[b.status]);
   const loud = sorted.filter((c) => c.status !== "pass");
   const inRows = new Set(rows.flatMap((r) => BEHIND[r.id]));
-  const met = sorted.filter((c) => c.status === "pass" && !inRows.has(c.id));
+  const met = sorted.filter((c) => c.status === "pass" && isWorthSaying(c) && !inRows.has(c.id));
   const verdictOf = (ids: string[]) => sorted.find((c) => ids.includes(c.id))?.status ?? "pass";
   const shortest = viewOut && Math.min(viewOut.leftM, viewOut.rightM);
   return (
@@ -310,7 +310,7 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
         </details>
       )}
       <EveryScheme s={s} />
-      {viewOut && <p className="mt-2 text-xs text-ink-2">The view is measured {EYE_BACK_M} m back from the kerb, without crossing anyone else’s land. It doesn’t allow for hedges, walls or dips.</p>}
+      {s.elsewhere && <p className="mt-2 text-xs text-ink-2">The usual rules. We don’t hold {s.councilName}’s own yet.</p>}
     </>
   );
 }
@@ -332,12 +332,10 @@ function EveryScheme({ s }: { s: Site }) {
               <span className="font-medium">{n.what}</span>
               {n.figure && <span className="whitespace-nowrap">{n.figure}</span>}
             </p>
-            <p className="text-ink-2">
-              {n.who}. {n.why}
-            </p>
+            <p className="text-ink-2">{n.who}</p>
           </li>
         ))}
-        <li className="py-2 text-xs text-ink-2">Prices are rough, from {PRICES_FROM}. The fee is the council’s own.</li>
+        <li className="py-2 text-xs text-ink-2">Rough prices, not quotes. The council’s fee is exact.</li>
       </ul>
     </details>
   );
@@ -351,8 +349,8 @@ function Rule({ check }: { check: Site["checks"][number] }) {
         <VerdictMark verdict={check.status} />
       </span>
       <div>
-        <p className="font-medium">{title}</p>
-        <p className="text-ink-2">{detail}</p>
+        <p>{title}</p>
+        {check.status !== "pass" && <p className="text-ink-2">{detail}</p>}
       </div>
     </div>
   );

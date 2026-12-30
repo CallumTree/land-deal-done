@@ -5,7 +5,7 @@ import { HOUSE_TYPES } from "@/engine/mixPlan";
 import { SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "@/engine/sizeTiers";
 import type { HouseTypeId } from "@/engine/types";
 import { fromPlan, handRoadPaths } from "@/lib/handRoads";
-import type { MixMode } from "@/lib/siteState";
+import { homesSaid } from "@/lib/find/land";
 import { homeColour, mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
 import { EASY_ROAD, type Levels } from "@/engine/levels";
@@ -13,18 +13,10 @@ import { oneIn } from "@/lib/ground/slope";
 import { Block, Button, Line, Note, Segments, Stepper, Switch } from "@/ui/controls";
 import { gbpShort } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
-import { SiteFigure } from "./SiteFigure";
 import type { Site } from "./useSite";
 
-/** Where the mix of homes comes from. */
-function mixNote(s: Site, mode: MixMode): string {
-  if (mode === "council") return "The mix the council’s own evidence says is needed: more 2-beds, no bungalows.";
-  if (mode === "picked") return "Set how much of each you want.";
-  if (!s.elsewhere) return "The types and sizes built on 2,532 estate homes in Pembrokeshire since 2013.";
-  if (!s.builtHere) return `A usual mix. Nobody counts what’s built in ${s.councilName}.`;
-  const homes = `the ${s.builtHere.homes.toLocaleString("en-GB")} homes built on estates`;
-  return s.builtHere.regional ? `The types in ${homes} across the region from 2014 to 2024. ${s.councilName} has built too few to go by.` : `The types in ${homes} in ${s.councilName} from 2014 to 2024.`;
-}
+/** What our own mix really is. Some councils have built too little to have one. */
+const mixName = (s: Site) => (!s.elsewhere || s.builtHere?.regional === false ? "Built locally" : s.builtHere ? "Built in the region" : "Usual mix");
 
 export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => void; onLevels: () => void }) {
   const palette = mapPalette(useTheme());
@@ -68,19 +60,17 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           )}
           {s.streets && (
             <dl className="mb-2">
-              <Line label="New road">{s.streets.lengthM.toLocaleString("en-GB")} m</Line>
-              <Line label="Ways in">{s.streets.waysIn}</Line>
+              {s.options.length < 2 && <Line label="New road">{s.streets.lengthM.toLocaleString("en-GB")} m</Line>}
+              <Line label="Ways in" note={s.streets.waysIn === 2 && "The council has to agree the second"}>{s.streets.waysIn}</Line>
               <Line label="Dead ends">{s.streets.deadEnds || "None"}</Line>
             </dl>
           )}
-          <p className="text-ink-2">
-            {s.roadsAreTheirs ? "Your roads stay where you put them. Finishing joins up the loose ends and adds roads where homes would pay for them." : "Drag any road by its ends to move it, or by its middle to bend it. Let an end go near another road and they join up."}
-          </p>
-          {s.streets?.waysIn === 2 && <p className="mt-2 text-ink-2">The council’s highways officer has to agree the second way in.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
+            {/* On a phone it's on the map instead, where the road goes. */}
             {s.canAddRoad && (
               <Button
                 icon="plus"
+                className="max-md:hidden"
                 onClick={() => {
                   s.selectRoad(null);
                   s.setAddingSideRoad(true);
@@ -107,12 +97,11 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           value={mixMode}
           onChange={(mixMode) => s.edit({ mixMode })}
           options={[
-            { value: "nearby", label: "Built locally" },
+            { value: "nearby", label: mixName(s) },
             ...(s.elsewhere ? [] : [{ value: "council" as const, label: "Council’s mix" }]),
             { value: "picked", label: "My own" },
           ]}
         />
-        <p className="mt-2 text-ink-2">{mixNote(s, mixMode)}</p>
         {mixMode === "picked" && (
           <ul className="mt-2 divide-y divide-rule border-y border-rule">
             {SIZE_TIERS.map((tier) => {
@@ -131,13 +120,13 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
         )}
         {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the usual mix.</p>}
         <div className="mt-2">
-          <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages" note="One beside each detached house and bungalow" />
+          <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages for detached homes" />
           <FaceRoad s={s} />
         </div>
       </Block>
 
       {s.homes > 0 && s.levels && (
-        <Block title="On the real ground">
+        <Block title="Ground">
           <OnTheGround levels={s.levels} onLook={onLevels} />
         </Block>
       )}
@@ -155,14 +144,8 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
 function FaceRoad({ s }: { s: Site }) {
   const { known, streets } = s.roadsOutside;
   const { faceRoad } = s.site;
-  const note =
-    faceRoad === true
-      ? "Taking your word that one runs right along the side the entrance is on"
-      : streets > 0
-        ? "Wherever one runs along the red line. Turn it off if it’s a main road"
-        : known
-          ? "None runs along the red line. Turn it on if one will, right along the side the entrance is on"
-          : "Turn it on if one runs right along the side the entrance is on";
+  // Only worth a word when it isn't off the map.
+  const note = faceRoad === true && streets === 0 ? "Taking your word that there is one" : streets > 0 ? undefined : known ? "None runs along the red line" : "We can’t see one";
   return <Switch checked={faceRoad ?? streets > 0} onChange={(v) => s.edit({ faceRoad: v ? (streets > 0 ? null : true) : streets > 0 ? false : null })} label="Homes can face the road outside" note={note} />;
 }
 
@@ -175,15 +158,12 @@ function OnTheGround({ levels, onLook }: { levels: Levels; onLook: () => void })
   return (
     <>
       <dl>
-        {levels.roads.length > 0 && <Line label="Steepest road">{levels.steepest < 0.01 ? "Level" : oneIn(levels.steepest)}</Line>}
+        {levels.roads.length > 0 && <Line label="Steepest road" note={levels.steepest > EASY_ROAD && "Some councils want 1 in 20"}>{levels.steepest < 0.01 ? "Level" : oneIn(levels.steepest)}</Line>}
         <Line label="Floors step down by">{(Math.max(...floors) - Math.min(...floors)).toFixed(1)} m</Line>
         <Line label="Retaining walls">{levels.wallM2 < 5 ? "None needed" : `${n(levels.wallM2)} m², up to ${tallest.toFixed(1)} m high`}</Line>
         <Line label="Earth to move">{n(Math.min(levels.cutM3, levels.fillM3))} m³</Line>
         <Line label={spare >= 0 ? "Earth to take away" : "Earth to bring in"}>{n(Math.abs(spare))} m³</Line>
       </dl>
-      <p className="mt-2 text-ink-2">
-        Roads stay under 1 in 12, and so do drives and gardens. {levels.steepest > EASY_ROAD ? "Some councils want 1 in 20, so ask yours." : ""} Worked out from heights measured by air, so have the land surveyed before anyone prices it.
-      </p>
       <div className="mt-3">
         <Button onClick={onLook}>See the levels</Button>
       </div>
@@ -191,7 +171,7 @@ function OnTheGround({ levels, onLook }: { levels: Levels; onLook: () => void })
   );
 }
 
-/** The count, set against what councils here have actually approved. */
+/** What the count in the headline is worth, set against what councils here have actually approved. */
 function HowMany({ s }: { s: Site }) {
   if (!s.output && !s.error) return <p className="working text-ink-2">Designing roads and homes</p>;
   if (s.error)
@@ -214,60 +194,26 @@ function HowMany({ s }: { s: Site }) {
   // On steep land far more can fit than are worth building, so "fit" would be the wrong word for this many.
   const most = s.optionsAreOld ? 0 : Math.max(0, ...s.options.filter((o) => !o.showing).map((o) => o.homes));
   const worthLess = most > s.homes * 1.25;
-  const compared =
-    worthLess
-      ? `${most} would fit, but the extra ones cost more than they’d make.`
-      : planned !== null
-      ? s.homes > mostPlanned * 1.1
-        ? "Expect to lose some of these in planning."
-        : s.homes < least * 0.9
-          ? "There may be room for more."
-          : "This is close to that."
-      : !usual
-      ? null
-      : s.homes > usual.homesHigh * 1.05
-      ? "Expect to lose some of these in planning."
-      : s.homes > usual.homesHigh
-        ? "This is just over that."
-        : s.homes < usual.homesLow
-          ? "There may be room for more."
-          : "This is in that range.";
+  // The figures beside each other already say when it's about right. Only what to expect from it is worth a sentence.
+  const [low, high] = planned !== null ? [least * 0.9, mostPlanned * 1.1] : usual ? [usual.homesLow, usual.homesHigh * 1.05] : [0, Infinity];
+  const compared = worthLess ? `${most} would fit, but the extra ones cost more than they’d make.` : s.homes > high ? "Expect to lose some in planning." : s.homes < low ? "There may be room for more." : null;
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3">
-        <p>
-          <span className="wide text-4xl leading-none font-bold"><SiteFigure s={s} value={s.homes} /></span> <span className="text-base font-medium">{worthLess ? "homes worth building" : "homes fit"}</span>
-        </p>
-        <p className="text-ink-2">{Math.round(dph)} per hectare</p>
-      </div>
+      <dl>
+        <Line label="Homes per hectare">{Math.round(dph)}</Line>
+        {(planned !== null || usual) && (
+          <Line label={planned !== null ? `The council’s ${s.setAside!.plan.draft ? "draft plan" : "plan"}` : usual!.schemes === null ? `Usual in ${s.councilName}` : `Going by ${usual!.schemes} schemes nearby`}>
+            {planned !== null ? homesSaid(planned) : usual!.homesLow < usual!.homesHigh ? `${usual!.homesLow} to ${usual!.homesHigh} homes` : `${usual!.homesLow} homes`}
+          </Line>
+        )}
+      </dl>
       {usual && usual.low < usual.high && (
-        <>
-          <div className="relative mt-5 mb-1.5 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
+          <div className="relative mt-3 mb-4 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
             <span className="absolute inset-y-0 rounded-full bg-pass/45" style={{ left: pct(usual.low), width: pct(usual.high - usual.low) }} />
             <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: pct(dph) }} />
           </div>
-          <div className="relative h-5 text-ink-2" aria-hidden>
-            <span className="absolute -translate-x-1/2" style={{ left: pct(usual.low) }}>{usual.low}</span>
-            <span className="absolute -translate-x-1/2" style={{ left: pct(usual.high) }}>{usual.high}</span>
-          </div>
-        </>
       )}
-      {(usual || compared) && (
-        <p className="mt-2">
-          {planned !== null && (
-            <>
-              <strong className="font-semibold">{Array.isArray(planned) ? `${least} to ${mostPlanned}` : `About ${least}`}</strong> is what the council’s {s.setAside!.plan.draft ? "draft plan" : "plan"} expects on this land.{" "}
-            </>
-          )}
-          {usual && (
-            <>
-              <strong className="font-semibold">{usual.homesLow < usual.homesHigh ? `${usual.homesLow} to ${usual.homesHigh}` : `About ${usual.homesLow}`}</strong>{" "}
-              {usual.schemes === null ? `is usual on land this size in ${s.councilName}, going by what the government counts on.` : `is what’s been approved on land this size, going by ${usual.schemes} schemes in Pembrokeshire.`}{" "}
-            </>
-          )}
-          {compared}
-        </p>
-      )}
+      {compared && <p className="mt-2">{compared}</p>}
     </>
   );
 }
@@ -333,7 +279,6 @@ function Schedule({ s }: { s: Site }) {
           </tr>
         </tfoot>
       </table>
-      {s.openPercent !== null && <p className="mt-2 text-ink-2">{Math.round(s.openPercent)}% of the site is left open, greens and kept-clear land included.</p>}
     </>
   );
 }

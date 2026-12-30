@@ -525,7 +525,7 @@ export function useSite() {
       setFinished(
         more
           ? { key: JSON.stringify([boundary, more.entrance, more.end, more.bend, more.sideRoads, more.second ?? null]), note: null }
-          : { key: roadsKey, note: joined ? "Another road here would cost more than it makes" : "They can’t be joined from where they are. Move one and try again" }
+          : { key: roadsKey, note: joined ? "Another road would cost more than it makes" : "They won’t join from there. Move one and try again" }
       );
     } catch {
       setFinished({ key: roadsKey, note: "That didn’t finish. Move a road and try again" });
@@ -543,8 +543,8 @@ export function useSite() {
       ? null
       : floodBlocks && !roadProblem
         ? nation === "E"
-          ? "Nearly all of this site is in flood zone 3, where homes are only allowed when nowhere safer will do. Turn the flood zones off under Site to see a layout anyway."
-          : "This site is in a flood zone where Wales doesn’t allow new homes on greenfield land. Land that has been built on before can be treated differently. Turn the flood zones off under Site to see a layout anyway."
+          ? "Nearly all of this is in flood zone 3, where homes are a last resort. Turn that off under Site to see a layout anyway."
+          : "Wales doesn’t allow homes in this flood zone on greenfield land. Turn that off under Site to see a layout anyway."
         : metrics.zeroHomesReason;
   const crossed = useMemo(() => hasSite && !geo.isSimplePolygon(boundary), [boundary, hasSite]);
   const rules = ((): { verdict: Verdict; text: string } | null => {
@@ -688,7 +688,6 @@ export function useSite() {
     setFloodZone: (id: FloodZoneId, noHomes: boolean) => edit((s) => ({ ...s, floodOverrides: { ...s.floodOverrides, [id]: noHomes } })),
     removeZone: (i: number) => edit((s) => ({ ...s, restrictions: s.restrictions.filter((_, n) => n !== i) })),
     entrance: entranceShown,
-    entranceIsOurs: entrance === null && suggestedEntrance !== null,
     output,
     layout: live.output?.layout ?? null,
     isRough: live.isRough,

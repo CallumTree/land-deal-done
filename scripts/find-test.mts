@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as geo from "../src/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
-import { asSite, councilsWeHave, homesSaid, landIn, maybePartOf, plannedOn, setAsideAt, setAsideUnder, whosePlan, type Plan, type SetAside } from "../src/lib/find/land";
+import { asSite, homesSaid, landIn, maybePartOf, plannedOn, setAsideAt, setAsideUnder, whosePlan, type Plan, type SetAside } from "../src/lib/find/land";
 import { fromGrid, toGrid } from "../src/lib/grid";
 import { howFar, nearInCopy, shapesAt } from "../src/lib/ourCopy/server";
 
@@ -116,7 +116,6 @@ await test("where we don't have a council's plan, the app knows it", () => {
   assert.deepEqual(at("Cardiff", "W06000015"), { who: "Cardiff", plan: null });
   assert.equal(at("Bolton", "E08000001").plan, null, "only the biggest sites");
   assert.deepEqual(at("Powys", "W06000023", "Bannau Brycheiniog National Park"), { who: "Bannau Brycheiniog National Park", plan: null });
-  assert.equal(councilsWeHave(plans), 51);
   assert.ok(plans.every((p) => p.codes?.length || p.council.endsWith("National Park")), "a plan for nobody");
 });
 

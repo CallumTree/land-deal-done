@@ -232,7 +232,6 @@ function Tool() {
           <FindCard find={find} />
           <Hint s={s} saving={saving} hasPicked={find.picked !== null} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
-            {!flat && <span className="block">Drag to turn, pinch or scroll to zoom</span>}
             {OS_CREDIT}
           </p>
         </main>
@@ -383,17 +382,17 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
     text =
       n === 0
         ? draw.kind === "boundary"
-          ? "Click round the edge of your land"
+          ? "Click round your land"
           : draw.pipe
-            ? `Click along the ${PIPE_NAME[draw.pipe].toLowerCase()}, from one side of the site to the other`
-            : `Click round the land where there’s ${draw.bars === "buildings" ? "no homes" : "nothing"} allowed`
+            ? `Click along the ${PIPE_NAME[draw.pipe].toLowerCase()}, right across the site`
+            : `Click round the land to keep ${draw.bars === "buildings" ? "homes" : "everything"} off`
         : draw.pipe
           ? n < 2
             ? "Keep clicking along it"
-            : `Homes will keep ${CLEAR_M[draw.pipe]} m away each side`
+            : `Homes keep ${CLEAR_M[draw.pipe]} m away`
           : n < 3
           ? "Keep clicking round the edge"
-          : `${hectares(draw.areaM2)} ha. Click the first point to close it`;
+          : `${hectares(draw.areaM2)} ha. Click the first point to finish`;
     buttons = (
       <>
         {n > 0 && <Button onClick={draw.undo}>Undo point</Button>}
@@ -550,7 +549,6 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
     return (
       <div className="px-5 pt-1 pb-3 md:hidden">
         <p className="text-base font-semibold">Find your land</p>
-        <p className="text-ink-2">Search here, or tap the map.</p>
       </div>
     );
   }

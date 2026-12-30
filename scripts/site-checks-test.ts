@@ -15,7 +15,7 @@ import type { Building } from "../src/lib/roads/types";
 import { zonesOn } from "../src/lib/siteLayers/server/flood";
 import { sorted } from "../src/lib/siteLayers/server/floodEngland";
 import { CHECK_IDS, type Hit, type SiteChecks } from "../src/lib/siteChecks/types";
-import { findings, flooding, keepOffLand, notChecked, standingOn } from "../src/lib/siteChecks/what";
+import { findings, flooding, keepOffLand, notChecked, standingOn, type Finding } from "../src/lib/siteChecks/what";
 import { shapeOf, titlesOn } from "../src/lib/siteChecks/titles";
 import { coverOf, inEnglish } from "../src/lib/siteChecks/server/wfs";
 
@@ -64,13 +64,19 @@ test("buildings on the land are counted, homes apart from barns, and a neighbour
   assert.ok(!ours.couldStop && /today’s map shows 2 homes on it/.test(ours.means), "our own examples have been built since");
 });
 
+/** The most words anything found on the land gets (Callum, 30 Dec 2026: "there's just so much nonsense to read through"). If one won't fit, make it plainer, not the limit bigger. */
+function assertShort(f: Finding) {
+  for (const [said, most] of [[f.means, 36], [f.needs ?? "", 30], [f.cost ?? "", 20]] as const) assert.ok(said.split(/\s+/).length <= most, `${f.id} takes ${said.split(/\s+/).length} words, and the most is ${most}: ${said}`);
+}
+
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {
   for (const nation of ["W", "E", "S"] as const) {
     for (const id of CHECK_IDS) {
       if (id === "flooding" || id === "trees" || id === "bats" || id === "newts") continue;
       for (const onSite of [true, false]) {
         const [f] = findings(checks([hit(id, { onSite, withinM: onSite ? 0 : 250, grade: id === "radon" ? "10 to 30%" : "2" })], nation));
-        assert.ok(f && f.means.length > 40 && f.source.url.startsWith("https://"), id);
+        assert.ok(f && f.means.length > 20 && f.source.url.startsWith("https://"), id);
+        assertShort(f);
         assert.ok(!/undefined|null|NaN/.test(JSON.stringify(f)), `${id}: ${f.means}`);
       }
     }
@@ -104,10 +110,10 @@ test("titles are counted by how much of the land they hold", () => {
 
 test("who owns the land is said by how many titles it's in", () => {
   const say = (grade: string) => findings(checks([hit("titles", { grade })]))[0];
-  assert.match(say("3,0").means, /^3 registered titles cover this land, so there may be more than one owner to deal with\.$/);
-  assert.match(say("2,31").means, /And about 30% of it isn’t in any of them/);
-  assert.match(say("1,40").means, /^One registered title covers this land, but about 40% of it isn’t in it/);
-  assert.match(say("0,100").means, /no registered freehold/);
+  assert.match(say("3,0").means, /^3 titles, so there may be more than one owner\.$/);
+  assert.match(say("2,31").means, /And about 30% isn’t registered/);
+  assert.match(say("1,40").means, /^One title, but about 40% isn’t registered/);
+  assert.match(say("0,100").means, /^Not registered/);
   assert.ok(!say("3,0").couldStop && /£7 a copy/.test(say("3,0").needs!));
 });
 
@@ -203,7 +209,8 @@ test("Wales's flood zones are told in the same words as the rest", () => {
   const rain = flooding("W", [z("surface", 3, 2), z("surface", 2, 4)])!;
   assert.ok(!rain.couldStop && /^2% of the site is in flood zone 3 from rain/.test(rain.means) && /assessment/.test(rain.needs!));
   const river = flooding("W", [z("rivers", 3, 20, true), z("surface", 2, 4)])!;
-  assert.ok(river.couldStop && /^20%.*zone 3 from rivers\. .*lower risk from rain.*keeps off it/.test(river.means));
+  [rain, river].forEach(assertShort);
+  assert.ok(river.couldStop && /^20%.*zone 3 from rivers, .*lower risk from rain.*keeps off it/.test(river.means));
   // Gibbas Way: a sliver of sea flooding the design already avoids. Nitrogen is what got it refused.
   assert.ok(!flooding("W", [z("sea", 3, 1, true)])!.couldStop);
   const letOn = flooding("W", [z("sea", 3, 0.4, false)])!;
@@ -230,6 +237,7 @@ const box = (w: number, s: number, across: number, up = across): BNGPolygon => [
 const nature = (n: Partial<Nature>): Nature => ({ status: "ok", hedges: [], trees: [], woods: [], ponds: [], ...n });
 const said = (n: Partial<Nature>, buildings: Building[] = []) => {
   const { found, clear } = wildlifeFindings(wildlifeOn(SITE, nature(n), buildings), "W");
+  found.forEach(assertShort);
   return { ids: found.map((f) => f.id), clear, means: found.map((f) => f.means).join(" ") };
 };
 

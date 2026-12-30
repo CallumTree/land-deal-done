@@ -21,17 +21,17 @@ const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+locatio
  * 2026 with scripts/own-mix.ts. Run it again after any change to the engine.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 127, note: "Its 10 flats are left out, and stand on some of the land" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 127, note: "10 flats also stand on the real one" },
   { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 82 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 55, note: "Recommended for approval. Its 8 flats are left out, and stand on some of the land" },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 55, note: "Recommended for approval. 8 flats also stand on the real one" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
 const LIMITS = [
-  { what: "Places", now: `New-home prices and the homes built locally for every council in England and Wales, and building costs for every region. The share of affordable homes for ${Object.keys(COUNCIL_ASKS).length + 1} councils so far: for the rest you put it in.` },
-  { what: "What’s on the land", now: "It can’t see sewers or pumping stations, and it doesn’t save trees for you. Mark them and it works round them." },
-  { what: "What it builds", now: "Houses and bungalows. No flats, shops or offices." },
-  { what: "What it’s for", now: "A first look. It doesn’t replace an architect, a survey or a valuation." },
+  { what: "Places", now: `England and Wales. The share of affordable homes is in for ${Object.keys(COUNCIL_ASKS).length + 1} councils so far. Elsewhere you put it in.` },
+  { what: "What’s on the land", now: "It can’t see sewers, or save trees by itself. Mark them and it works round them." },
+  { what: "What it builds", now: "Houses and bungalows. No flats." },
+  { what: "What it’s for", now: "A first look, not a survey or a valuation." },
 ];
 
 export default function FrontPage() {
@@ -61,7 +61,7 @@ export default function FrontPage() {
           <h1 className="wide text-[clamp(1.75rem,8.4vw,2.75rem)] md:text-[clamp(2.75rem,4.8vw,4.5rem)] leading-none font-bold tracking-[-0.025em]">
             <span className="block">Draw round a field.</span> <span className="block">See what it’s worth.</span>
           </h1>
-          <p className="mt-5 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks them against the rules and costs that exact layout.</p>
+          <p className="mt-5 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks the rules and costs that exact layout.</p>
           <div className="mt-7">
             <Start>Design a site</Start>
           </div>
@@ -69,9 +69,9 @@ export default function FrontPage() {
 
         <Scrolled
           scenes={[
-            { picture: PICTURES.field, words: <Words title="Find the snags before the council does">The moment you pick the land, Arnor reads what the government’s maps say about it: flooding, wildlife, old woodland, nitrogen and more. It designs round what it can, costs what it can’t avoid and tells you who to ring about the rest.</Words> },
-            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns, joins them up where it can and keeps the best. Drag a road or a corner afterwards and everything moves with it.</Words> },
-            { picture: PICTURES.above, words: <Words title="Every home gets checked">Garden lengths, the gap between facing homes, parking and the width of every road. On every layout, every time you change it.</Words> },
+            { picture: PICTURES.field, words: <Words title="Find the snags before the council does">Flooding, wildlife, old woodland, nitrogen. It designs round what it can, costs what it can’t and tells you who to ring about the rest.</Words> },
+            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns and keeps the best. Drag anything afterwards and the rest follows.</Words> },
+            { picture: PICTURES.above, words: <Words title="Every home gets checked">Gardens, privacy, parking and road widths, every time you change it.</Words> },
           ]}
         />
 
@@ -79,7 +79,7 @@ export default function FrontPage() {
           <Photo of={PICTURES.street} />
           <Shade side />
           <div className="relative mx-auto w-full max-w-[100rem] px-5 pt-[50svh] pb-10 md:px-12 md:pb-14">
-            <Words title="Know what the land is worth">The homes and roads are measured off the design and costed, right down to the land value. Swap any figure for your own.</Words>
+            <Words title="Know what the land is worth">Homes and roads measured off the design and costed. Swap any figure for your own.</Words>
             <dl className="mt-8 grid grid-cols-2 gap-x-6 md:mt-12 md:grid-cols-4">
               <Figure label="Homes">{plan.homes}</Figure>
               <Figure label="Site">{plan.areaHa.toFixed(2)} ha</Figure>
@@ -91,7 +91,7 @@ export default function FrontPage() {
         </section>
 
         <section className="mx-auto max-w-[100rem] px-5 py-24 md:px-12 md:py-40">
-          <Words title="Tested against real schemes">Same land, same mix of homes, then we compared the count. About level on two, over on two. Real schemes also give way to things a map doesn’t show, so read a high count as the most to expect.</Words>
+          <Words title="Tested against real schemes">Same land, same mix of homes. Real schemes give way to things no map shows, so read a high count as the most to expect.</Words>
           <table className="mt-12 w-full md:mt-16">
             <thead className="text-left text-sm text-white/70">
               <tr className="border-b border-white/40 [&>th]:pb-3 [&>th]:font-normal">
@@ -144,7 +144,7 @@ export default function FrontPage() {
       </main>
 
       <footer className="mx-auto max-w-[100rem] px-5 pt-6 pb-10 text-sm text-white/70 md:px-12">
-        <p className="max-w-2xl">None of these pictures is a photo. They’re all one made-up field: Arnor designed the streets, plots and homes, and a computer drew the evening.</p>
+        <p className="max-w-2xl">None of these pictures is a photo. They’re one made-up field, designed by Arnor and drawn by a computer.</p>
       </footer>
     </div>
   );

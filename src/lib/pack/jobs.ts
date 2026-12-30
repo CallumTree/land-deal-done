@@ -32,7 +32,6 @@ const PEOPLE: Record<Person, { name: string; small?: Range; major?: Range }> = {
   architect: { name: "Architect", small: [3000, 12000], major: [3000, 12000] },
   you: { name: "You" },
 };
-export const PRICES_FROM = "PlanWatch, Fortress Associates, Domus and other published guides, 2026";
 
 export function priceOf(who: Person, homes: number): string | undefined {
   const range = PEOPLE[who][homes >= MAJOR_HOMES ? "major" : "small"];

@@ -28,7 +28,7 @@ export interface ComplianceCopyEntry {
  */
 export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
   "boundary-offset": {
-    title: "Boundary & no-build zones",
+    title: "Clear of the boundary",
     copy: {
       pass: "Buildings sit clear of the boundary and any no-build areas.",
       fail: "The site is too narrow or oddly shaped to keep any buildings clear of the boundary.",
@@ -48,7 +48,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "turning-head": {
-    title: "Turning space at road end",
+    title: "Room to turn at dead ends",
     copy: {
       pass: "There's room for a vehicle to turn around at the end of the road.",
       fail: "There isn't enough room for a vehicle turning head at the end of the road.",
@@ -71,7 +71,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "plot-frontage": {
-    title: "Every home fronts the road",
+    title: "Every home on a road",
     copy: {
       pass: "Every home has its own frontage onto the access road.",
       fail: "At least one home doesn't front the access road.",
@@ -79,7 +79,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "plots-inside-boundary": {
-    title: "Homes stay inside the boundary",
+    title: "Homes inside the boundary",
     copy: {
       pass: "Every home sits inside the site boundary, clear of the setback.",
       fail: "At least one home falls outside the boundary or its clearance zone.",
@@ -89,11 +89,11 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     title: "No overlapping buildings",
     copy: {
       pass: "No homes, roads or parking overlap each other.",
-      fail: "Something overlaps that shouldn't — this points to an engine bug, not a site problem.",
+      fail: "Something overlaps that shouldn’t.",
     },
   },
   "block-length": {
-    title: "Terrace/semi row lengths",
+    title: "Length of terraces",
     copy: {
       pass: "Every row of attached homes is within the allowed length.",
       fail: "At least one row of attached homes is longer than allowed.",
@@ -101,7 +101,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "attached-share-wall": {
-    title: "Attached homes genuinely join",
+    title: "Joined homes share a wall",
     copy: {
       pass: "Semi-detached and terrace homes are properly joined, not just placed close together.",
       fail: "At least one pair of 'attached' homes has a gap between them instead of a shared wall.",
@@ -117,7 +117,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "ndss-gia": {
-    title: "Minimum home size (NDSS)",
+    title: "Smallest home size",
     copy: {
       pass: "Every home meets the government's minimum floor area for its size.",
       fail: "At least one home is below the minimum floor area for its size.",
@@ -132,7 +132,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "back-to-back": {
-    title: "Privacy between facing homes",
+    title: "Privacy between homes",
     copy: {
       pass: "No two homes face each other closer than the minimum privacy distance.",
       fail: "Two homes face each other closer than the minimum privacy distance.",
@@ -148,7 +148,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
   "fire-access": {
-    title: "Fire engine & bin lorry access",
+    title: "Fire engine access",
     copy: { pass: "Every home is directly reachable from the road." },
   },
   "appraisal-sourcing": {
@@ -169,11 +169,11 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     title: "Minimum density",
     copy: {
       pass: "Meets (or is exempt from) this council's minimum-density policy.",
-      warn: "Fewer homes per hectare than the council's own plan asks for. Schemes nearby have been approved below it, but expect to be asked why.",
+      warn: "Fewer homes per hectare than the council’s plan asks for. Expect to be asked why.",
     },
   },
   restrictions: {
-    title: "Keep-clear zones",
+    title: "Kept-clear land",
     copy: {
       // Deliberately neutral, not alarming — a keep-clear zone is land
       // being set aside, not an error, even when the status is "pass".
@@ -182,6 +182,10 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     },
   },
 };
+
+/** Our own checks that a layout hangs together. No council asks for them, so nobody needs telling when they're met. */
+const OURS = new Set(["topology", "user-road", "road-connects-entrance", "road-position", "plot-frontage", "no-overlaps", "block-length", "attached-share-wall", "no-wasted-gaps"]);
+export const isWorthSaying = (c: ComplianceCheck) => c.status !== "pass" || !OURS.has(c.id);
 
 /** Looks up the plain-English copy for a check, falling back to the engine's own label/detail if this dictionary hasn't caught up with a new id — never silently blank. */
 export function getComplianceCopy(check: ComplianceCheck): { title: string; detail: string } {

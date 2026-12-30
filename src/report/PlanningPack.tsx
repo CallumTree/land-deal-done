@@ -144,7 +144,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
           </div>
         </div>
         <p className="mt-auto pt-3 text-[8pt] text-ink-2">
-          Drawn by computer from open maps and heights, to start a conversation with a council and give an architect a head start. It isn’t a survey or a design to build from. Planting, sheds, cars and roof shapes only show how it could look.
+          Drawn by computer from open maps. Not a survey, or a design to build from. Planting, sheds, cars and roof shapes only show how it could look.
         </p>
       </Sheet>
 
@@ -155,7 +155,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
         </Drawn>
         <TitleBlock {...block} n={firstOf("Location plan")} name="Location plan" scale={locationScale} size="a4" extra={["Grid reference", `${Math.round(e.centre[0])}, ${Math.round(e.centre[1])}`]} />
         <p className="mt-2 text-[8pt] text-ink-2">
-          Site edged red, {hectares(s.areaM2)} hectares. {roundMap && `${OS_CREDIT}. `}The copy that goes in with an application has to be on a licensed Ordnance Survey plan.
+          Site edged red, {hectares(s.areaM2)} hectares. {roundMap && `${OS_CREDIT}. `}An application needs a licensed Ordnance Survey copy.
         </p>
       </Sheet>
 
@@ -192,7 +192,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
           </Drawn>
           <TitleBlock {...block} n={firstOf("Bin lorry")} name="Bin lorry" scale={scale} size={size} extra={["Lorry", "Phoenix 2 Duo, 3 axles"]} />
           <p className="mt-2 text-[8pt] text-ink-2">
-            {lorry && `${lorry.say}. `}Worked out by computer: every wheel stays on the road, and the body goes no more than {SWING_M} m over the pavement. It doesn’t allow for how long the steering takes to turn, so a highways engineer’s own drawing is still needed.
+            {lorry && `${lorry.say}. `}Every wheel stays on the road, and the body goes no more than {SWING_M} m over the pavement. It doesn’t allow for how long the steering takes to turn, so a highways engineer’s own drawing is still needed.
           </p>
         </Sheet>
       )}
@@ -226,7 +226,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
           {i === pagesOfHomes - 1 && (
             <p className="mt-3 text-[8.5pt] text-ink-2">
               In all: {plural(rows.length, "home")}, {Math.round(rows.reduce((n, r) => n + r.giaM2, 0)).toLocaleString("en-GB")} m² of floor, {rows.reduce((n, r) => n + r.spaces, 0)} parking spaces
-              {rows.some((r) => r.garage) && ` and ${plural(rows.filter((r) => r.garage).length, "garage")}`}. Floor is what’s inside the walls. Every plot number matches the drawings.
+              {rows.some((r) => r.garage) && ` and ${plural(rows.filter((r) => r.garage).length, "garage")}`}.
             </p>
           )}
         </Sheet>
@@ -234,7 +234,6 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
 
       <Sheet foot={foot(firstOf("Rules, and what this does"))}>
         <H>Rules, and what this does</H>
-        <p className="mb-3 text-ink-2">Measured off the finished layout, not off what it set out to do.</p>
         <Standards rules={rules} />
         {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.councilName}’s own standards may differ: these are the usual ones.</p>}
       </Sheet>
@@ -248,9 +247,8 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
 
       <Sheet foot={foot(firstOf("Still to get"))}>
         <H>Still to get before you apply</H>
-        <p className="mb-3 text-ink-2">What a council will ask for that a computer can’t supply. Ask yours for its own list too: every council adds to this.</p>
         <Needs list={needs} />
-        {s.found.some((f) => f.needs) && <p className="mt-3 text-[8.5pt] text-ink-2">What this particular land calls for is on sheet {firstOf("Found on the land")}.</p>}
+        {s.found.some((f) => f.needs) && <p className="mt-3 text-[8.5pt] text-ink-2">This land also needs what’s on sheet {firstOf("Found on the land")}, and every council adds its own.</p>}
       </Sheet>
     </PaperView>
   );
@@ -715,7 +713,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
   return (
     <>
       {c.status !== "ok" ? (
-        <p>The open maps didn’t answer, so nothing here has been checked against them. Don’t take it that the land is clear.</p>
+        <p>The open maps didn’t answer, so nothing here is checked.</p>
       ) : (
         <>
           {s.found.length === 0 && <p>Nothing on the maps we read.</p>}
@@ -727,7 +725,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
                   <strong className="font-semibold">{f.title}.</strong> {f.means}
                   {f.needs && (
                     <span className="mt-0.5 block">
-                      <span className="font-medium">You’ll need:</span> {f.needs}
+                      <span className="font-medium">Needs:</span> {f.needs}
                     </span>
                   )}
                   <span className="block text-[7.5pt] text-ink-2">{f.source.name}</span>
@@ -735,9 +733,9 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
               </li>
             ))}
           </ul>
-          {last && c.failed.length > 0 && <p className="mt-3">These maps didn’t answer, so they still need checking: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
+          {last && c.failed.length > 0 && <p className="mt-3">Still to check, because the maps didn’t answer: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           {last && c.clear.length > 0 && <p className="mt-3 text-[9pt] text-ink-2">Checked and clear: {c.clear.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
-          {last && c.copied && <p className="mt-2 text-[9pt] text-ink-2">England’s planning maps are as they stood on {onDay(c.copied)}.</p>}
+          {last && c.copied && <p className="mt-2 text-[9pt] text-ink-2">England’s planning maps from {onDay(c.copied)}.</p>}
         </>
       )}
       {last && s.nation && (

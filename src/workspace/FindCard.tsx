@@ -24,12 +24,12 @@ export function FindCard({ find }: { find: Find }) {
             <a href={plan.url} target="_blank" rel="noreferrer" className="font-medium text-blue">
               {plan.plan}, {plan.year}
             </a>
-            {plan.draft && ". Still a draft, so it could change."}
+            {plan.draft && ", still a draft"}
           </p>
         )}
       </div>
-      {listed && <p className="mt-1 text-xs text-ink-2">The council hasn’t released this site’s edge. We placed the pin from its plan, so check it’s the right field.</p>}
-      {picked.rings && !set && <p className="mt-1 text-xs text-ink-2">Edge from HM Land Registry, © Crown copyright 2026. It’s only roughly where the boundary is.</p>}
+      {listed && <p className="mt-1 text-xs text-ink-2">We placed this pin ourselves, so check it’s the right field.</p>}
+      {picked.rings && !set && <p className="mt-1 text-xs text-ink-2">Rough edge, from HM Land Registry. © Crown copyright 2026.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {take && (
           <Button kind="primary" onClick={take}>

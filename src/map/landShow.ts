@@ -78,7 +78,7 @@ export function landProof(what: LandShown, land: Land): LandProof | null {
     }
     case "flooding":
       if (flood.length === 0) return null;
-      return { say: `${floodPct < 1 ? "Under 1" : Math.round(floodPct)}% of the site is in a flood zone${ground ? ". The lowest ground goes under first" : ""}`, closeUp: null, answer: (dark) => showFlood(flood, ground, site, dark) };
+      return { say: `${floodPct < 1 ? "Under 1" : Math.round(floodPct)}% of the site is in a flood zone`, closeUp: null, answer: (dark) => showFlood(flood, ground, site, dark) };
     case "buildings": {
       const n = standing.outlines.length;
       if (n === 0) return null;

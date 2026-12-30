@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { PlanSvg } from "@/map/PlanSvg";
 import { PlanningPack } from "@/report/PlanningPack";
 import { Report } from "@/report/Report";
-import { Block, Button, Note } from "@/ui/controls";
+import { Block, Button } from "@/ui/controls";
 import type { Site } from "./useSite";
 
 const BY_KEY = "arnor.preparedBy";
@@ -43,31 +42,15 @@ export function ReportPanel({ s }: { s: Site }) {
   }, []);
   const title = s.name.trim() || s.defaultName;
 
-  if (!s.output || s.homes === 0) return <Block><p className="text-ink-2">{s.output ? "The report needs a layout with homes on it." : "The report is ready once homes are placed."}</p></Block>;
+  if (!s.output || s.homes === 0) return <Block><p className="text-ink-2">{s.output ? "Needs a layout with homes on it" : "Ready once homes are placed"}</p></Block>;
   return (
     <>
-      <Block>
-        <h2 className="wide mb-1 text-xl font-bold">Report</h2>
-        <p className="mb-4 text-ink-2">For a partner, an agent or a lender: the plan, the homes, the money and where every figure comes from.</p>
-        <button type="button" onClick={() => setOpen("report")} aria-label="Open the report" className="paper group mb-4 block w-full rounded-md border border-rule bg-board p-5">
-          <span className="mx-auto block aspect-[210/297] w-40 bg-sheet p-2.5 text-left shadow-lift transition-transform group-hover:-translate-y-0.5">
-            <span className="wide block truncate text-[9px] font-bold text-ink">{title}</span>
-            <PlanSvg boundary={s.site.boundary} layout={s.output.layout} mPerPx={0.61} className="mt-1.5 h-28 w-full border border-ink" label="" />
-            <span className="mt-1.5 grid grid-cols-2 gap-1" aria-hidden>
-              {[...Array(6)].map((_, i) => (
-                <span key={i} className="h-1 bg-rule" />
-              ))}
-            </span>
-          </span>
-        </button>
+      <Block title="For a lender or a partner">
         <Button kind="primary" className="w-full" onClick={() => setOpen("report")}>
           Open the report
         </Button>
       </Block>
-      <Block title="Planning pack">
-        <p className="mb-3 text-ink-2">
-          For a council or an architect: drawings to scale{s.levels && ", levels and sections"}, every home, every rule and what you’ll still need. There are no prices in it.
-        </p>
+      <Block title="For the council" aside={<span className="text-ink-2">No prices in it</span>}>
         <div className="grid gap-2">
           <Button className="w-full" onClick={() => setOpen("pack")}>
             Open the planning pack
@@ -77,7 +60,7 @@ export function ReportPanel({ s }: { s: Site }) {
           </Button>
         </div>
       </Block>
-      <Block title="On the front of both">
+      <Block title="On the front">
         <Text label="Site name" value={s.name} placeholder={s.defaultName} onChange={s.setName} />
         <Text
           label="Prepared by"
@@ -91,11 +74,6 @@ export function ReportPanel({ s }: { s: Site }) {
           }}
         />
       </Block>
-      {s.rules?.verdict !== "pass" && (
-        <Block>
-          <Note kind="warn">The report will show what isn’t met: {s.rules?.text}.</Note>
-        </Block>
-      )}
       {open === "report" && <Report s={s} title={title} preparedBy={by.trim()} onClose={() => setOpen(null)} />}
       {open === "pack" && <PlanningPack s={s} title={title} preparedBy={by.trim()} onClose={() => setOpen(null)} />}
     </>

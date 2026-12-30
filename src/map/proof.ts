@@ -114,19 +114,19 @@ export function proofOf(what: Shown, { layout, site, entrance, metrics, levels }
     }
     case "backs": {
       const gap = nearestBacks(layout);
-      return gap && spot(`The closest two backs are ${metres(gap.m)} apart. Councils usually ask for ${rules.BACK_TO_BACK_M} m`, gap.homes, [gap]);
+      return gap && spot(`Closest backs, ${metres(gap.m)}. Councils usually want ${rules.BACK_TO_BACK_M} m`, gap.homes, [gap]);
     }
     case "gardens": {
       const gap = shortestGarden(layout);
-      return spot(`The shortest garden is ${metres(gap.m)}. Councils usually ask for ${rules.MIN_GARDEN_DEPTH_M} m`, [gap.home], [gap]);
+      return spot(`Shortest garden, ${metres(gap.m)}. Councils usually want ${rules.MIN_GARDEN_DEPTH_M} m`, [gap.home], [gap]);
     }
     case "edge": {
       const gap = nearestToEdge(layout, site);
-      return spot(`The closest home is ${metres(gap.m)} inside the red line, room to build and look after the wall`, [gap.home], [gap]);
+      return spot(`Closest home to the red line, ${metres(gap.m)}`, [gap.home], [gap]);
     }
     case "reach": {
       const gap = furthestBack(layout);
-      return spot(`${metres(gap.m)} at most for a fire hose. The limit is ${rules.MAX_FIRE_ACCESS_DISTANCE_M} m`, [gap.home], [gap]);
+      return spot(`Furthest a fire hose has to go, ${metres(gap.m)}. The limit is ${rules.MAX_FIRE_ACCESS_DISTANCE_M} m`, [gap.home], [gap]);
     }
     case "road": {
       const long = roads.reduce((a, b) => (pathLength(b.line) > pathLength(a.line) ? b : a));
@@ -135,7 +135,7 @@ export function proofOf(what: Shown, { layout, site, entrance, metrics, levels }
       const half = long.widthM / 2;
       const wide = half + rules.PAVEMENT_WIDTH_M;
       const tape = (a: number, b: number) => ({ a: across(a), b: across(b), m: Math.abs(b - a) });
-      const s = spot(`Two-way road with a ${rules.PAVEMENT_WIDTH_M} m pavement each side`, [], [tape(-half, half), tape(-wide, -half), tape(half, wide)]);
+      const s = spot(`Two-way, with a ${rules.PAVEMENT_WIDTH_M} m pavement each side`, [], [tape(-half, half), tape(-wide, -half), tape(half, wide)]);
       const { tarmac, pavement } = roadShapes(layout, site);
       return { ...s, lit: [...tarmac, ...pavement].map((ring) => ({ ring, at: 0 })) };
     }
@@ -147,13 +147,13 @@ export function proofOf(what: Shown, { layout, site, entrance, metrics, levels }
         return [f.at(drive.from, 0), f.at(drive.to, 0), f.at(drive.to, f.houseFrontM), f.at(drive.from, f.houseFrontM)];
       };
       const garages = layout.plots.filter((p) => p.garageBng).length;
-      return { ...none, say: `${plural(n, "space")} for ${plural(homes.length, "home")}, each on its own plot${garages > 0 ? `. ${plural(garages, "garage")} on top` : ""}`, lit: homes.map(({ p, at }) => ({ ring: bays(p), at })) };
+      return { ...none, say: `${plural(n, "space")} for ${plural(homes.length, "home")}${garages > 0 ? `, and ${plural(garages, "garage")}` : ""}`, lit: homes.map(({ p, at }) => ({ ring: bays(p), at })) };
     }
     case "green": {
       const green = layout.greensBng?.[0];
       if (!green) return null;
       const m2 = geo.area(green);
-      return { ...none, say: `One green, ${Math.max(1, Math.round((m2 / geo.area(site)) * 100))}% of the site. The council sets the real figure`, lit: greenShapes(layout).map((ring) => ({ ring, at: to(middle(ring)) })) };
+      return { ...none, say: `${Math.max(1, Math.round((m2 / geo.area(site)) * 100))}% of the site. The council sets the real figure`, lit: greenShapes(layout).map((ring) => ({ ring, at: to(middle(ring)) })) };
     }
   }
 }

@@ -6,7 +6,7 @@
 
 import { homeName } from "@/copy/homes";
 import { homesSaid } from "@/lib/find/land";
-import { getComplianceCopy } from "@/copy/labels";
+import { getComplianceCopy, isWorthSaying } from "@/copy/labels";
 import { LIGHT_MAP, homeColour } from "@/map/palette";
 import { OS_CREDIT } from "@/map/baseMap/layers";
 import { extentOf, PlanSvg } from "@/map/PlanSvg";
@@ -70,7 +70,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <Cell small label="Prepared by">{preparedBy || "Not given"}</Cell>
         </div>
         <p className="mt-3 text-[8pt] text-ink-2">
-          A first look at what the land could hold, drawn by computer. It isn’t a survey, a design to build from or a planning view. Trees, planting, cars, sheds and roof shapes are only there to show how it could look.
+          A first look, drawn by computer. Not a survey, or a design to build from. Planting, cars, sheds and roof shapes only show how it could look.
           {ground && ` ${OS_CREDIT}.`}
         </p>
       </Sheet>
@@ -80,22 +80,22 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
         <Homes s={s} />
         {s.setAside?.homes && (
           <p className="mt-3">
-            The council has set this land aside for about {homesSaid(s.setAside.homes)} in the {s.setAside.plan.plan}, {s.setAside.plan.draft ? "still a draft" : s.setAside.plan.year}. This layout shows {s.homes}.
+            Set aside by the council for about {homesSaid(s.setAside.homes)}: {s.setAside.plan.plan}, {s.setAside.plan.draft ? "still a draft" : s.setAside.plan.year}.
           </p>
         )}
         {!s.setAside?.homes && s.usualRange && s.usualRange.low < s.usualRange.high && (
           <p className="mt-3">
-            {s.elsewhere ? `New homes in ${s.councilName} usually go in at` : "Approved schemes nearby run at"} {s.usualRange.low} to {s.usualRange.high} homes per hectare, which would be {s.usualRange.homesLow} to {s.usualRange.homesHigh} homes here. This layout shows {s.homes}.
+            {s.elsewhere ? `Usual in ${s.councilName}` : `Going by ${s.usualRange.schemes} schemes nearby`}: {s.usualRange.homesLow} to {s.usualRange.homesHigh} homes on land this size.
           </p>
         )}
         <H>The land</H>
         <Land s={s} />
         <H>What could hold it up</H>
         {s.landChecks.status !== "ok" ? (
-          <p>The open maps didn’t answer, so this land hasn’t been checked against them. Don’t take it that it’s clear.</p>
+          <p>The open maps didn’t answer, so nothing here is checked.</p>
         ) : (
           <>
-            {s.found.length === 0 && <p>Nothing on the open maps we read. Sewers, wildlife and the ground itself still need checking.</p>}
+            {s.found.length === 0 && <p>Nothing on the open maps. Sewers, wildlife and the ground itself still need checking.</p>}
             <ul>
               {worst.map((f) => (
                 <li key={f.id} className="flex gap-2 border-b border-rule py-1.5 text-[8.5pt] leading-snug">
@@ -106,7 +106,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
                 </li>
               ))}
             </ul>
-            {s.found.length > worst.length && <p className="mt-2">And {s.found.length - worst.length} more, all in the planning pack.</p>}
+            {s.found.length > worst.length && <p className="mt-2">And {s.found.length - worst.length} more in the planning pack.</p>}
             {s.landChecks.failed.length > 0 && <p className="mt-2">Some maps didn’t answer: {s.landChecks.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           </>
         )}
@@ -115,13 +115,14 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
       <Sheet foot={foot(3)}>
         <H>Rules checked</H>
         <ul className="grid grid-cols-2 gap-x-8">
-          {s.checks.map((c) => {
+          {s.checks.filter(isWorthSaying).map((c) => {
             const { title, detail } = getComplianceCopy(c);
             return (
               <li key={c.id} className="flex gap-2 border-b border-rule py-1.5 text-[8.5pt] leading-snug">
                 <VerdictMark verdict={c.status} />
                 <span>
-                  <span className="font-semibold">{title}.</span> <span className="text-ink-2">{detail}</span>
+                  <span className={c.status === "pass" ? "" : "font-semibold"}>{title}</span>
+                  {c.status !== "pass" && <span className="block text-ink-2">{detail}</span>}
                 </span>
               </li>
             );
@@ -167,13 +168,13 @@ function Limits({ s }: { s: Site }) {
     <>
       <H>What this doesn’t tell you</H>
       <ul className="list-disc space-y-1 pl-4">
-        <li>Whether planning permission would be given. That is the council’s decision.</li>
-        <li>What the land is worth on the market. This is an estimate from general figures, not a valuation.</li>
-        <li>What’s in the ground. Trees, sewers, soil and ecology all need surveys, and can cut the number of homes.</li>
-        <li>The real cash flow. Finance is one year’s interest on the costs. Land tax isn’t included.</li>
-        {s.homes < 10 && s.nation === "W" && <li>Any payment towards affordable homes elsewhere, which small sites are usually asked for.</li>}
-        {s.elsewhere && <li>{s.councilName}’s own rules on parking, gardens and roads. The layout follows the usual ones.</li>}
-        {s.levyMissing && <li>The Community Infrastructure Levy, which many councils charge on new homes.</li>}
+        <li>Whether you’d get planning permission.</li>
+        <li>What the land would fetch. This is an estimate, not a valuation.</li>
+        <li>What’s in the ground. Trees, sewers, soil and ecology need surveys, and can cost homes.</li>
+        <li>Cash flow or land tax. Finance is one year’s interest on the costs.</li>
+        {s.homes < 10 && s.nation === "W" && <li>The payment small sites usually make towards affordable homes elsewhere.</li>}
+        {s.elsewhere && <li>{s.councilName}’s own rules on parking, gardens and roads. These are the usual ones.</li>}
+        {s.levyMissing && <li>The Community Infrastructure Levy, if the council charges one.</li>}
       </ul>
     </>
   );
@@ -186,7 +187,7 @@ function Range({ s }: { s: Site }) {
   return (
     <div className="border-y border-ink py-3">
       <p className="wide text-[13pt] font-bold">{high <= 0 ? "Not likely to be worth anything as drawn" : low <= 0 ? `Anything from nothing to ${gbpShort(high)}` : `Likely to be between ${gbpShort(low)} and ${gbpShort(high)}`}</p>
-      <p className="mt-1 mb-2 text-ink-2">The middle estimate is {gbpShort(mid)}. Land is what’s left after everything else, so a small miss elsewhere is a big one here. This is what each figure could do to it by itself:</p>
+      <p className="mt-1 mb-2 text-ink-2">Middle estimate {gbpShort(mid)}. What each figure could do to it by itself:</p>
       <table className="w-full text-[9pt]">
         <tbody>
           {movers.map((v) => (
@@ -310,7 +311,7 @@ function SourceTable({ s }: { s: Site }) {
   return (
     <>
       <p className="mb-2 text-[8.5pt] text-ink-2">
-        {sourceKey(s)} A figure you changed yourself is shown on the money page as you set it.
+        {sourceKey(s)}
       </p>
       <table className="w-full text-[7.5pt] leading-snug">
         <tbody>

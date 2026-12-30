@@ -197,10 +197,6 @@ export function whosePlan(plans: Plan[], { council, code, nationalPark }: { coun
   return { who: council, plan: plans.find((p) => !p.part && p.codes?.some((c) => code?.startsWith(c))) ?? null };
 }
 
-/** How many councils in England and Wales there are, and how many of their plans we have. London's boroughs come as one. */
-export const COUNCILS = 318;
-export const councilsWeHave = (plans: Plan[]) => new Set(plans.filter((p) => !p.part).flatMap((p) => p.codes ?? [])).size + (plans.some((p) => p.codes?.includes("E09")) ? 32 : 0);
-
 /** The land set aside that a site is on, if it takes up most of the site. */
 export function setAsideUnder(land: Square, site: BNGPolygon): SetAside | null {
   const [xs, ys] = [site.map((p) => p[0]), site.map((p) => p[1])];
