@@ -12,6 +12,10 @@ import { MAP_DARK_FILTER } from "./mapFilter";
 import { buildOsTileUrlTemplate, ensureBngProjectionRegistered, OS_TILE_SOURCE_EPSG } from "./osTiles";
 
 const TILE_CLASS = "os-tiles";
+/** The furthest out Ordnance Survey's tiles go. Beyond it these are shrunk, because asking for more is an error. */
+const SMALLEST_SCALE = 7;
+/** All the National Grid covers: there are no tiles outside it. */
+const BRITAIN = [0, 0, 700_000, 1_300_000];
 
 type OlMap = import("ol/Map").default;
 
@@ -46,10 +50,10 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
       if (!url) setProblem("no-key");
       const layers = [];
       if (url) {
-        const source = new XYZ({ url, projection: OS_TILE_SOURCE_EPSG, crossOrigin: "anonymous" });
+        const source = new XYZ({ url, projection: OS_TILE_SOURCE_EPSG, crossOrigin: "anonymous", minZoom: SMALLEST_SCALE });
         source.on("tileloadend", () => !gone && setProblem(null));
         source.on("tileloaderror", () => !gone && setProblem("tiles"));
-        layers.push(new TileLayer({ source, className: TILE_CLASS }));
+        layers.push(new TileLayer({ source, className: TILE_CLASS, extent: BRITAIN }));
       }
       map = new Map({
         target: containerRef.current,
