@@ -3,6 +3,8 @@
 // Picks where the road comes in until the user says otherwise. Worked out
 // once for a piece of land, then it stays put: it moves with its own edge
 // when that is dragged, and never jumps because the mix or a price changed.
+// The one exception is a guess made before the real roads had arrived. It's
+// looked at again when they do, and stays on screen until there's a better one.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { followEntrance } from "@/engine/followRoads";
@@ -10,8 +12,9 @@ import type { BNGPoint, BNGPolygon, EngineInputs } from "@/engine/types";
 import { sameLand } from "@/lib/land";
 import { EngineLane } from "./engineLane";
 
-export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[], { enabled, isDragging }: { enabled: boolean; isDragging: boolean }): { entrance: BNGPoint | null; isSuggesting: boolean } {
-  const [picked, setPicked] = useState<{ entrance: BNGPoint; boundary: BNGPolygon } | null>(null);
+/** `places`: where a real road meets the land, or null while nobody knows. */
+export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[] | null, { enabled, isDragging }: { enabled: boolean; isDragging: boolean }): { entrance: BNGPoint | null; isSuggesting: boolean } {
+  const [picked, setPicked] = useState<{ entrance: BNGPoint; boundary: BNGPolygon; blind: boolean } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const lane = useRef<EngineLane | null>(null);
   useEffect(() => {
@@ -23,11 +26,13 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, plac
     };
   }, []);
 
-  const known = picked !== null && sameLand(picked.boundary, boundary);
+  const stands = picked !== null && sameLand(picked.boundary, boundary);
+  const seesRoads = places !== null;
+  const known = stands && !(picked.blind && seesRoads);
   // Read when the search starts. A change to the mix alone must not start one.
-  const latest = useRef({ inputs, places });
+  const latest = useRef({ inputs, places: places ?? [] });
   useEffect(() => {
-    latest.current = { inputs, places };
+    latest.current = { inputs, places: places ?? [] };
   });
   useEffect(() => {
     if (!enabled || known || isDragging) return;
@@ -36,7 +41,7 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, plac
     let left = false;
     const pick = (entrance: BNGPoint) => {
       if (left) return;
-      setPicked({ entrance, boundary });
+      setPicked({ entrance, boundary, blind: !seesRoads });
       setIsSuggesting(false);
     };
     lane.current?.run({ kind: "entrance", boundary, ...latest.current }).then(
@@ -48,9 +53,9 @@ export function useAutoEntrance(boundary: BNGPolygon, inputs: EngineInputs, plac
       left = true;
       lane.current?.stop();
     };
-  }, [enabled, known, isDragging, boundary]);
+  }, [enabled, known, isDragging, boundary, seesRoads]);
 
-  const entrance = useMemo(() => (enabled && known ? followEntrance(picked.entrance, picked.boundary, boundary) : null), [enabled, known, picked, boundary]);
+  const entrance = useMemo(() => (enabled && stands ? followEntrance(picked.entrance, picked.boundary, boundary) : null), [enabled, stands, picked, boundary]);
   return { entrance, isSuggesting: enabled && isSuggesting && !known };
 }
 

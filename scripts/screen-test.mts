@@ -532,6 +532,29 @@ await test("no road against the land: homes don't face out, and it says the way 
   await page.getByText(/The way in is \d+ m short of a road/).waitFor();
 }, { roads: [across(210880)] });
 
+// North of The Kilns, Llangwm, and the inside kerb of the road round it, rounded. Found on the live app, 30 Dec 2026: the road map took
+// longer than we wait, so the way in was a guess, and it stayed 17 m short of a road that runs along the red line.
+const KILNS = [[198690, 209781], [198701, 209768], [198712, 209757], [198721, 209750], [198737, 209742], [198746, 209764], [198789, 209759], [198790, 209728], [198827, 209724], [198817, 209827], [198813, 209926], [198640, 209929], [198642, 209880], [198656, 209841], [198664, 209829], [198675, 209815], [198677, 209794]];
+const KILNS_KERB: [number, number][] = [[198831, 209668], [198778, 209710], [198740, 209734], [198720, 209746], [198705, 209758], [198676, 209786], [198657, 209810], [198649, 209827], [198635, 209864], [198633, 209926]];
+await test(
+  "roads that turn up late still put the way in on one",
+  async (page) => {
+    await page.route("**/api/roads**", async (r) => {
+      await new Promise((go) => setTimeout(go, 6000));
+      await r.fulfill({ json: { status: "ok", roads: [[[...KILNS_KERB, ...[...KILNS_KERB].reverse().map(([e, n]) => [e - 5, n - 4])]]], buildings: [] } });
+    });
+    await tapAt(page, "198730, 209850");
+    await card(page).getByRole("button", { name: "Design this land" }).click();
+    await page.getByText(/short of a road/).waitFor({ state: "detached" });
+    await designed(page);
+    await page.waitForTimeout(5000);
+    await finished(page);
+    assert.equal(await page.getByText(/short of a road/).count(), 0);
+    assert.ok((await homes(page)) > 40);
+  },
+  { titles: [[KILNS]] }
+);
+
 await test("a road dragged somewhere it can't go stops, says why, and never loses the homes", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
