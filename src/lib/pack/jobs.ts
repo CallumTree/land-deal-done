@@ -61,6 +61,7 @@ const WHO: Record<CheckId, Person> = {
   "old-landfill": "ground",
   "titles": "solicitor",
   "radon": "you",
+  "trees": "trees",
   "bats": "ecologist",
   "newts": "ecologist",
 };

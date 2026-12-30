@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { generateLayout, geo } from "../src/engine";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
 import { CLEAR_M, clearStrips, pipeRestrictions, type Pipe } from "../src/lib/pipes";
-import { builtShare, wildlifeFindings, wildlifeOn } from "../src/lib/nature/look";
+import { builtShare, treesOver, wildlifeFindings, wildlifeOn } from "../src/lib/nature/look";
 import type { Nature } from "../src/lib/nature/types";
 import { entranceView } from "../src/lib/roads/entranceView";
 import type { Building } from "../src/lib/roads/types";
@@ -67,7 +67,7 @@ test("buildings on the land are counted, homes apart from barns, and a neighbour
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {
   for (const nation of ["W", "E", "S"] as const) {
     for (const id of CHECK_IDS) {
-      if (id === "flooding" || id === "bats" || id === "newts") continue;
+      if (id === "flooding" || id === "trees" || id === "bats" || id === "newts") continue;
       for (const onSite of [true, false]) {
         const [f] = findings(checks([hit(id, { onSite, withinM: onSite ? 0 : 250, grade: id === "radon" ? "10 to 30%" : "2" })], nation));
         assert.ok(f && f.means.length > 40 && f.source.url.startsWith("https://"), id);
@@ -221,14 +221,14 @@ test("England's flood shapes: no land is counted twice", () => {
 });
 
 const box = (w: number, s: number, across: number, up = across): BNGPolygon => [[w, s], [w + across, s], [w + across, s + up], [w, s + up]];
-const nature = (n: Partial<Nature>): Nature => ({ status: "ok", hedges: [], trees: [], ponds: [], ...n });
+const nature = (n: Partial<Nature>): Nature => ({ status: "ok", hedges: [], trees: [], woods: [], ponds: [], ...n });
 const said = (n: Partial<Nature>, buildings: Building[] = []) => {
   const { found, clear } = wildlifeFindings(wildlifeOn(SITE, nature(n), buildings), "W");
   return { ids: found.map((f) => f.id), clear, means: found.map((f) => f.means).join(" ") };
 };
 
 test("bare land: nothing said about bats or newts but that they're unlikely", () => {
-  assert.deepEqual(said({}), { ids: [], clear: ["bats", "newts"], means: "" });
+  assert.deepEqual(said({}), { ids: [], clear: ["trees", "bats", "newts"], means: "" });
 });
 
 test("only the hedge beside the site counts, not the rest of it down the lane", () => {
@@ -236,6 +236,18 @@ test("only the hedge beside the site counts, not the rest of it down the lane", 
   assert.ok(Math.abs(w.hedgeM - 119) < 4, `${w.hedgeM} m`);
   assert.match(said({ hedges: [[[700, 1083], [1400, 1083]]] }).means, /^About 120 m of hedge on or beside the site/);
   assert.deepEqual(said({ hedges: [[[700, 1200], [1400, 1200]]] }).ids, []);
+});
+
+test("a wood on the land is said first and could stop it; a hedge the red line clips isn't a wood", () => {
+  const [all, some, edge] = [box(900, 900, 400), box(1000, 1000, 100, 12), box(1000, 1000, 100, 2)];
+  assert.equal(Math.round(treesOver(SITE, [[all]])), 100);
+  assert.ok(Math.abs(treesOver(SITE, [[some]]) - (100 * 1200) / geo.area(SITE)) < 2);
+  assert.ok(treesOver(SITE, [[all, box(1010, 1010, 60)]]) < 100, "a clearing isn't under trees");
+  const find = (nation: "W" | "E" | "S", ...woods: BNGPolygon[][]) => wildlifeFindings(wildlifeOn(SITE, nature({ woods }), []), nation).found.find((f) => f.id === "trees");
+  assert.ok(find("W", [all])!.couldStop && /trees over nearly all of the site.*three planted for every one lost/.test(find("W", [all])!.means));
+  assert.ok(!/Wales/.test(find("E", [all])!.means) && !/Wales/.test(find("S", [all])!.means));
+  assert.equal(find("W", [some])!.couldStop, false);
+  assert.equal(find("W", [edge]), undefined);
 });
 
 test("an old barn on the land brings bats in; next door's doesn't, and neither does a new house", () => {

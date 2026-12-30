@@ -59,13 +59,14 @@ export const TITLES: Record<CheckId, string> = {
   "old-landfill": "Old landfill",
   "titles": "More than one title",
   "radon": "Radon gas",
+  "trees": "Trees",
   "bats": "Bats",
   "newts": "Newts",
 };
 
 /** Worst first, which is also the order they're shown in. */
 export const ORDER: CheckId[] = [
-  "flooding", "buildings", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "protected-trees",
+  "flooding", "buildings", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "trees", "protected-trees",
   "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "bats", "newts", "titles", "radon",
 ];
 

@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
         status: "ok",
         hedges: hedges.features.flatMap(linesOf).map(points),
         trees: trees.features.flatMap(shapesOf).map((rings) => ringOf(rings[0])),
+        woods: trees.features.filter((f) => f.properties?.oslandcovertiera === "Trees").flatMap(shapesOf).map((rings) => rings.map(ringOf)),
         ponds: ponds.features.flatMap(shapesOf).map((rings) => ringOf(rings[0])),
       },
       604800

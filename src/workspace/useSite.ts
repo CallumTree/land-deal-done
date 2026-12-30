@@ -363,7 +363,7 @@ export function useSite() {
       ...withFlooding,
       hits: standing ? [standing, ...withFlooding.hits] : withFlooding.hits,
       clear: [...(buildings && !standing ? ["buildings" as const] : []), ...withFlooding.clear, ...(living?.clear ?? [])],
-      failed: [...withFlooding.failed, ...(buildings === null ? ["buildings" as const] : []), ...(nature?.status === "unavailable" ? (["bats", "newts"] as const) : [])],
+      failed: [...withFlooding.failed, ...(buildings === null ? ["buildings" as const] : []), ...(nature?.status === "unavailable" ? (["trees", "bats", "newts"] as const) : [])],
     };
   }, [withFlooding, buildings, boundary, isExample, living, nature]);
   // Only what the open maps found shapes the design, so a building turning up later never redraws it.

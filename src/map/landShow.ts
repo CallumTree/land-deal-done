@@ -19,8 +19,8 @@ import { upTo } from "./drawing/arrival";
 import { DARK_MAP, LIGHT_MAP } from "./palette";
 import { inkOn, writer } from "./proof";
 
-export type LandShown = "view" | "bats" | "newts" | "flooding" | "buildings";
-export const isLand = (what: string): what is LandShown => ["view", "bats", "newts", "flooding", "buildings"].includes(what);
+export type LandShown = "view" | "trees" | "bats" | "newts" | "flooding" | "buildings";
+export const isLand = (what: string): what is LandShown => ["view", "trees", "bats", "newts", "flooding", "buildings"].includes(what);
 
 export interface Land {
   site: BNGPolygon;
@@ -57,6 +57,9 @@ export function landProof(what: LandShown, land: Land): LandProof | null {
   switch (what) {
     case "view":
       return view && { say: viewSaid(view), closeUp: boxOf([view.eye, view.left, view.right], 10), answer: (dark) => showView(view, site, dark) };
+    case "trees":
+      if (!w || w.woods.length === 0) return null;
+      return { say: `Trees over ${w.woodPct > 95 ? "nearly all" : `about ${Math.round(w.woodPct)}%`} of the site`, closeUp: null, answer: (dark) => showWoods(w.woods, site, dark) };
     case "bats":
       if (!w || (w.hedges.length === 0 && w.trees.length === 0 && w.roosts.length === 0)) return null;
       return {
@@ -385,6 +388,40 @@ function showFlood(zones: Land["flood"], ground: Ground | null, site: BNGPolygon
 }
 
 // ---------------------------------------------------------------- buildings
+
+/** Trees fill in from the middle of the land outwards, and the homes under them go dark. */
+function showWoods(woods: BNGPolygon[][], site: BNGPolygon, dark: boolean): Answer {
+  const origin = site[0];
+  const flat = flatFrom(origin);
+  const sitePath = pathOf([geo.ensureCCW(site)], origin);
+  const { ink } = inkOn(dark);
+  const paths = woods.map((rings) => pathOf(rings, origin));
+  const [x, y] = flat(middle(site));
+  const far = Math.max(...site.map((p) => geo.length(geo.sub(p, middle(site)))));
+  return {
+    origin,
+    ms: 1000,
+    paint: (sheet, t) => {
+      const { ctx, mPerPx } = sheet;
+      shade(sheet, sitePath, dark, 0.62 * part(t, 0, SHADE_MS));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(0.1, far * 1.05 * easeOut(part(t, 120, 860))), 0, 2 * Math.PI);
+      ctx.clip();
+      ctx.clip(sitePath);
+      ctx.fillStyle = ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.5 * mPerPx;
+      for (const path of paths) {
+        ctx.globalAlpha = 0.34;
+        ctx.fill(path, "evenodd");
+        ctx.globalAlpha = 0.8;
+        ctx.stroke(path);
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    },
+  };
+}
 
 function showBuildings(outlines: BNGPolygon[], site: BNGPolygon, dark: boolean): Answer {
   const origin = site[0];

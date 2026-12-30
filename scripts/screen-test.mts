@@ -32,7 +32,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] } as object, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], titles = [] as number[][][][] | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] } as object, ground = true, nature = { hedges: [], trees: [], woods: [], ponds: [] } as object | null, flood = [] as object[], titles = [] as number[][][][] | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -606,11 +606,13 @@ await test("what's on this land depends on this land, and each thing shows itsel
   // Homes keep off the flood land, and most of the site is out of it.
   await page.getByText("Flooding", { exact: true }).click();
   await page.getByText("so the design keeps off it").waitFor();
+  await page.getByText("Trees", { exact: true }).click();
+  await page.getByText(/^There are trees over about \d+% of the site/).waitFor();
   await page.getByText("Bats", { exact: true }).click();
   await page.getByText(/^About \d+ m of hedge and trees on or beside the site/).waitFor();
   await page.getByText("Newts", { exact: true }).click();
   await page.getByText(/There’s a pond within 500 m, the nearest about \d+ m away|There’s a pond within 500 m, about \d+ m away/).waitFor();
-  for (const [name, said] of [["Flooding", /30% of the site is in a flood zone. The lowest ground goes under first/], ["Bats", /The hedges and trees bats would follow/], ["Newts", /1 pond, the nearest \d+ m away/]] as const) {
+  for (const [name, said] of [["Flooding", /30% of the site is in a flood zone. The lowest ground goes under first/], ["Trees", /^Trees over about \d+% of the site/], ["Bats", /The hedges and trees bats would follow/], ["Newts", /1 pond, the nearest \d+ m away/]] as const) {
     const look = page.getByRole("button", { name: `Show it on the plan: ${name}` });
     await look.click();
     await page.getByText(said).waitFor();
@@ -626,7 +628,7 @@ await test("what's on this land depends on this land, and each thing shows itsel
 }, {
   roads: [across(210904)],
   checks: { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] },
-  nature: { hedges: [[[193440, 211000], [193640, 211000]]], trees: [[[193595, 210930], [193610, 210930], [193610, 210960], [193595, 210960]]], ponds: [[[193700, 211080], [193712, 211080], [193712, 211092], [193700, 211092]]] },
+  nature: { hedges: [[[193440, 211000], [193640, 211000]]], trees: [[[193595, 210930], [193610, 210930], [193610, 210960], [193595, 210960]]], woods: [[[[193400, 210880], [193520, 210880], [193520, 211020], [193400, 211020]]]], ponds: [[[193700, 211080], [193712, 211080], [193712, 211092], [193700, 211092]]] },
   flood: [{ id: "rivers-3", source: "rivers", zone: 3, percent: 30, areaM2: 3000, polygons: [[[[193480, 210970], [193600, 210970], [193600, 211000], [193480, 211000]]]], cover: [[[193480, 210970], [193600, 210970], [193600, 211000], [193480, 211000]]] }],
 });
 

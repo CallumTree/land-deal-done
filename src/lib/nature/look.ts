@@ -27,6 +27,15 @@ const TOWN_POND_M = 100;
 /** Less than this is a garden shrub. */
 const LEAST_HEDGE_M = 15;
 const STEP_M = 2;
+/**
+ * Trees over less of the site than this are its hedges, caught by a red line
+ * drawn roughly. Over more than a quarter, they're the main thing about the
+ * land. Both are our judgement.
+ */
+const SOME_TREES_PCT = 5;
+const TREES_STOP_PCT = 25;
+/** Points across the site to measure that by: right to about 1%. */
+const LOOKS = 60;
 
 export interface Pond {
   outline: BNGPolygon;
@@ -40,6 +49,9 @@ export interface Wildlife {
   hedges: BNGPoint[][];
   hedgeM: number;
   trees: BNGPolygon[];
+  /** Woods on the site, each with its clearings, and how much of the site they cover. */
+  woods: BNGPolygon[][];
+  woodPct: number;
   /** Nearest first. */
   ponds: Pond[];
   /** On the site, and the kind bats roost in: up before 1919, or a farm building. */
@@ -92,6 +104,23 @@ function besidePartsOf(line: BNGPoint[], site: BNGPolygon): BNGPoint[][] {
   return parts;
 }
 
+/** How much of a site is under trees, 0 to 100. */
+export function treesOver(site: BNGPolygon, woods: BNGPolygon[][]): number {
+  const [xs, ys] = [site.map((p) => p[0]), site.map((p) => p[1])];
+  const [w, s, e, n] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const step = Math.max(e - w, n - s) / LOOKS;
+  let on = 0;
+  let under = 0;
+  for (let x = w + step / 2; x < e; x += step)
+    for (let y = s + step / 2; y < n; y += step) {
+      const p: BNGPoint = [x, y];
+      if (!geo.pointInPolygon(p, site)) continue;
+      on++;
+      if (woods.some(([outline, ...clearings]) => geo.pointInPolygon(p, outline) && !clearings.some((c) => geo.pointInPolygon(p, c)))) under++;
+    }
+  return on === 0 ? 0 : (100 * under) / on;
+}
+
 /** How much of the land round a site is under buildings, out to as far as we have them. */
 export function builtShare(site: BNGPolygon, buildings: Building[]): number {
   const [w, s, e, n] = areaRound(site).split(",").map(Number);
@@ -114,12 +143,21 @@ export function wildlifeOn(site: BNGPolygon, nature: Nature, buildings: Building
     hedges,
     hedgeM: hedges.reduce((sum, l) => sum + pathLength(l), 0),
     trees: nature.trees.filter(touches),
+    woods: nature.woods.filter(([outline]) => touches(outline)),
+    woodPct: treesOver(site, nature.woods),
     ponds,
     roosts: buildings.filter((b) => (b.old || b.farm) && isStandingOn(b, site)).map((b) => b.outline),
   };
 }
 
 const ADVICE = { name: "Natural England’s advice to councils, read against Ordnance Survey’s map", url: "https://www.gov.uk/guidance/protected-species-how-to-review-planning-applications" };
+/** Wales: Planning Policy Wales 12 (February 2024), 6.4.42. England: National Planning Policy Framework, August 2026, N2. Read 30 Dec 2026. */
+const OS_MAP = ", read against Ordnance Survey’s map";
+const WOODS: Record<Nation, Finding["source"]> = {
+  W: { name: `Planning Policy Wales, 6.4.42${OS_MAP}`, url: "https://www.gov.wales/planning-policy-wales" },
+  E: { name: `National Planning Policy Framework, N2${OS_MAP}`, url: "https://www.gov.uk/guidance/national-planning-policy-framework-chapter-19-conserving-and-enhancing-the-natural-environment-n1-6" },
+  S: { name: "Ordnance Survey’s map", url: "https://www.ordnancesurvey.co.uk" },
+};
 const tens = (m: number) => (Math.round(m / 10) * 10).toLocaleString("en-GB");
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 
@@ -127,6 +165,18 @@ const listed = (parts: string[]) => (parts.length < 2 ? parts.join() : `${parts.
 export function wildlifeFindings(w: Wildlife, nation: Nation): { found: Finding[]; clear: CheckId[] } {
   const found: Finding[] = [];
   const clear: CheckId[] = [];
+  if (w.woodPct >= SOME_TREES_PCT)
+    found.push({
+      id: "trees",
+      title: "Trees",
+      couldStop: w.woodPct >= TREES_STOP_PCT,
+      means: `There are trees over ${w.woodPct > 95 ? "nearly all" : `about ${Math.round(w.woodPct / 5) * 5}%`} of the site. The design doesn’t keep off them by itself yet, so the homes and the land value are what you’d get with them gone. ${
+        nation === "W" ? "Wales only lets trees go for a clear public benefit, and wants at least three planted for every one lost." : "The council will want them kept wherever possible, and the wildlife made up for where they aren’t."
+      }`,
+      needs: "A tree survey: which have to stay, and how far to keep from their roots.",
+      source: WOODS[nation],
+    });
+  else clear.push("trees");
   const hedge = w.hedgeM >= LEAST_HEDGE_M;
   const old = w.roosts.length;
   const seen = [

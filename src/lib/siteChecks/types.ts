@@ -28,12 +28,13 @@ export const CHECK_IDS = [
   "old-landfill",
   "titles",
   "radon",
+  "trees",
   "bats",
   "newts",
 ] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
 /** These come with their own shapes, so they're worked out from those: siteLayers for flooding, lib/nature for the rest. */
-export type MapId = Exclude<CheckId, "flooding" | "bats" | "newts">;
+export type MapId = Exclude<CheckId, "flooding" | "trees" | "bats" | "newts">;
 
 export interface Hit {
   id: MapId;
