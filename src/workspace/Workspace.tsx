@@ -12,8 +12,9 @@ import { OS_CREDIT } from "@/map/baseMap/layers";
 import type { PlanView } from "@/map/Scene3D";
 import { SiteCanvas } from "@/map/SiteCanvas";
 import { CLEAR_M, PIPE_NAME } from "@/lib/pipes";
+import { chooseByArrows } from "@/ui/arrowKeys";
 import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
-import { gbpShort, hectares } from "@/ui/format";
+import { gbpShort, hectares, plural } from "@/ui/format";
 import { Icon, Mark, type IconName } from "@/ui/icons";
 import { setTheme, useTheme } from "@/ui/theme";
 import { CostsPanel } from "./CostsPanel";
@@ -120,6 +121,7 @@ function Tool() {
       <TopBar s={s} saving={saving} />
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 overflow-hidden bg-board">
+          <h1 className="sr-only">Design a site</h1>
           {/* The plan stays put under 3D, so going there and back has no gap in it. */}
           <div className={`absolute inset-0 ${covered && !flat ? "invisible" : ""}`}>
             <SiteCanvas
@@ -159,6 +161,7 @@ function Tool() {
               look={outlined ? "lines" : "colour"}
               answer={showing.answer}
               shape={tab === "site"}
+              finding={s.finding}
               onMap={setMap}
               onTap={() => {
                 showMap();
@@ -229,15 +232,18 @@ function Tool() {
             )}
           </div>
 
-          <FindCard find={find} />
-          <Hint s={s} saving={saving} hasPicked={find.picked !== null} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
+          {/* Always here, so what turns up in it is read out. Neither takes up any room. */}
+          <div role="status">
+            <FindCard find={find} />
+            <Hint s={s} saving={saving} hasPicked={find.picked !== null} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
+          </div>
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
             {OS_CREDIT}
           </p>
         </main>
 
         <Panel tab={tab} setTab={(t) => { if (t !== tab) showing.stop(); setTab(t); }} sheet={sheet} setSheet={setSheet} s={s}>
-          {tab === "site" && <SitePanel s={s} onLeave={toMap} />}
+          {tab === "site" && <SitePanel s={s} onLeave={toMap} onFound={() => map?.getTargetElement()?.focus({ preventScroll: true })} />}
           {tab === "design" && (
             <DesignPanel
               s={s}
@@ -253,8 +259,26 @@ function Tool() {
           {tab === "report" && <ReportPanel s={s} />}
         </Panel>
       </div>
+      <Spoken s={s} />
       <SaveDialogs saving={saving} opening={!s.ready} />
     </div>
+  );
+}
+
+/**
+ * The headline figures, read out when they settle. Always on the page: a
+ * screen reader only speaks up for words that change in something it already
+ * knows about. Quiet mid-drag and while a better design might turn up.
+ */
+function Spoken({ s }: { s: Site }) {
+  const settled = s.hasSite && s.metrics !== null && !s.isWorking && !s.isImproving && !s.isDragging;
+  const now = !settled ? null : s.homes === 0 ? "No homes fit" : `${plural(s.homes, "home")}${s.needs ? "" : `, land value ${gbpShort(s.metrics!.residualLandValue)}`}`;
+  const [said, setSaid] = useState("");
+  if (now !== null && now !== said) setSaid(now);
+  return (
+    <p role="status" className="sr-only">
+      {s.hasSite ? said : ""}
+    </p>
   );
 }
 
@@ -452,7 +476,7 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
   }
   if (!text || (!s.ready && !s.savedId)) return null;
   return (
-    <div role={s.roadProblem ? "alert" : "status"} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift md:bottom-8">
+    <div role={s.roadProblem ? "alert" : undefined} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift md:bottom-8">
       <p className="min-h-9 content-center pr-1 font-medium">{text}</p>
       {buttons}
     </div>
@@ -512,7 +536,7 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
       <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule max-md:transition-[visibility] max-md:duration-300 ${sheet === "low" && pulledTo === null ? "max-md:invisible" : ""}`}>
         {children}
       </div>
-      <div role="tablist" aria-label="Steps" className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
+      <div role="tablist" aria-label="Steps" onKeyDown={chooseByArrows} className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
         {TABS.map((t) => {
           const on = t.id === tab;
           return (
@@ -522,6 +546,7 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
               type="button"
               role="tab"
               aria-selected={on}
+              tabIndex={on ? 0 : -1}
               aria-controls="panel"
               disabled={!s.hasSite && t.id !== "site"}
               onClick={() => {
@@ -554,12 +579,12 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   }
   const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? <SiteFigure s={s} value={s.metrics.residualLandValue} format={gbpShort} /> : "None";
   return (
-    <dl className="select-none">
-      <div className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
+    <div className="select-none">
+      <dl className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
         <Figure label="Homes" change={change && change.homes !== 0 ? signed(change.homes, String) : null} value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
         <Figure label="Land value" change={change && Math.abs(change.land) >= 500 ? signed(change.land) : null} value={land} words={s.needs !== null} working={s.isWorking} />
-      </div>
-      <div className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
+      </dl>
+      <dl className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
         <dt className="sr-only">Rules</dt>
         <dd className="flex items-center gap-2">
           {/* A verdict on a design that's about to be beaten is only alarming. */}
@@ -572,8 +597,8 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
             </>
           )}
         </dd>
-      </div>
-    </dl>
+      </dl>
+    </div>
   );
 }
 

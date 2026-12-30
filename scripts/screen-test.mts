@@ -232,6 +232,102 @@ async function tapAt(page: Page, spot: string) {
 }
 const card = (page: Page) => page.getByRole("region", { name: "Land you tapped" });
 
+/** Where the keys are, by name. */
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
+const press = async (page: Page, key: string, times = 1) => {
+  for (let i = 0; i < times; i++) await page.keyboard.press(key);
+};
+
+await test("with only a keyboard: search, pick land, draw a site and get a design", async (page) => {
+  await page.getByRole("searchbox").focus();
+  await page.keyboard.type("193540, 210950");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(900);
+  assert.equal(await focused(page), "Map");
+  await page.getByText("Enter picks this land", { exact: true }).waitFor();
+  await page.keyboard.press("Enter");
+  await card(page).waitFor();
+  await card(page).getByRole("button", { name: "Let go of this land" }).focus();
+  await page.keyboard.press("Enter");
+  await card(page).waitFor({ state: "detached" });
+  assert.equal(await focused(page), "Map");
+
+  await page.getByRole("button", { name: "Draw it myself" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(page), "Map");
+  await page.getByText("Space adds a point", { exact: true }).waitFor();
+  // Round a field, 8 px a press.
+  await page.keyboard.press("Space");
+  await press(page, "Shift+ArrowRight", 15);
+  await page.keyboard.press("Space");
+  await press(page, "Shift+ArrowDown", 12);
+  await page.keyboard.press("Space");
+  await press(page, "Shift+ArrowLeft", 15);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  await finished(page);
+  const n = await homes(page);
+  assert.ok(n > 5);
+  // The settled figure is read out, once.
+  await page.getByRole("status").filter({ hasText: new RegExp(`^${n} homes, land value`) }).waitFor({ state: "attached" });
+});
+
+await test("arrows go along the tabs and the pick-one lists, and each is one stop for Tab", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await designed(page);
+  await page.getByRole("tab", { name: "Design" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("tab", { name: "Planning", selected: true }).waitFor();
+  assert.equal(await focused(page), "Planning");
+  await page.keyboard.press("End");
+  await page.getByRole("tab", { name: "Report", selected: true }).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("tab", { name: "Site", selected: true }).waitFor();
+  assert.equal(await page.locator("[role=tab][tabindex='0']").count(), 1);
+  await page.getByRole("tab", { name: "Design" }).click();
+  const lists = page.getByRole("radiogroup");
+  assert.ok((await lists.count()) > 0);
+  for (const list of await lists.all()) assert.equal(await list.locator("[role=radio][tabindex='0']").count(), 1);
+  const first = lists.first();
+  const was = await first.locator("[aria-checked=true]").innerText();
+  await first.locator("[aria-checked=true]").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual(await first.locator("[aria-checked=true]").innerText(), was);
+  assert.equal(await focused(page), await first.locator("[aria-checked=true]").innerText());
+});
+
+for (const [paper, opens] of [["report", "Open the report"], ["planning pack", "Open the planning pack"]]) {
+  await test(`the ${paper} keeps the keys while it's open, and gives them back`, async (page) => {
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await finished(page);
+    await page.getByRole("tab", { name: "Report" }).click();
+    const opener = page.getByRole("button", { name: opens }).last();
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const open = page.locator("[data-report]");
+    await open.waitFor();
+    assert.equal(await focused(page), "Pages");
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => document.activeElement!.scrollTop > 0);
+    // Leaving the page for the browser's own bar is fine. Reaching what's behind isn't.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => document.activeElement === document.body || document.activeElement!.closest("[data-report]") !== null));
+    }
+    await page.keyboard.press("Escape");
+    await open.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.querySelectorAll("[inert]").length), 0);
+    assert.ok(await opener.evaluate((el) => el === document.activeElement));
+  });
+}
+
+await test("a search nobody answers says so, rather than nothing", async (page) => {
+  await page.context().route("**/api.postcodes.io/**", () => {});
+  await page.getByRole("searchbox").fill("Johnston");
+  await page.keyboard.press("Enter");
+  await page.getByText(/Search isn’t working right now/).waitFor({ timeout: 12_000 });
+});
+
 await test("land a council has set aside is on the map: a tap says what for, and one press designs it", async (page) => {
   await page.getByText("Tap any land to see its edge").waitFor();
   await tapAt(page, "212644, 205395");
@@ -1112,7 +1208,8 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
   const mPerPx = Math.max(160 / (box.width - 2 * side), 150 / (box.height - top - bottom));
   const px = (x: number, y: number) => ({ x: box.x + box.width / 2 + (x - 80) / mPerPx, y: box.y + top + (box.height - top - bottom) / 2 - (y - 75) / mPerPx });
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", p?: { x: number; y: number }) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...fingers: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: fingers.map((p, id) => ({ ...p, id })) });
 
   // A thumb that only rests on a road changes nothing.
   const end = px(80, 60);
@@ -1122,11 +1219,30 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
   await page.waitForTimeout(400);
   assert.equal(await page.getByRole("button", { name: "Undo" }).first().isDisabled(), true);
 
+  // Another finger landing doesn't take what's held with it: first a corner, then a road.
+  const [corner, to, other] = [px(0, 150), px(12, 140), px(110, 110)];
+  await touch("touchStart", corner);
+  for (let k = 1; k <= 5; k++) await touch("touchMove", { x: corner.x + ((to.x - corner.x) * k) / 5, y: corner.y + ((to.y - corner.y) * k) / 5 });
+  await touch("touchStart", to, other);
+  for (let k = 1; k <= 4; k++) await touch("touchMove", to, { x: other.x + 6 * k, y: other.y + 6 * k });
+  await touch("touchEnd");
+  await page.waitForTimeout(600);
+  const moved = (await page.evaluate(() => Object.values(localStorage) as string[])).map((v) => decodeStoredSiteState(v)).find((v) => v !== null)!.boundary[3];
+  assert.ok(Math.hypot(moved[0] - at(12, 140)[0], moved[1] - at(12, 140)[1]) < 3, `the corner is at ${moved}`);
+  await page.getByRole("button", { name: "Undo" }).first().tap();
+  await page.getByText("The roads don’t meet").waitFor({ timeout: DESIGNED });
+  await settled(page);
+
   // Pulled near the other road, not on it, it joins.
   const near = px(134, 58);
   await touch("touchStart", end);
   for (let k = 1; k <= 10; k++) {
     await touch("touchMove", { x: end.x + ((near.x - end.x) * k) / 10, y: end.y + ((near.y - end.y) * k) / 10 });
+    await page.waitForTimeout(50);
+  }
+  await touch("touchStart", near, other);
+  for (let k = 1; k <= 4; k++) {
+    await touch("touchMove", near, { x: other.x + 6 * k, y: other.y + 6 * k });
     await page.waitForTimeout(50);
   }
   await touch("touchEnd");

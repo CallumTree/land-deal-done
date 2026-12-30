@@ -14,7 +14,7 @@ export function FindCard({ find }: { find: Find }) {
         <h2 className="text-base font-semibold">{name}</h2>
         <IconButton icon="close" label="Let go of this land" className="-mt-2 -mr-2" onClick={letGo} />
       </div>
-      <div role="status" className="text-ink-2">
+      <div className="text-ink-2">
         {says.map((t) => (
           <p key={t}>{t}</p>
         ))}

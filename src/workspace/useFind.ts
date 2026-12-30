@@ -115,19 +115,37 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
 
   useEffect(() => {
     if (!map || !layer || !on) return;
-    const tap = (evt: import("ol/MapBrowserEvent").default) => {
+    const pickAt = ([e, n]: number[]) => {
       const resolution = map.getView().getResolution() ?? 1;
-      const at: BNGPoint = [evt.coordinate[0], evt.coordinate[1]];
+      const at: BNGPoint = [e, n];
       const hit = layer.tapped(at, resolution);
       if (hit.set || hit.brown || hit.listed || resolution <= TOO_FAR_OUT) pick(hit);
       else map.getView().animate({ center: at, resolution: Math.max(3, resolution / 5), duration: 450 });
     };
+    const tap = (evt: import("ol/MapBrowserEvent").default) => void pickAt(evt.coordinate);
+    // The same with the keyboard, for whatever is in the middle of the map.
+    const target = map.getTargetElement();
+    const press = (evt: KeyboardEvent) => {
+      const middle = map.getView().getCenter();
+      if (evt.target !== target || evt.repeat || (evt.key !== "Enter" && evt.key !== " ") || !middle) return;
+      evt.preventDefault();
+      pickAt(middle);
+    };
     map.on("singleclick", tap);
-    return () => map.un("singleclick", tap);
+    target?.addEventListener("keydown", press);
+    return () => {
+      map.un("singleclick", tap);
+      target?.removeEventListener("keydown", press);
+    };
   }, [map, layer, on, pick]);
 
   if (!on || !picked) return { picked: null, letGo, guide };
 
+  /** The card and whatever was pressed on it go, so the keys go back to the map. */
+  const closeCard = () => {
+    letGo();
+    map?.getTargetElement()?.focus({ preventScroll: true });
+  };
   const { set, brown, listed, rings } = picked;
   const ha = rings ? (geo.area(rings[0]) - rings.slice(1).reduce((sum, r) => sum + geo.area(r), 0)) / 10_000 : null;
   const farm = ha !== null && ha > MOST_HA;
@@ -138,14 +156,14 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
   const name = set?.name || said?.name;
   return {
     guide,
-    letGo,
+    letGo: closeCard,
     picked: {
       ...picked,
       ha,
       plan: set?.plan ?? listed?.plan,
       name: name || (set ? "Land set aside" : ha !== null ? "Registered land" : "This land"),
       /** Take all of it. Not offered where it plainly isn't one site. */
-      take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, name || ""), letGo()) : null,
+      take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, name || ""), closeCard()) : null,
       /** Draw on it instead, with its edge there to follow. */
       draw: s.draw.startBoundary,
       says: [...saysOf({ ...picked, ha, farm, notIt }), ...(muddled ? ["Its outline crosses itself, so draw round it."] : [])],

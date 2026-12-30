@@ -5,6 +5,9 @@ import type { BNGPoint } from "@/engine/types";
 import { findPlaces, type FoundPlace } from "@/lib/places";
 import { Icon } from "@/ui/icons";
 
+/** Longer than this and the search isn't going to answer. */
+const PATIENCE_MS = 8000;
+
 /** Type a postcode or place; pick one; the map goes there. */
 export function PlaceSearch({ onFound }: { onFound: (v: { center: BNGPoint; resolution: number }) => void }) {
   const [text, setText] = useState("");
@@ -19,7 +22,7 @@ export function PlaceSearch({ onFound }: { onFound: (v: { center: BNGPoint; reso
     const q = text.trim();
     if (!q) return setFound(null);
     try {
-      const places = await findPlaces(q, stop.signal);
+      const places = await findPlaces(q, AbortSignal.any([stop.signal, AbortSignal.timeout(PATIENCE_MS)]));
       if (stop.signal.aborted) return;
       setProblem(null);
       if (goStraightThere && places.length > 0) go(places[0]);
@@ -55,6 +58,7 @@ export function PlaceSearch({ onFound }: { onFound: (v: { center: BNGPoint; reso
         <Icon name="search" className="text-ink-2" />
         <input
           type="search"
+          maxLength={100}
           value={text}
           onChange={(e) => {
             setText(e.target.value);

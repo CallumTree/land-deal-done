@@ -18,6 +18,21 @@ const MM_TO_PX = 96 / 25.4;
 const MARGIN = 12;
 
 export function PaperView({ title, saveAs, onClose, children }: { title: string; saveAs: string; onClose: () => void; children: ReactNode }) {
+  const view = useRef<HTMLDivElement>(null);
+  const sheets = useRef<HTMLDivElement>(null);
+  // Everything behind is out of reach while this is open. Not a <dialog>: the browser holds an open one
+  // out of the page's flow, and sheets of different sizes only print from in it.
+  useLayoutEffect(() => {
+    const from = document.activeElement;
+    const behind = [...document.body.children].filter((el) => el !== view.current && el instanceof HTMLElement && !el.inert) as HTMLElement[];
+    for (const el of behind) el.inert = true;
+    // The sheets, so Page Down and the arrows read them straight away.
+    sheets.current?.focus();
+    return () => {
+      for (const el of behind) el.inert = false;
+      if (from instanceof HTMLElement) from.focus();
+    };
+  }, []);
   // Listening by the time it's on screen. An ordinary effect waits its turn, and drawing six sheets is a long wait.
   useLayoutEffect(() => {
     const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
@@ -33,7 +48,7 @@ export function PaperView({ title, saveAs, onClose, children }: { title: string;
     document.title = was;
   };
   return createPortal(
-    <div data-report role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-board print:static print:block print:bg-white">
+    <div ref={view} data-report role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-board print:static print:block print:bg-white">
       <div className="flex shrink-0 items-center gap-2 border-b border-rule bg-sheet px-3 py-2 print:hidden">
         <IconButton icon="close" label="Close" onClick={onClose} />
         <p className="min-w-0 flex-1 truncate font-medium">{title}</p>
@@ -41,7 +56,7 @@ export function PaperView({ title, saveAs, onClose, children }: { title: string;
           Save as PDF
         </Button>
       </div>
-      <div className="flex-1 overflow-y-auto py-4 print:overflow-visible print:py-0">
+      <div ref={sheets} tabIndex={0} role="group" aria-label="Pages" className="flex-1 overflow-y-auto py-4 -outline-offset-2 print:outline-none print:overflow-visible print:py-0">
         <div className="paper mx-auto text-[10pt] leading-[1.42] text-ink">{children}</div>
       </div>
     </div>,

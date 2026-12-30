@@ -14,11 +14,12 @@ import { CLEAR_M, PIPE_NAME, pipeLengthM } from "@/lib/pipes";
 import { PlaceSearch } from "./PlaceSearch";
 import type { Site } from "./useSite";
 
-export function SitePanel({ s, onLeave }: { s: Site; onLeave: () => void }) {
-  return s.hasSite ? <TheLand s={s} onLeave={onLeave} /> : <Start s={s} onLeave={onLeave} />;
+/** `onFound`: a place was searched for and the map is on its way there. */
+export function SitePanel({ s, onLeave, onFound }: { s: Site; onLeave: () => void; onFound: () => void }) {
+  return s.hasSite ? <TheLand s={s} onLeave={onLeave} /> : <Start s={s} onLeave={onLeave} onFound={onFound} />;
 }
 
-function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
+function Start({ s, onLeave, onFound }: { s: Site; onLeave: () => void; onFound: () => void }) {
   const palette = mapPalette(useTheme());
   return (
     <>
@@ -28,6 +29,7 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
           onFound={(v) => {
             s.show(v);
             onLeave();
+            onFound();
           }}
         />
         <ul className="mt-3.5 flex flex-wrap gap-x-5 gap-y-1.5 text-ink-2">

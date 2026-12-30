@@ -22,11 +22,13 @@ interface Props {
   /** Room for whatever is over the map when it opens. */
   openingPadding: [number, number, number, number];
   dark: boolean;
+  /** What the keys do on it just now, for somebody using them. */
+  keys: string;
   /** Called with the map once it exists, and with null just before it goes. */
   onMapChange: (map: OlMap | null) => void;
 }
 
-export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Props) {
+export function OsMapBasemap({ opening, openingPadding, dark, keys, onMapChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState<BaseMap | null>(null);
   const [problem, setProblem] = useState<"refused" | "failed" | null>(null);
@@ -78,7 +80,21 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
 
   return (
     <>
-      <div ref={containerRef} className="absolute inset-0" />
+      {/* Being able to hold focus is what makes the map listen for arrows, + and −. */}
+      <div ref={containerRef} tabIndex={0} role="application" aria-label="Map" aria-describedby="map-keys" className="peer absolute inset-0 -outline-offset-2" />
+      <span id="map-keys" className="hidden">
+        {`${keys ? `${keys}. ` : ""}Arrows move the map, with Shift a little at a time. Plus and minus zoom.`}
+      </span>
+      {/* The middle of the map is where the keys act, so it's marked while they're in use. */}
+      {keys && (
+        <div aria-hidden className="pointer-events-none absolute top-1/2 left-1/2 z-[7] hidden peer-focus-visible:block">
+          <svg viewBox="0 0 32 32" fill="none" className="absolute -top-4 -left-4 size-8 text-blue">
+            <path d="M16 1v10M16 21v10M1 16h10M21 16h10" stroke="var(--sheet)" strokeWidth={5} strokeLinecap="round" />
+            <path d="M16 1v10M16 21v10M1 16h10M21 16h10" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+          </svg>
+          <span className="absolute top-6 left-0 -translate-x-1/2 rounded-md bg-sheet px-2 py-1 font-medium whitespace-nowrap shadow-lift">{keys}</span>
+        </div>
+      )}
       {problem && (
         <p role="status" className="pointer-events-none absolute top-3 right-52 left-3 z-10 rounded-md md:top-10 md:right-auto md:left-1/2 md:-translate-x-1/2 bg-warn-soft px-3 py-2 text-warn shadow-lift">
           {problem === "refused" ? "The background map isn’t set up here. You can still draw." : "Some of the map didn’t load. Check your connection."}

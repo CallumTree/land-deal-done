@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { percentFor } from "@/rules/councilAsks";
+import { chooseByArrows } from "@/ui/arrowKeys";
 import { Block, NumberField } from "@/ui/controls";
 import type { Site } from "./useSite";
 
@@ -17,13 +18,14 @@ export function AffordableShare({ s }: { s: Site }) {
   const on = affordablePercent === null ? asks.findIndex((a) => a === ours) : picked !== null && shares[picked] === affordablePercent ? picked : shares.indexOf(affordablePercent);
   return (
     <Block title={s.needs === "affordable" ? `Which part of ${s.councilName}?` : "Affordable homes"}>
-      <div role="radiogroup" aria-label={`Affordable homes in ${s.councilName}`} className="divide-y divide-rule border-y border-rule">
+      <div role="radiogroup" onKeyDown={chooseByArrows} aria-label={`Affordable homes in ${s.councilName}`} className="divide-y divide-rule border-y border-rule">
         {asks.map((a, i) => (
           <button
             key={a.where}
             type="button"
             role="radio"
             aria-checked={i === on}
+            tabIndex={i === Math.max(0, on) ? 0 : -1}
             onClick={() => {
               setPicked(i);
               s.setMoney({ affordablePercent: a === ours ? null : shares[i] });

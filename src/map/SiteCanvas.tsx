@@ -159,6 +159,8 @@ interface SiteCanvasProps {
   look: Look;
   /** The site's shape is being worked on, so its corners stand out. */
   shape: boolean;
+  /** Land is being looked for, and a press on the map picks it. */
+  finding: boolean;
   onMap: (map: OlMap | null) => void;
   /** Any tap on the map, before anything else it does. */
   onTap: () => void;
@@ -173,6 +175,9 @@ const JOIN_PX = 40;
 const MOST_JOIN_M = 20;
 /** How close (px) a press must be to a boundary corner to grab it — OpenLayers' own Modify default. */
 const CORNER_HIT_PX = 10;
+/** How far Shift and an arrow move the map, px: small enough to put a point where it's meant. */
+const NUDGE_PX = 8;
+const NUDGE: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
 /** Where a road comes onto the site: the entrance, or a second way in. */
 const isWayIn = (roads: HandRoads, { road, part }: RoadHandle) => part === "start" && (road === 0 || roads.sideRoads[road - 1].from === SECOND_ENTRANCE);
@@ -203,7 +208,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, openingPadding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, openingPadding, finding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -234,6 +239,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
     let modify: import("ol/interaction/Modify").default | undefined;
     let roadHandles: import("ol/interaction/Pointer").default | undefined;
     const listeners: import("ol/events").EventsKey[] = [];
+    let onKey: ((e: KeyboardEvent) => void) | undefined;
+    const target = map.getTargetElement();
 
     (async () => {
       const [
@@ -294,8 +301,21 @@ export function SiteCanvas(props: SiteCanvasProps) {
       boundaryEditSource.addFeature(boundaryEditFeature);
       boundaryEditLayer = new VectorLayer({ source: boundaryEditSource, zIndex: 11 });
       map.addLayer(boundaryEditLayer);
+      // A drag belongs to the finger that started it. OpenLayers sends every
+      // finger's moves, and pinches the map with the second one, so another
+      // finger landing would take what's held with it.
+      const oneFinger = (i: import("ol/interaction/Pointer").default) => {
+        const handle = i.handleEvent.bind(i);
+        i.handleEvent = (evt) => {
+          const isHolding = i["handlingDownUpSequence"];
+          const another = evt.activePointers !== undefined && evt.activePointers[0]?.pointerId !== (evt.originalEvent as PointerEvent).pointerId;
+          if (isHolding && another && evt.type === "pointerdrag") return false;
+          return handle(evt) && !isHolding;
+        };
+      };
       modify = new Modify({ source: boundaryEditSource, style: invisible, insertVertexCondition: () => false });
       modify.setActive(false);
+      oneFinger(modify);
       map.addInteraction(modify);
 
       // rAF-coalesced live updates while dragging — OL fires a geometry
@@ -489,6 +509,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           else target.style.cursor = holdAt(evt.pixel) ? "grab" : "";
         },
       });
+      oneFinger(roadHandles);
       map.addInteraction(roadHandles);
 
       // OpenLayers needs the first point repeated at the end; without it
@@ -664,15 +685,54 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
       // Drawing listens to every click, so points land at once. Outside
       // drawing, "singleclick" waits to be sure it isn't a double-click zoom.
+      const place = (at: number[], pixel: number[]) => {
+        const { drawing, draft, onDraftPoint, onDraftFinish } = propsRef.current;
+        if (!drawing) return;
+        const near = (p: BNGPoint | undefined, px: number) => p !== undefined && pxBetween(p, pixel) <= px;
+        const pipe = drawing === "pipe";
+        if (draft.length >= (pipe ? 2 : 3) && ((!pipe && near(draft[0], 14)) || near(draft[draft.length - 1], 6))) onDraftFinish();
+        else if (!near(draft[draft.length - 1], 6)) onDraftPoint(ontoGuide([at[0], at[1]], pixel));
+      };
+      /** The next side of the shape, before it's placed. */
+      const stretch = (to: number[], pixel: number[]) => {
+        const { drawing, draft, theme } = propsRef.current;
+        rubberSource.clear();
+        if (!drawing || draft.length === 0) return;
+        const c = mapPalette(theme);
+        const closing = drawing !== "pipe" && draft.length >= 3 && pxBetween(draft[0], pixel) <= 14;
+        const f = new Feature(new LineString([draft[draft.length - 1], closing ? draft[0] : to]));
+        f.setStyle(new Style({ stroke: new Stroke({ color: drawing === "boundary" ? c.siteLine : c.keepClear, width: 1.5, lineDash: [6, 5] }) }));
+        rubberSource.addFeature(f);
+      };
+      // With the keyboard, the middle of the map is the pointer. Space places a point there. Enter still finishes.
+      const middle = () => {
+        const at = map!.getView().getCenter();
+        const pixel = at && map!.getPixelFromCoordinate(at);
+        return at && pixel ? { at, pixel } : null;
+      };
+      onKey = (e) => {
+        if (e.target !== target || e.altKey || e.ctrlKey || e.metaKey) return;
+        const way = NUDGE[e.key];
+        if (way && e.shiftKey) {
+          e.preventDefault();
+          const view = map!.getView();
+          const [at, by] = [view.getCenter(), NUDGE_PX * (view.getResolution() ?? 1)];
+          if (at) view.setCenter([at[0] + way[0] * by, at[1] + way[1] * by]);
+        } else if (e.key === " " && propsRef.current.drawing) {
+          e.preventDefault();
+          const m = !e.repeat && middle();
+          if (m) place(m.at, m.pixel);
+        }
+      };
+      target?.addEventListener("keydown", onKey);
       listeners.push(
+        map.on("moveend", () => {
+          const m = target?.matches(":focus-visible") && middle();
+          if (m) stretch(m.at, m.pixel);
+        }),
         map.on("click", (evt) => {
-          const { drawing, draft, onDraftPoint, onDraftFinish, onTap } = propsRef.current;
-          onTap();
-          if (!drawing) return;
-          const near = (p: BNGPoint | undefined, px: number) => p !== undefined && pxBetween(p, evt.pixel) <= px;
-          const pipe = drawing === "pipe";
-          if (draft.length >= (pipe ? 2 : 3) && ((!pipe && near(draft[0], 14)) || near(draft[draft.length - 1], 6))) onDraftFinish();
-          else if (!near(draft[draft.length - 1], 6)) onDraftPoint(ontoGuide([evt.coordinate[0], evt.coordinate[1]], evt.pixel));
+          propsRef.current.onTap();
+          place(evt.coordinate, evt.pixel);
         }),
         map.on("singleclick", (evt) => {
           // Tap a side road to highlight it; anywhere else to let go.
@@ -680,20 +740,15 @@ export function SiteCanvas(props: SiteCanvasProps) {
           ignoreNextClick = false;
         }),
         map.on("pointermove", (evt) => {
-          const { drawing, draft, theme } = propsRef.current;
-          if (!drawing || draft.length === 0 || evt.dragging) return rubberSource.clear();
-          const c = mapPalette(theme);
-          const closing = drawing !== "pipe" && draft.length >= 3 && pxBetween(draft[0], evt.pixel) <= 14;
-          const f = new Feature(new LineString([draft[draft.length - 1], closing ? draft[0] : evt.coordinate]));
-          f.setStyle(new Style({ stroke: new Stroke({ color: drawing === "boundary" ? c.siteLine : c.keepClear, width: 1.5, lineDash: [6, 5] }) }));
-          rubberSource.clear();
-          rubberSource.addFeature(f);
+          if (evt.dragging) rubberSource.clear();
+          else stretch(evt.coordinate, evt.pixel);
         })
       );
     })();
 
     return () => {
       cancelled = true;
+      if (onKey) target?.removeEventListener("keydown", onKey);
       import("ol/Observable").then(({ unByKey }) => unByKey(listeners));
       for (const l of [plan?.layer, answers?.layer, layer, rubberLayer, boundaryEditLayer]) if (l) map.removeLayer(l);
       for (const i of [modify, roadHandles]) if (i) map.removeInteraction(i);
@@ -714,6 +769,11 @@ export function SiteCanvas(props: SiteCanvasProps) {
     };
   }, [map, drawing]);
 
+  // The button that started it has gone, so the keys go to where the drawing is done.
+  useEffect(() => {
+    if (map && drawing) map.getTargetElement()?.focus({ preventScroll: true });
+  }, [map, drawing]);
+
   useEffect(() => {
     redrawRef.current?.();
   }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer]);
@@ -731,5 +791,5 @@ export function SiteCanvas(props: SiteCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, view?.key]);
 
-  return <OsMapBasemap opening={OPENING} openingPadding={openingPadding} dark={theme === "dark"} onMapChange={handleMapChange} />;
+  return <OsMapBasemap opening={OPENING} openingPadding={openingPadding} dark={theme === "dark"} keys={drawing ? "Space adds a point" : finding ? "Enter picks this land" : ""} onMapChange={handleMapChange} />;
 }

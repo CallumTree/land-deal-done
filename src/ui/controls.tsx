@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { chooseByArrows } from "./arrowKeys";
 import { Icon, type IconName } from "./icons";
 
 const BUTTON = {
@@ -38,14 +39,16 @@ export function IconButton({ icon, label, className = "", ...rest }: { icon: Ico
 
 /** Pick one of a few. */
 export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  const isOne = options.some((o) => o.value === value);
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-md border border-rule bg-well p-0.5">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label={label} onKeyDown={chooseByArrows} className="flex rounded-md border border-rule bg-well p-0.5">
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          tabIndex={o.value === value || (!isOne && i === 0) ? 0 : -1}
           onClick={() => onChange(o.value)}
           className={`min-h-8 flex-1 rounded-[5px] px-2 font-medium transition-colors pointer-coarse:min-h-10 ${o.value === value ? "bg-sheet text-ink shadow-[0_0_0_1px_var(--edge)]" : "text-ink-2 hover:text-ink"}`}
         >
