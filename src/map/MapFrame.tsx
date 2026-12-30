@@ -83,7 +83,7 @@ export function GridRulers({ map }: { map: OlMap | null }) {
       themed.disconnect();
     };
   }, [map]);
-  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[5] hidden size-full font-sans md:block" />;
+  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[5] hidden size-full font-sans beside:block short:hidden" />;
 }
 
 /**

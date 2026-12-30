@@ -46,16 +46,16 @@ export function ReportPanel({ s }: { s: Site }) {
   return (
     <>
       <Block title="For a lender or a partner">
-        <Button kind="primary" className="w-full" onClick={() => setOpen("report")}>
+        <Button kind="primary" className="w-full whitespace-normal!" onClick={() => setOpen("report")}>
           Open the report
         </Button>
       </Block>
       <Block title="For the council" aside={<span className="text-ink-2">No prices in it</span>}>
         <div className="grid gap-2">
-          <Button className="w-full" onClick={() => setOpen("pack")}>
+          <Button className="w-full whitespace-normal!" onClick={() => setOpen("pack")}>
             Open the planning pack
           </Button>
-          <Button className="w-full" onClick={() => downloadCad(s, title)}>
+          <Button className="w-full whitespace-normal!" onClick={() => downloadCad(s, title)}>
             Download for CAD (DXF)
           </Button>
         </div>

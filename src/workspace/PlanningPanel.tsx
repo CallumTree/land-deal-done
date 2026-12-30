@@ -36,7 +36,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
   return (
     <>
       {checks.status === "ok" && s.homes > 0 && (
-        <div className="grid grid-cols-3 border-b border-rule px-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] border-b border-rule px-3">
           <Tally label="To do" of="to-do">
             {calls.reduce((n, c) => n + c.jobs.length, 0)}
           </Tally>
@@ -113,7 +113,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
                     <li key={n.what}>
                       <span className="font-medium text-ink">{n.what}.</span>{" "}
                       {n.url ? (
-                        <a href={n.url} target="_blank" rel="noreferrer" className="font-medium text-blue">
+                        <a href={n.url} target="_blank" rel="noreferrer" className="inline-block py-0.5 font-medium text-blue">
                           {n.ask}
                         </a>
                       ) : (
@@ -139,7 +139,7 @@ function Tally({ label, of, children }: { label: string; of: string; children: R
   return (
     <button type="button" onClick={() => go(of)} className="rounded-md px-2 py-3 text-left transition-colors hover:bg-well">
       <span className="block text-ink-2">{label}</span>
-      <span className="wide block text-xl font-bold">{children}</span>
+      <span className="wide block text-[min(1.25rem,7.5cqi)] font-bold">{children}</span>
     </button>
   );
 }
@@ -209,7 +209,7 @@ function Checklist({ s }: { s: Site }) {
   if (!url) return null;
   return (
     <p className="mt-3">
-      <a href={url} target="_blank" rel="noreferrer" className="font-medium text-blue">
+      <a href={url} target="_blank" rel="noreferrer" className="inline-block py-0.5 font-medium text-blue">
         {name}
       </a>
     </p>
@@ -235,7 +235,7 @@ function Found({ f, s, showing, when }: { f: Finding; s: Site; showing: Showing;
           </p>
         )}
         <p className="text-xs">
-          <a href={f.source.url} target="_blank" rel="noreferrer" className="text-blue">
+          <a href={f.source.url} target="_blank" rel="noreferrer" className="inline-block py-1 text-blue">
             {f.source.name}
           </a>
         </p>

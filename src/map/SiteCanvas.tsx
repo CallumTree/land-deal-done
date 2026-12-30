@@ -786,6 +786,8 @@ export function SiteCanvas(props: SiteCanvasProps) {
     }
     const xs = view.fit.map((p) => p[0]);
     const ys = view.fit.map((p) => p[1]);
+    // The map may only just have changed shape.
+    map.updateSize();
     map.getView().fit([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { padding, duration: 500, minResolution: 0.1 });
     // Only a new request moves the map, never a change of padding.
     // eslint-disable-next-line react-hooks/exhaustive-deps

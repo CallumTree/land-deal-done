@@ -44,7 +44,7 @@ export default function FrontPage() {
             <Mark className="size-7" />
             <span className="wide text-xl font-bold">Arnor</span>
           </span>
-          <Link href={ACCOUNTS_ON ? "/sites" : "/design"} className="inline-flex h-11 items-center px-1 font-medium underline-offset-8 hover:underline">
+          <Link href={ACCOUNTS_ON ? "/sites" : "/design"} className="inline-flex h-11 items-center px-1 text-[min(1rem,5vw)] font-medium underline-offset-8 hover:underline">
             {ACCOUNTS_ON ? "Sign up or sign in" : "Open the app"}
           </Link>
         </div>
@@ -58,11 +58,11 @@ export default function FrontPage() {
             { picture: PICTURES.homes, label: "The homes" },
           ]}
         >
-          <h1 className="wide text-[clamp(1.75rem,8.4vw,2.75rem)] md:text-[clamp(2.75rem,4.8vw,4.5rem)] leading-none font-bold tracking-[-0.025em]">
+          <h1 className="wide text-[clamp(1.75rem,8.4vw,2.75rem)] md:text-[clamp(2.75rem,4.8vw,4.5rem)] short:text-4xl leading-none font-bold tracking-[-0.025em]">
             <span className="block">Draw round a field.</span> <span className="block">See what it’s worth.</span>
           </h1>
-          <p className="mt-5 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks the rules and costs that exact layout.</p>
-          <div className="mt-7">
+          <p className="mt-5 short:mt-3 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks the rules and costs that exact layout.</p>
+          <div className="mt-7 short:mt-4">
             <Start>Design a site</Start>
           </div>
         </Opening>

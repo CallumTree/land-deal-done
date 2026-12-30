@@ -83,7 +83,7 @@ function Credits({ children }: { children: React.ReactNode }) {
   return (
     <Block>
       <details>
-        <summary className="text-ink-2">Map credits</summary>
+        <summary className="py-1 text-ink-2">Map credits</summary>
         <div className="mt-2 space-y-2 text-xs text-ink-2">{children}</div>
       </details>
     </Block>
@@ -229,7 +229,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             ))}
           </ul>
         )}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8.25rem,100%),1fr))] gap-2">
           <Button icon="plus" onClick={() => { s.draw.startPipe("sewer"); onLeave(); }}>Sewer</Button>
           <Button icon="plus" onClick={() => { s.draw.startPipe("main"); onLeave(); }}>Water main</Button>
           <Button icon="plus" onClick={() => { s.draw.startZone("buildings"); onLeave(); }}>No homes here</Button>

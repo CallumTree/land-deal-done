@@ -26,13 +26,13 @@ export function Appraisal({ s, onClose }: { s: Site; onClose: () => void }) {
   }, []);
   return (
     <dialog ref={ref} aria-label="Full appraisal" onClose={(e) => !e.currentTarget.open && onClose()} className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto overscroll-contain bg-sheet p-0 text-ink">
-      <header className="sticky top-0 z-10 flex h-16 items-center gap-2 border-b border-rule bg-sheet pr-5 pl-2 md:pr-8 md:pl-4">
+      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-2 border-b border-rule bg-sheet pr-5 pl-2 md:pr-8 md:pl-4">
         <IconButton icon="close" label="Close" onClick={() => ref.current?.close()} />
-        <div className="min-w-0 flex-1">
-          <h2 className="wide truncate text-base leading-tight font-bold md:text-lg">Full appraisal</h2>
+        <div className="min-w-0 flex-1 basis-28">
+          <h2 className="wide text-base leading-tight font-bold md:text-lg">Full appraisal</h2>
           <p className="truncate text-ink-2">{s.name.trim() || s.defaultName}</p>
         </div>
-        <dl className="text-right">
+        <dl className="ml-auto text-right">
           <dt className="text-xs text-ink-2">Land value</dt>
           <dd className="wide text-xl leading-tight font-bold">
             <SiteFigure s={s} value={s.metrics!.residualLandValue} format={gbpShort} />
@@ -103,7 +103,7 @@ function CostRow({ s, line, title }: { s: Site; line: CostLine; title?: string }
 /** A row on a wide screen. On a phone, two lines: the title and the total, then the quantity and the rate. */
 function Row({ title, label, quantity, rate, total }: { title?: string; label?: string; quantity?: string; rate?: ReactNode; total?: number }) {
   return (
-    <tr className={`border-t max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:py-2 md:[&>*]:h-11 md:[&>*]:py-1.5 ${title ? "border-edge font-semibold" : "border-rule"}`}>
+    <tr className={`border-t max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-[19rem]:grid-cols-1 max-md:items-center max-md:gap-x-3 max-md:py-2 md:[&>*]:h-11 md:[&>*]:py-1.5 ${title ? "border-edge font-semibold" : "border-rule"}`}>
       <th scope="row" colSpan={rate ? undefined : 3} className={`pr-3 text-left ${title ? "font-semibold" : "font-normal"}`}>{title ?? label}</th>
       {rate && <td className={`pr-3 font-normal text-ink-2 max-md:order-3 ${quantity ? "" : "max-md:hidden"}`}>{quantity}</td>}
       {rate && <td className={`font-normal max-md:order-4 ${quantity ? "max-md:mt-1" : ""}`}>{rate}</td>}

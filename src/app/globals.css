@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 /*
+ * Where the panel goes in the design tool. `beside` the map wherever there's
+ * room, and on a phone held sideways, where a sheet from below would cover it
+ * all. Otherwise `below`. `short` is that phone: everything takes less height.
+ * src/ui/beside.ts asks the same question in code, so change them together.
+ */
+@custom-variant below (@media not ((width >= 48rem) or ((orientation: landscape) and (width >= 560px) and (height < 480px))));
+@custom-variant beside (@media (width >= 48rem) or ((orientation: landscape) and (width >= 560px) and (height < 480px)));
+@custom-variant short (@media (orientation: landscape) and (width >= 560px) and (height < 480px));
+
+/*
  * Arnor's look: a planning drawing lit up at night. Black, with hairlines
  * and one white button for the main thing to do. Light is one tap away.
  * Blue is only ever something you can press. Green, amber and red only
@@ -106,7 +116,7 @@ html:has(.night) body {
   @media (pointer: coarse) {
     input,
     select {
-      font-size: 16px !important;
+      font-size: max(16px, 1rem) !important;
     }
   }
 }

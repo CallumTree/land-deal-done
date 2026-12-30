@@ -69,6 +69,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - Mid-drag the figures may be rough but never misleading: a first guess that will move a lot isn't shown as a number.
 - Five tabs: Site, Design, Planning, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
 - Plain words on every screen: no planning or finance jargon without saying what it means.
+- **Panel beside the map or sheet over it** is one rule in two places: `beside:`, `below:` and `short:` (a phone on its side) in `globals.css`, and the same in `src/ui/beside.ts` for code. Change both together, and never use `innerWidth`: somebody with large text set in their browser gets a different answer from the styles. Text at twice the size has to wrap, not be cut: `test:screens` checks.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
 - `npm run build && npm run test:screens` drives the real app in Chrome, printed pages included. Run it after any change to a screen.
 

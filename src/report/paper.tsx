@@ -49,10 +49,10 @@ export function PaperView({ title, saveAs, onClose, children }: { title: string;
   };
   return createPortal(
     <div ref={view} data-report role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-board print:static print:block print:bg-white">
-      <div className="flex shrink-0 items-center gap-2 border-b border-rule bg-sheet px-3 py-2 print:hidden">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-sheet px-3 py-2 print:hidden">
         <IconButton icon="close" label="Close" onClick={onClose} />
         <p className="min-w-0 flex-1 truncate font-medium">{title}</p>
-        <Button kind="primary" icon="print" onClick={print}>
+        <Button kind="primary" icon="print" className="ml-auto" onClick={print}>
           Save as PDF
         </Button>
       </div>

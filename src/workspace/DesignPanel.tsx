@@ -70,7 +70,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
             {s.canAddRoad && (
               <Button
                 icon="plus"
-                className="max-md:hidden"
+                className="below:hidden"
                 onClick={() => {
                   s.selectRoad(null);
                   s.setAddingSideRoad(true);

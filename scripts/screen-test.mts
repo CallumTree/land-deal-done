@@ -1108,7 +1108,8 @@ await test("a design draws itself once, and only when it is new", async (page) =
   await designed(page);
   const counting = () => page.evaluate(() => document.querySelector("dl dd [data-rolling]") !== null);
   assert.ok(await counting(), "the first figures count up");
-  await settled(page);
+  // A better design turning up counts too, so wait until none can.
+  await finished(page);
   assert.equal(await page.locator("dl dd").first().innerText(), await page.getByRole("row", { name: /^Total/ }).getByRole("cell").nth(1).innerText());
   // Back from another view it's simply there.
   await page.getByRole("radio", { name: "Outline" }).click();
@@ -1261,6 +1262,49 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
   await settled(page);
   assert.equal(await homes(page), before);
 }, { phone: true });
+
+await test("a phone on its side has the panel beside the map, and turning it fits the site again", async (page) => {
+  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await settled(page);
+  await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
+  const box = (l: ReturnType<Page["locator"]>) => l.boundingBox().then((b) => b!);
+  const scale = () => page.getByRole("img", { name: /^Scale/ }).getAttribute("aria-label");
+  const upright = await scale();
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.waitForTimeout(900);
+  const [map, panel, inside] = [await box(page.locator("main")), await box(page.locator("aside")), await box(page.getByRole("tabpanel"))];
+  assert.ok(panel.x >= map.x + map.width - 1, "beside it, not over it");
+  assert.ok(map.width >= 300 && inside.height >= 180, `${map.width} of map and ${inside.height} of panel`);
+  assert.notEqual(await scale(), upright);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(900);
+  assert.equal(await scale(), upright);
+}, { phone: true });
+
+for (const phone of [true, false]) {
+  await test(`text twice the size${phone ? " on a phone" : ""}: nothing is cut short or off the side`, async (page) => {
+    await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.style.setProperty("font-size", "32px")));
+    await page.reload();
+    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await settled(page);
+    await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
+    for (const name of ["Design", "Planning", "Costs", "Report", "Site"]) {
+      const tab = page.getByRole("tab", { name });
+      if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+      await page.waitForTimeout(400);
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll("header button, header a, aside button, aside dt, aside dd, aside p, aside span, aside h2")]
+          .filter((el) => el.checkVisibility({ visibilityProperty: true }) && !el.closest(".sr-only"))
+          .filter((el) => {
+            const at = el.getBoundingClientRect();
+            return at.width > 1 && (at.right > innerWidth + 1 || at.left < -1 || (getComputedStyle(el).display !== "inline" && el.scrollWidth > el.clientWidth + 1));
+          })
+          .map((el) => el.textContent)
+      );
+      assert.deepEqual(cut, [], name);
+    }
+  }, { phone });
+}
 
 // --- Accounts ---
 

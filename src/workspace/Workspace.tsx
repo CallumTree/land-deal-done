@@ -13,6 +13,7 @@ import type { PlanView } from "@/map/Scene3D";
 import { SiteCanvas } from "@/map/SiteCanvas";
 import { CLEAR_M, PIPE_NAME } from "@/lib/pipes";
 import { chooseByArrows } from "@/ui/arrowKeys";
+import { asks, BESIDE, SHORT } from "@/ui/beside";
 import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
 import { gbpShort, hectares, plural } from "@/ui/format";
 import { Icon, Mark, type IconName } from "@/ui/icons";
@@ -49,7 +50,7 @@ const NO_ZONES: Site["mapFloodZones"] = [];
 type SheetAt = "low" | "half" | "tall";
 /** Phone sheet heights. Low shows the title block and nothing else. */
 const LOW_PX = 118;
-const SHEET: Record<SheetAt, string> = { low: `${LOW_PX}px`, half: "54dvh", tall: "calc(100dvh - 9rem)" };
+const SHEET: Record<SheetAt, string> = { low: "var(--sheet-low)", half: "54dvh", tall: "calc(100dvh - 9rem)" };
 
 /**
  * A clean start each time it's opened. Next keeps the last page alive but
@@ -67,6 +68,7 @@ function Tool() {
   const theme = useTheme();
   const [tab, setTab] = useState<Tab>("site");
   const [sheet, setSheet] = useState<SheetAt>("half");
+  const [low, setLow] = useState(LOW_PX);
   const [view, setView] = useState<"plan" | "outline" | "levels" | "3D">("plan");
   const in3D = view === "3D";
   const [map, setMap] = useState<import("ol/Map").default | null>(null);
@@ -116,8 +118,20 @@ function Tool() {
   };
   useKeys(s, showing.on ? putAway : null);
 
+  // Turning a phone round changes the map's shape altogether, so the site is fitted to it again.
+  const refit = useRef(() => {});
+  useEffect(() => {
+    refit.current = () => editable && flat && s.show({ fit: s.site.boundary });
+  });
+  useEffect(() => {
+    const beside = window.matchMedia(BESIDE);
+    const turned = () => refit.current();
+    beside.addEventListener("change", turned);
+    return () => beside.removeEventListener("change", turned);
+  }, []);
+
   return (
-    <div className="flex h-dvh flex-col overflow-hidden" style={{ "--sheet-low": `${LOW_PX}px` } as React.CSSProperties}>
+    <div className="flex h-dvh flex-col overflow-hidden" style={{ "--sheet-low": `${low}px` } as React.CSSProperties}>
       <TopBar s={s} saving={saving} />
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 overflow-hidden bg-board">
@@ -154,7 +168,7 @@ function Tool() {
               onRoadStop={s.setRoadStop}
               onDragStateChange={s.drag}
               view={s.view}
-              padding={fitPadding(s.finding)}
+              padding={fitPadding(s.finding, low)}
               openingPadding={openingPadding()}
               tightPlotIds={s.tightPlotIds}
               theme={theme}
@@ -172,7 +186,7 @@ function Tool() {
           {flat ? (
             <>
               <GridRulers map={map} />
-              <div className={`absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 md:bottom-3 md:left-9 ${find.picked ? "max-md:hidden" : ""}`}>
+              <div className={`absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 beside:bottom-3 beside:left-9 short:left-[max(0.75rem,env(safe-area-inset-left))] ${find.picked ? "max-lg:hidden" : ""}`}>
                 <ScaleAndNorth map={map} />
               </div>
             </>
@@ -180,7 +194,7 @@ function Tool() {
             <Scene3D boundary={s.site.boundary} layout={s.output?.layout ?? null} zones={s.mapZones} ground={s.ground} levels={s.levels} theme={theme} from={from} onShown={cover} />
           )}
 
-          <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
+          <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 beside:top-9 short:top-3">
             {editable && (
               <div className="rounded-md shadow-lift">
                 <Segments
@@ -211,8 +225,8 @@ function Tool() {
             )}
             {flat && (
               <div className="flex flex-col divide-y divide-rule rounded-md border border-rule bg-sheet shadow-lift">
-                <IconButton icon="plus" label="Zoom in" className="max-md:hidden" onClick={() => zoom(map, 0.5)} />
-                <IconButton icon="minus" label="Zoom out" className="max-md:hidden" onClick={() => zoom(map, 2)} />
+                <IconButton icon="plus" label="Zoom in" className="below:hidden" onClick={() => zoom(map, 0.5)} />
+                <IconButton icon="minus" label="Zoom out" className="below:hidden" onClick={() => zoom(map, 2)} />
                 {hasSite && <IconButton icon="fit" label="Show the whole site" onClick={() => s.show({ fit: s.site.boundary })} />}
               </div>
             )}
@@ -220,7 +234,7 @@ function Tool() {
             {flat && tab === "design" && editable && s.canAddRoad && !s.addingSideRoad && (
               <Button
                 icon="plus"
-                className="shadow-lift md:hidden"
+                className="shadow-lift beside:hidden"
                 onClick={() => {
                   s.selectRoad(null);
                   s.setAddingSideRoad(true);
@@ -237,12 +251,12 @@ function Tool() {
             <FindCard find={find} />
             <Hint s={s} saving={saving} hasPicked={find.picked !== null} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
           </div>
-          <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
+          <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 beside:bottom-0">
             {OS_CREDIT}
           </p>
         </main>
 
-        <Panel tab={tab} setTab={(t) => { if (t !== tab) showing.stop(); setTab(t); }} sheet={sheet} setSheet={setSheet} s={s}>
+        <Panel tab={tab} setTab={(t) => { if (t !== tab) showing.stop(); setTab(t); }} sheet={sheet} setSheet={setSheet} low={low} setLow={setLow} s={s}>
           {tab === "site" && <SitePanel s={s} onLeave={toMap} onFound={() => map?.getTargetElement()?.focus({ preventScroll: true })} />}
           {tab === "design" && (
             <DesignPanel
@@ -283,14 +297,15 @@ function Spoken({ s }: { s: Site }) {
 }
 
 /** Room round whatever the map is told to show. The card about a piece of land sits over the bottom of it. */
-function fitPadding(finding: boolean): [number, number, number, number] {
-  if (typeof window === "undefined" || window.innerWidth >= 768) return [60, 60, finding ? 240 : 60, 70];
-  return [60, 24, LOW_PX + (finding ? 270 : 90), 24];
+function fitPadding(finding: boolean, low: number): [number, number, number, number] {
+  if (asks(SHORT)) return [60, 60, finding ? 180 : 50, 24];
+  if (typeof window === "undefined" || asks(BESIDE)) return [60, 60, finding ? 240 : 60, 70];
+  return [60, 24, low + (finding ? 270 : 90), 24];
 }
 
 /** A phone opens with the panel half way up, so the country goes above it. */
 function openingPadding(): [number, number, number, number] {
-  if (typeof window === "undefined" || window.innerWidth >= 768) return [50, 40, 90, 50];
+  if (typeof window === "undefined" || asks(BESIDE)) return [50, 40, 90, 50];
   return [12, 12, Math.round(window.innerHeight * 0.54) + 64, 12];
 }
 
@@ -353,12 +368,12 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
     setTimeout(() => setCopied(null), 2500);
   };
   return (
-    <header className="z-20 flex h-13 shrink-0 items-center border-b border-rule bg-sheet pr-2 pl-3 md:pl-4">
+    <header className="z-20 flex min-h-13 shrink-0 flex-wrap items-center border-b border-rule bg-sheet pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] md:pl-[max(1rem,env(safe-area-inset-left))] short:min-h-12">
       <Link href={saving.state === "off" ? "/" : "/sites"} title={saving.state === "off" ? undefined : "My sites"} className="flex items-center gap-2 self-stretch pr-3 md:pr-4">
         <Mark className="size-6" />
         <span className="wide text-base font-bold max-sm:sr-only">Arnor</span>
       </Link>
-      <div className="flex min-w-0 flex-1 items-center self-stretch border-l border-rule pl-2">
+      <div className="flex min-w-16 flex-1 items-center self-stretch border-l border-rule pl-2">
         {s.hasSite && (
           <input
             value={s.name}
@@ -371,7 +386,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
           />
         )}
       </div>
-      <div className="flex shrink-0 items-center">
+      <div className="ml-auto flex shrink-0 items-center">
         {s.hasSite && !s.draw.kind && !s.finding && (
           <>
             <IconButton icon="undo" label="Undo" disabled={!s.undo} onClick={() => s.undo?.()} />
@@ -476,20 +491,30 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
   }
   if (!text || (!s.ready && !s.savedId)) return null;
   return (
-    <div role={s.roadProblem ? "alert" : undefined} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift md:bottom-8">
-      <p className="min-h-9 content-center pr-1 font-medium">{text}</p>
-      {buttons}
+    <div role={s.roadProblem ? "alert" : undefined} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg flex-wrap items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift beside:bottom-8 beside:max-lg:bottom-14">
+      <p className="min-h-9 flex-auto basis-24 content-center pr-1 font-medium">{text}</p>
+      {buttons && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
     </div>
   );
 }
 
-function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab: (t: Tab) => void; sheet: SheetAt; setSheet: (a: SheetAt) => void; s: Site; children: React.ReactNode }) {
+function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab: Tab; setTab: (t: Tab) => void; sheet: SheetAt; setSheet: (a: SheetAt) => void; low: number; setLow: (px: number) => void; s: Site; children: React.ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // Braces matter: newer browsers return a promise from scrollTo, which is no use to React as a clean-up.
   useEffect(() => {
     scroller.current?.scrollTo(0, 0);
   }, [tab]);
+
+  // Down, the sheet still shows the whole title block, which is taller in large text.
+  const title = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = title.current;
+    if (!el) return;
+    const seen = new ResizeObserver(() => setLow(Math.max(LOW_PX, el.offsetHeight)));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [setLow]);
 
   // Pull the sheet by its title block. The content keeps its own scrolling.
   const pull = useRef<{ y: number; h: number; moved: boolean } | null>(null);
@@ -510,12 +535,13 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
     <aside
       ref={ref}
       style={{ "--sheet-h": pulledTo !== null ? `${pulledTo}px` : SHEET[sheet] } as React.CSSProperties}
-      className={`z-20 flex flex-col bg-sheet max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] max-md:rounded-t-xl max-md:shadow-lift md:w-[360px] md:shrink-0 md:border-l md:border-rule lg:w-[400px] ${pulledTo === null ? "max-md:transition-[height] max-md:duration-300 max-md:ease-out" : ""}`}
+      className={`@container z-20 flex flex-col bg-sheet below:absolute below:inset-x-0 below:bottom-0 below:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] below:rounded-t-xl below:shadow-lift beside:w-[calc(clamp(min(22.5rem,50vw),39vw,25rem)+env(safe-area-inset-right))] beside:shrink-0 beside:border-l beside:border-rule beside:pr-[env(safe-area-inset-right)] ${pulledTo === null ? "below:transition-[height] below:duration-300 below:ease-out" : ""}`}
     >
       <div
-        className="shrink-0 touch-none md:order-last md:touch-auto"
+        ref={title}
+        className="shrink-0 touch-none beside:order-last beside:touch-auto beside:pb-[env(safe-area-inset-bottom)]"
         onPointerDown={(e) => {
-          if (window.innerWidth >= 768) return;
+          if (asks(BESIDE)) return;
           pull.current = { y: e.clientY, h: (ref.current?.offsetHeight ?? 0) - 52, moved: false };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
@@ -523,20 +549,20 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
           const p = pull.current;
           if (!p) return;
           if (Math.abs(e.clientY - p.y) > 6) p.moved = true;
-          if (p.moved) setPulledTo(Math.min(window.innerHeight - 110, Math.max(LOW_PX, p.h + p.y - e.clientY)));
+          if (p.moved) setPulledTo(Math.min(window.innerHeight - 110, Math.max(low, p.h + p.y - e.clientY)));
         }}
         onPointerUp={drop}
         onPointerCancel={drop}
       >
-        <button type="button" aria-label={sheet === "low" ? "Open the panel" : "Close the panel"} onKeyDown={(e) => e.key === "Enter" && setSheet(sheet === "low" ? "half" : "low")} className="block w-full pt-2 pb-1 md:hidden">
+        <button type="button" aria-label={sheet === "low" ? "Open the panel" : "Close the panel"} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setSheet(sheet === "low" ? "half" : "low")} className="-mb-2 block w-full py-2.5 beside:hidden">
           <span className="mx-auto block h-1 w-10 rounded-full bg-edge" />
         </button>
         <TitleBlock s={s} low={sheet === "low"} />
       </div>
-      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain md:border-t md:border-rule max-md:transition-[visibility] max-md:duration-300 ${sheet === "low" && pulledTo === null ? "max-md:invisible" : ""}`}>
+      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain beside:border-t beside:border-rule below:transition-[visibility] below:duration-300 ${sheet === "low" && pulledTo === null ? "below:invisible" : ""}`}>
         {children}
       </div>
-      <div role="tablist" aria-label="Steps" onKeyDown={chooseByArrows} className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:order-first md:border-t-0">
+      <div role="tablist" aria-label="Steps" onKeyDown={chooseByArrows} className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet below:pb-[env(safe-area-inset-bottom)] beside:order-first beside:border-t-0">
         {TABS.map((t) => {
           const on = t.id === tab;
           return (
@@ -553,11 +579,11 @@ function Panel({ tab, setTab, sheet, setSheet, s, children }: { tab: Tab; setTab
                 setSheet(on && sheet !== "low" ? "low" : sheet === "low" ? "half" : sheet);
                 setTab(t.id);
               }}
-              className={`relative flex h-13 items-center justify-center gap-1.5 font-medium transition-colors disabled:text-ink-2 disabled:opacity-60 max-md:flex-col max-md:gap-0.5 max-md:text-xs ${on ? "text-ink" : "text-ink-2 hover:text-ink"}`}
+              className={`relative flex h-13 short:h-11 items-center justify-center gap-1.5 font-medium transition-colors disabled:text-ink-2 disabled:opacity-60 below:flex-col below:gap-0.5 below:text-[min(0.75rem,4.6vw)] ${on ? "text-ink" : "text-ink-2 hover:text-ink"}`}
             >
-              <Icon name={t.id} className={`md:hidden ${on ? "text-blue" : ""}`} />
+              <Icon name={t.id} className={`beside:hidden ${on ? "text-blue" : ""}`} />
               {t.label}
-              {on && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue max-md:top-0 max-md:bottom-auto" />}
+              {on && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue below:top-0 below:bottom-auto" />}
             </button>
           );
         })}
@@ -572,7 +598,7 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   if (!s.hasSite) {
     if (!low) return null;
     return (
-      <div className="px-5 pt-1 pb-3 md:hidden">
+      <div className="px-5 pt-1 pb-3 beside:hidden">
         <p className="text-base font-semibold">Find your land</p>
       </div>
     );
@@ -580,11 +606,11 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
   const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? <SiteFigure s={s} value={s.metrics.residualLandValue} format={gbpShort} /> : "None";
   return (
     <div className="select-none">
-      <dl className="grid grid-cols-2 divide-x divide-rule border-rule max-md:border-b md:border-t">
+      <dl className="grid grid-cols-2 divide-x divide-rule border-rule below:border-b beside:border-t">
         <Figure label="Homes" change={change && change.homes !== 0 ? signed(change.homes, String) : null} value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
         <Figure label="Land value" change={change && Math.abs(change.land) >= 500 ? signed(change.land) : null} value={land} words={s.needs !== null} working={s.isWorking} />
       </dl>
-      <dl className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 max-md:border-b md:border-t">
+      <dl className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 short:px-3 short:py-1 below:border-b beside:border-t">
         <dt className="sr-only">Rules</dt>
         <dd className="flex items-center gap-2">
           {/* A verdict on a design that's about to be beaten is only alarming. */}
@@ -605,8 +631,8 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
 /** `change` is what the last thing the user did was worth. Not coloured: fewer homes can be the better scheme. */
 function Figure({ label, change, value, words = false, working }: { label: string; change: string | null; value: React.ReactNode; words?: boolean; working: boolean }) {
   return (
-    <div className="px-5 py-2 md:py-3">
-      <dt className="flex items-baseline justify-between gap-2 text-xs text-ink-2 md:text-sm">
+    <div className="px-[min(1.25rem,5cqi)] py-2 beside:py-3 short:flex short:flex-wrap short:items-baseline short:justify-between short:gap-x-2 short:px-3 short:py-1">
+      <dt className="flex items-baseline justify-between gap-2 text-xs text-ink-2 beside:text-sm">
         {label}
         {change && (
           <span title="From your last change" className="arrives font-semibold text-ink">
@@ -614,7 +640,7 @@ function Figure({ label, change, value, words = false, working }: { label: strin
           </span>
         )}
       </dt>
-      <dd className={`truncate ${words ? "text-base/6 font-semibold md:text-base/7" : "wide text-xl leading-tight font-bold md:text-2xl"} ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
+      <dd className={`truncate ${words ? "text-base/6 font-semibold beside:text-base/7 short:text-sm" : "wide text-[min(1.25rem,8cqi)] leading-tight font-bold beside:text-[min(1.5rem,8cqi)] short:text-lg"} ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
     </div>
   );
 }

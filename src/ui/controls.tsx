@@ -113,7 +113,7 @@ export function NumberInput({ id, label, value, fallback, prefix, suffix, min, m
     if (next !== value) onCommit(next);
   };
   return (
-    <span className="flex h-9 w-36 shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
+    <span className="ml-auto flex h-9 w-36 max-w-full shrink-0 items-center gap-1 rounded-md border border-edge bg-sheet px-2.5 focus-within:border-blue focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-blue pointer-coarse:h-11">
       {prefix && <span className="text-ink-2">{prefix}</span>}
       <input
         id={id}
@@ -134,7 +134,7 @@ export function NumberInput({ id, label, value, fallback, prefix, suffix, min, m
 export function BackToOurs({ value, fallback, prefix, suffix, onCommit }: OwnNumber) {
   if (value === null || fallback === null) return null;
   return (
-    <button type="button" onClick={() => onCommit(null)} className="font-medium text-blue">
+    <button type="button" onClick={() => onCommit(null)} className="min-h-6 font-medium text-blue">
       Back to {prefix}
       {inWords(fallback)}
       {suffix}
@@ -146,8 +146,8 @@ export function NumberField({ label, note, ...field }: OwnNumber & { label: stri
   const id = useId();
   const changed = field.value !== null && field.fallback !== null;
   return (
-    <div className="flex items-center justify-between gap-3 py-2">
-      <span>
+    <div className="flex flex-wrap items-center gap-3 py-2">
+      <span className="flex-1 basis-28">
         <label htmlFor={id} className="block font-medium">
           {label}
         </label>
@@ -192,15 +192,16 @@ export function FigureRow({ title, figure, verdict, looking = false, icon = "loo
     <>
       <span className="flex min-w-0 items-center gap-2">
         {verdict && <VerdictMark verdict={verdict} />}
-        <span className="truncate">{title}</span>
+        <span>{title}</span>
         {onLook && <Icon name={icon} className="text-blue" />}
       </span>
-      <span data-figure className="font-medium whitespace-nowrap">
+      <span data-figure className="ml-auto font-medium whitespace-nowrap">
         {figure}
       </span>
     </>
   );
-  const look = "flex items-center justify-between gap-4";
+  // Too long for one line, in large text say, and the figure goes under its title. Neither is ever cut short.
+  const look = "flex flex-wrap items-center gap-x-3";
   if (!onLook) return <div className={`${look} py-1 pointer-coarse:min-h-9`}>{inside}</div>;
   return (
     <button type="button" aria-pressed={looking} title="Show it on the plan" onClick={onLook} className={`${look} -mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left transition-colors pointer-coarse:min-h-9 ${looking ? "bg-blue-soft" : "hover:bg-well"}`}>

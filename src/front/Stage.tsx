@@ -77,9 +77,9 @@ export function Opening({ moments, children }: { moments: Moment[]; children: Re
         (i === 0 || ready[0]) && <Photo key={m.label} of={m.picture} first shown={i <= at} onReady={() => loaded(i)} />
       ))}
       <Shade />
-      <div className="relative mx-auto grid w-full max-w-[100rem] items-end gap-8 px-5 pb-8 md:grid-cols-[minmax(0,1fr)_auto] md:px-12 md:pb-14">
+      <div className="relative mx-auto grid w-full max-w-[100rem] items-end gap-8 px-5 pt-20 pb-8 md:grid-cols-[minmax(0,1fr)_auto] md:px-12 md:pb-14 short:grid-cols-[minmax(0,1fr)_auto] short:pb-6">
         <div>{children}</div>
-        <div role="group" aria-label="The same field, three times" className="flex gap-3 md:w-80">
+        <div role="group" aria-label="The same field, three times" className="flex gap-3 md:w-80 short:w-60">
           {moments.map((m, i) => (
             <button
               key={m.label}
