@@ -14,6 +14,9 @@ import { buildOsTileUrlTemplate, ensureBngProjectionRegistered, OS_TILE_SOURCE_E
 const TILE_CLASS = "os-tiles";
 /** The furthest out Ordnance Survey's tiles go. Beyond it these are shrunk, because asking for more is an error. */
 const SMALLEST_SCALE = 7;
+/** Ordnance Survey's own colour for the sea, carried on past the edge of its map when the country is in view, metres per pixel. */
+const SEA = "#d7e0e5";
+const SEA_BEYOND = 150;
 /** All the National Grid covers: there are no tiles outside it. */
 const BRITAIN = [0, 0, 700_000, 1_300_000];
 
@@ -53,7 +56,7 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
         const source = new XYZ({ url, projection: OS_TILE_SOURCE_EPSG, crossOrigin: "anonymous", minZoom: SMALLEST_SCALE });
         source.on("tileloadend", () => !gone && setProblem(null));
         source.on("tileloaderror", () => !gone && setProblem("tiles"));
-        layers.push(new TileLayer({ source, className: TILE_CLASS, extent: BRITAIN }));
+        layers.push(new TileLayer({ source, className: TILE_CLASS, extent: BRITAIN, background: (mPerPx) => (mPerPx > SEA_BEYOND ? SEA : "rgba(0,0,0,0)") }));
       }
       map = new Map({
         target: containerRef.current,

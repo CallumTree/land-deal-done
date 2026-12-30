@@ -169,7 +169,7 @@ function Tool() {
           {flat ? (
             <>
               <GridRulers map={map} />
-              <div className="absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 md:bottom-3 md:left-9">
+              <div className={`absolute bottom-[calc(var(--sheet-low)+4.5rem)] left-3 z-10 flex flex-col items-start gap-2 md:bottom-3 md:left-9 ${find.picked ? "max-md:hidden" : ""}`}>
                 <ScaleAndNorth map={map} />
               </div>
             </>
