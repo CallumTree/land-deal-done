@@ -1127,7 +1127,8 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
     await page.getByLabel("Site name").fill("Mill Field");
     await page.waitForTimeout(2000);
     await saved(page);
-    assert.equal(accounts.sites[0].name, "Mill Field");
+    // Failed once on a slow machine, 30 Dec 2026, and not in 14 tries since. If it does it again, this says which side is wrong.
+    assert.equal(accounts.sites[0].name, "Mill Field", `the account has ${accounts.sites.map((x) => x.name).join(" and ")}, and the screen says ${await page.getByLabel("Site name").inputValue()}`);
 
     accounts.down = true;
     await page.getByLabel("Site name").fill("Mill Field two");
