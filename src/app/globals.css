@@ -116,9 +116,8 @@ html:has(.night) body {
   font-stretch: 118%;
 }
 
-/* The map tiles, darkened for the dark look (OsMapBasemap). */
-.os-tiles canvas,
-canvas.os-tiles {
+/* The map tiles, and the sea carried on round them, darkened for the dark look (OsMapBasemap). */
+.os-tiles {
   filter: var(--tiles);
 }
 
