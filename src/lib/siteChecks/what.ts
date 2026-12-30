@@ -57,6 +57,7 @@ export const TITLES: Record<CheckId, string> = {
   "best-farmland": "Good farmland",
   "common-land": "Common land",
   "old-landfill": "Old landfill",
+  "coal": "Old coal workings",
   "titles": "More than one title",
   "radon": "Radon gas",
   "trees": "Trees",
@@ -67,7 +68,7 @@ export const TITLES: Record<CheckId, string> = {
 /** Worst first, which is also the order they're shown in. */
 export const ORDER: CheckId[] = [
   "flooding", "buildings", "nitrogen", "phosphorus", "green-belt", "common-land", "wildlife-europe", "wildlife-uk", "ancient-woodland", "monument", "trees", "protected-trees",
-  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "old-landfill", "best-farmland", "water-source", "bats", "newts", "titles", "radon",
+  "national-park", "national-landscape", "conservation-area", "listed", "historic-park", "coal", "old-landfill", "best-farmland", "water-source", "bats", "newts", "titles", "radon",
 ];
 
 const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -227,6 +228,13 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         needs: "A ground and gas investigation. It may mean gas-proof floors, or waste to dig out.",
         source: { name: "Natural Resources Wales, historic landfill sites", url: WALES_MAPS },
       };
+    case "coal":
+      return {
+        couldStop: false,
+        means: "Some of this land is in a high risk area for old coal mining, with shafts, shallow workings or old opencast digs known or likely. You’ll have to show the homes will be safe. Filling old workings isn’t in the costs.",
+        needs: "A coal mining risk assessment, which goes in with the application. Get it before you agree a price: it may call for drilling.",
+        source: { name: "Mining Remediation Authority, development high risk area", url: "https://www.gov.uk/government/publications/coal-mining-data-development-high-risk-areas" },
+      };
     case "titles": {
       const [titles, unregistered] = h.grade!.split(",").map(Number);
       const gap = unregistered >= LOOSE_PCT ? `about ${Math.round(unregistered / 5) * 5}% of it isn’t in ${titles === 1 ? "it" : "any of them"}, and that part’s owner may have to be proved from old deeds` : null;
@@ -322,10 +330,11 @@ export function notChecked(nation: Nation): { what: string; ask: string; url?: s
     { what: "Gas, electric and phone cables", ask: "Search is free.", url: "https://www.lsbud.co.uk" },
     { what: "Public footpaths", ask: "The council keeps the official map. A path can be moved, but only by an order." },
     ...(nation === "E" ? [] : [{ what: "Protected trees", ask: "Ask the council whether any have a preservation order." }]),
-    { what: "Old mines", ask: "The Mining Remediation Authority’s map is free to look at.", url: "https://www.gov.uk/guidance/using-coal-mining-information" },
+    { what: "Gas pipelines, fuel depots and other big hazards", ask: "HSE’s web app says whether the land is in a hazard zone, where it can advise against homes.", url: "https://www.hse.gov.uk/landuseplanning/planning-advice-web-app.htm" },
+    { what: "Old mines that weren’t for coal", ask: "Ask the council what it knows of." },
     { what: "Badgers, dormice, birds and reptiles", ask: "Only an ecologist on the land can say, and surveys have seasons." },
     { what: "What the ground is like", ask: "Needs trial holes, which also show if rain will soak away." },
     ...(nation === "E" ? [{ what: "Green belt, trees and conservation areas in some councils", ask: "Not every English council has put its maps online yet, so ask." }, { what: "Common land and old landfill", ask: "Not on the maps we read for England yet." }] : []),
-    ...(nation === "S" ? [{ what: "Everything but radon and buildings", ask: "We don’t read Scotland’s other maps yet." }] : []),
+    ...(nation === "S" ? [{ what: "Everything but radon, coal and buildings", ask: "We don’t read Scotland’s other maps yet." }] : []),
   ];
 }

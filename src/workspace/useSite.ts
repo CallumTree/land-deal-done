@@ -23,7 +23,7 @@ import { useNature } from "@/hooks/useNature";
 import { useRoads } from "@/hooks/useRoads";
 import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
-import { asSite, landIn, setAsideUnder, type SetAside } from "@/lib/find/land";
+import { asSite, landIn, plannedOn, type Planned } from "@/lib/find/land";
 import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
 import { FREE } from "@/lib/search";
@@ -309,26 +309,20 @@ export function useSite() {
   const nation = nationOf(place?.code);
   const isLooking = hasSite && !drawing && !isDragging;
   // Whether a council has set this land aside, and for how many homes.
-  const [aside, setAsideFound] = useState<{ on: BNGPolygon; found: SetAside | null } | null>(null);
+  const [aside, setAsideFound] = useState<{ on: BNGPolygon; found: Planned | null } | null>(null);
   useEffect(() => {
     if (!isLooking) return;
     let gone = false;
     const [xs, ys] = [boundary.map((p) => p[0]), boundary.map((p) => p[1])];
     landIn([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).then(
-      (land) => !gone && setAsideFound({ on: boundary, found: setAsideUnder(land, boundary) }),
+      (land) => !gone && setAsideFound({ on: boundary, found: plannedOn(land, boundary) }),
       () => {}
     );
     return () => {
       gone = true;
     };
   }, [boundary, isLooking]);
-  const setAsideHere = aside && (aside.on === boundary || sameLand(aside.on, boundary)) ? aside.found : null;
-  const setAside = useMemo(() => {
-    if (!setAsideHere) return null;
-    // The council's number of homes is for all of its land, so it only counts where this is about all of it.
-    const share = areaM2 / geo.area(setAsideHere.rings[0]);
-    return { ...setAsideHere, homes: setAsideHere.pieces === 1 && share > 0.85 && share < 1.15 ? setAsideHere.homes : null };
-  }, [setAsideHere, areaM2]);
+  const setAside = aside && (aside.on === boundary || sameLand(aside.on, boundary)) ? aside.found : null;
   const siteLayers = useSiteLayers(boundary, nation, isLooking);
   const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
   const mapFloodZones = useMemo(

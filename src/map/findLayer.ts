@@ -1,12 +1,13 @@
 // The land there is to choose from, drawn over the map before there's a
 // site. From far off each piece is a dot, so the whole country lights up
-// where councils have set land aside. Close to, it's the outline.
+// where councils have set land aside. Close to, it's the outline, or a pin
+// where the council hasn't released one.
 //
 // Blue, because every one of them can be pressed.
 
 import type Layer from "ol/layer/Layer";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { everyDot, homesSaid, landIn, setAsideAt, type Brownfield, type SetAside, type Square } from "@/lib/find/land";
+import { everyDot, homesSaid, landIn, setAsideAt, type Brownfield, type Listed, type SetAside, type Square } from "@/lib/find/land";
 import { pathOf } from "./answerLayer";
 import type { MapPalette } from "./palette";
 
@@ -21,6 +22,7 @@ export interface Tapped {
   at: BNGPoint;
   set?: SetAside;
   brown?: Brownfield;
+  listed?: Listed;
 }
 
 export interface FindLayer {
@@ -50,8 +52,8 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
   box.style.pointerEvents = "none";
   const ctx = canvas.getContext("2d");
   let font = "";
-  let dots: { set: number[]; brown: number[] } | null = null;
-  let land: Square = { set: [], brown: [] };
+  let dots: { set: number[]; brown: number[]; spot: number[] } | null = null;
+  let land: Square = { set: [], brown: [], listed: [] };
   let looked = "";
   let picked: BNGPolygon[] | null = null;
   let c: MapPalette | null = null;
@@ -100,7 +102,7 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         // Bigger as they come nearer, so they never crowd each other out.
         const r = Math.min(3.5, Math.max(1.1, 260 / resolution));
         ctx.fillStyle = c.handle;
-        for (const [list, strength] of [[dots.brown, 0.45], [dots.set, 1]] as const) {
+        for (const [list, strength] of [[dots.brown, 0.45], [dots.set, 1], [dots.spot, 1]] as const) {
           ctx.globalAlpha = strength;
           for (let i = 0; i < list.length; i += 2) {
             const [px, py] = [x(list[i] * 100 + 50), y(list[i + 1] * 100 + 50)];
@@ -141,6 +143,18 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         const [px, py] = [x(b.at[0]), y(b.at[1])];
         if (seen(px, py)) spot(px, py, resolution > 12 ? 3 : 5, true);
       }
+      for (const l of land.listed) {
+        const [px, py] = [x(l.at[0]), y(l.at[1])];
+        if (!seen(px, py)) continue;
+        if (resolution <= 12) {
+          ctx.fillStyle = c.handleRim;
+          ctx.beginPath();
+          ctx.arc(px, py, 9, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        spot(px, py, resolution > 12 ? 4 : 7, false);
+        if (resolution <= 12) words.push({ text: homesSaid(l.homes)!, at: [px, py + 20] });
+      }
 
       if (picked) {
         ctx.save();
@@ -162,7 +176,12 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = isDark ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.9)";
       ctx.fillStyle = isDark ? "#fff" : "#13212a";
+      // Where two would run into each other, the first is enough until the map is closer.
+      const taken: [number, number, number][] = [];
       for (const { text, at } of words) {
+        const half = ctx.measureText(text).width / 2 + 3;
+        if (taken.some(([tx, ty, th]) => Math.abs(tx - at[0]) < th + half && Math.abs(ty - at[1]) < 17)) continue;
+        taken.push([...at, half]);
         ctx.strokeText(text, ...at);
         ctx.fillText(text, ...at);
       }
@@ -204,8 +223,11 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
     tapped: (at, resolution) => {
       if (resolution > OUTLINES_FROM) return { at };
       const near = (p: BNGPoint) => Math.hypot(p[0] - at[0], p[1] - at[1]) / resolution;
-      const brown = land.brown.map((b) => ({ b, d: near(b.at) })).sort((a, b) => a.d - b.d)[0];
-      if (brown && brown.d < TOUCH_PX) return { at, brown: brown.b };
+      const nearest = <T extends { at: BNGPoint }>(list: T[]) => list.map((b) => ({ b, d: near(b.at) })).sort((a, b) => a.d - b.d).find(({ d }) => d < TOUCH_PX)?.b;
+      const listed = nearest(land.listed);
+      if (listed) return { at, listed };
+      const brown = nearest(land.brown);
+      if (brown) return { at, brown };
       const inside = setAsideAt(land, at);
       if (inside) return { at, set: inside };
       const small = land.set.filter((a) => sizeOf(a).width / resolution < 2 * TOUCH_PX).map((a) => ({ a, d: near(sizeOf(a).middle) })).sort((a, b) => a.d - b.d)[0];

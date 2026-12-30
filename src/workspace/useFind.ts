@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as geo from "@/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { asSite, homesSaid, titlesAt, type Brownfield, type SetAside } from "@/lib/find/land";
+import { aboutLand, asSite, homesSaid, landIn, maybePartOf, titlesAt, whosePlan, type Brownfield, type Listed, type SetAside, type WhosePlan } from "@/lib/find/land";
+import { councilAt } from "@/lib/places";
 import { createFindLayer, type FindLayer } from "@/map/findLayer";
 import { keepLook } from "@/map/lastLook";
 import { mapPalette } from "@/map/palette";
@@ -18,11 +19,17 @@ const TOO_FAR_OUT = 8;
 const MOST_HA = 20;
 /** What a register says and what a title holds only roughly agree. Beyond this they're different land. */
 const FAR_BIGGER = 2.5;
+/** The furthest a council's own site reaches from a pin on it: its biggest is 39 ha. */
+const PIN_REACH_M = 1000;
 
 export interface Picked {
   at: BNGPoint;
   set?: SetAside;
   brown?: Brownfield;
+  listed?: Listed;
+  /** For land nobody has listed: whose plan would say, and a pin close enough that this might be part of it. */
+  whose?: WhosePlan | null;
+  partOf?: Listed | null;
   /** Its edge, and any holes in it. Null when nobody has one. */
   rings: BNGPolygon[] | null;
   /** Asking the Land Registry's map. "none" is an answer. "failed" isn't. */
@@ -80,7 +87,7 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
   }, [map, layer, on]);
 
   const pick = useCallback(
-    async (found: Pick<Picked, "at" | "set" | "brown">) => {
+    async (found: Pick<Picked, "at" | "set" | "brown" | "listed">) => {
       asking.current?.abort();
       if (found.set) {
         setPicked({ ...found, rings: found.set.rings, edge: "known" });
@@ -88,15 +95,20 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
         return;
       }
       const stop = (asking.current = new AbortController());
-      const spot = found.brown?.at ?? found.at;
+      const pin = found.brown?.at ?? found.listed?.at;
+      const spot = pin ?? found.at;
       setPicked({ ...found, rings: null, edge: "looking" });
-      const answer = await titlesAt(spot, AbortSignal.any([stop.signal, AbortSignal.timeout(20000)])).catch(() => ({ status: "unavailable" }) as const);
+      const inTime = (ms: number) => AbortSignal.any([stop.signal, AbortSignal.timeout(ms)]);
+      const [answer, about] = await Promise.all([
+        titlesAt(spot, inTime(20000)).catch(() => ({ status: "unavailable" }) as const),
+        pin ? {} : whatPlansSay(spot, inTime(5000)),
+      ]);
       if (stop.signal.aborted) return;
-      if (answer.status !== "ok") return setPicked({ ...found, rings: null, edge: "failed" });
+      if (answer.status !== "ok") return setPicked({ ...found, ...about, rings: null, edge: "failed" });
       const rings = answer.titles[0] ?? null;
-      setPicked({ ...found, rings, edge: rings ? "known" : "none" });
+      setPicked({ ...found, ...about, rings, edge: rings ? "known" : "none" });
       if (rings) show({ fit: rings[0] });
-      else if (found.brown) show({ center: spot, resolution: 1 });
+      else if (pin) show({ center: spot, resolution: 1 });
     },
     [show]
   );
@@ -107,7 +119,7 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
       const resolution = map.getView().getResolution() ?? 1;
       const at: BNGPoint = [evt.coordinate[0], evt.coordinate[1]];
       const hit = layer.tapped(at, resolution);
-      if (hit.set || hit.brown || resolution <= TOO_FAR_OUT) pick(hit);
+      if (hit.set || hit.brown || hit.listed || resolution <= TOO_FAR_OUT) pick(hit);
       else map.getView().animate({ center: at, resolution: Math.max(3, resolution / 5), duration: 450 });
     };
     map.on("singleclick", tap);
@@ -116,24 +128,27 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
 
   if (!on || !picked) return { picked: null, letGo, guide };
 
-  const { set, brown, rings, edge } = picked;
+  const { set, brown, listed, rings } = picked;
   const ha = rings ? (geo.area(rings[0]) - rings.slice(1).reduce((sum, r) => sum + geo.area(r), 0)) / 10_000 : null;
   const farm = ha !== null && ha > MOST_HA;
   // One outline in six hundred touches itself somewhere, and a site can't.
   const muddled = rings !== null && !farm && asSite(rings[0]) === null;
-  const notIt = brown !== undefined && ha !== null && ha > brown.hectares * FAR_BIGGER;
+  const said = listed ?? brown;
+  const notIt = said !== undefined && ha !== null && ha > said.hectares * FAR_BIGGER;
+  const name = set?.name || said?.name;
   return {
     guide,
     letGo,
     picked: {
       ...picked,
       ha,
-      name: set?.name || brown?.name || (set ? "Land set aside" : ha !== null ? "Registered land" : "This land"),
+      plan: set?.plan ?? listed?.plan,
+      name: name || (set ? "Land set aside" : ha !== null ? "Registered land" : "This land"),
       /** Take all of it. Not offered where it plainly isn't one site. */
-      take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, set?.name || brown?.name || ""), letGo()) : null,
+      take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, name || ""), letGo()) : null,
       /** Draw on it instead, with its edge there to follow. */
       draw: s.draw.startBoundary,
-      says: [...saysOf({ set, brown, ha, edge, farm, notIt }), ...(muddled ? ["Its outline crosses itself on the map, so draw round it."] : [])],
+      says: [...saysOf({ ...picked, ha, farm, notIt }), ...(muddled ? ["Its outline crosses itself on the map, so draw round it."] : [])],
     },
   };
 }
@@ -141,25 +156,48 @@ export type Find = ReturnType<typeof useFind>;
 
 const size = (ha: number) => `${ha < 10 ? ha.toFixed(2) : Math.round(ha)} ha`;
 
+/** Whose plan covers a spot, and whether it could be part of a site we only have a pin for. Neither is worth holding up its edge. */
+async function whatPlansSay([e, n]: BNGPoint, signal: AbortSignal): Promise<Pick<Picked, "whose" | "partOf">> {
+  const [council, about, land] = await Promise.all([
+    councilAt([e, n], signal).catch(() => null),
+    aboutLand().catch(() => null),
+    landIn([e - PIN_REACH_M, n - PIN_REACH_M, e + PIN_REACH_M, n + PIN_REACH_M]).catch(() => null),
+  ]);
+  return { whose: council && about && whosePlan(about.plans, council), partOf: land && maybePartOf(land, [e, n]) };
+}
+
+/** What a council's plan says about land nobody has listed. */
+function unlisted({ whose, partOf }: Pick<Picked, "whose" | "partOf">): string {
+  if (partOf) return `It could be part of ${partOf.name}, set aside for ${homesSaid(partOf.homes)}. The council hasn’t released its edge.`;
+  if (!whose) return "It isn’t set aside for homes on any map we hold.";
+  return whose.plan ? `It isn’t set aside for homes in the council’s ${whose.plan.draft ? "draft plan" : "plan"}.` : `We don’t have the plan for ${whose.who}, so check whether it’s set aside for homes.`;
+}
+
 /** What's known about it, a line at a time. */
-function saysOf({ set, brown, ha, edge, farm, notIt }: { set?: SetAside; brown?: Brownfield; ha: number | null; edge: Picked["edge"]; farm: boolean; notIt: boolean }): string[] {
+function saysOf({ set, brown, listed, whose, partOf, ha, edge, farm, notIt }: Picked & { ha: number | null; farm: boolean; notIt: boolean }): string[] {
   if (set) {
     const homes = homesSaid(set.homes);
     const what = set.plan.unknown ? "set aside by the borough. Its map doesn’t say what for" : `set aside for ${homes ? `about ${homes}` : "homes"}${set.mixed ? " and other uses" : ""}${homes && set.pieces > 1 ? ` in ${set.pieces} pieces` : ""}`;
     return [`${size(ha!)}, ${what}.`, ...(farm ? ["Too big to design in one go. Draw the part you want."] : [])];
   }
   const out: string[] = [];
+  if (listed) {
+    out.push(`${size(listed.hectares)} set aside for about ${homesSaid(listed.homes)}.${listed.isPublic ? " Publicly owned." : ""}`);
+    if (listed.note) out.push(listed.note);
+  }
   if (brown) {
     const homes = homesSaid(brown.homes);
     out.push(`${size(brown.hectares)} on the council’s brownfield register${homes ? `, for ${homes}` : ""}.`);
     if (brown.year) out.push(`${brown.asked ? "Permission had been asked for" : "It had no permission"} when it was listed in ${brown.year}.`);
   }
   if (edge === "failed") out.push("The Land Registry’s map didn’t answer. Try again, or draw round it.");
-  else if (edge === "none") out.push(brown ? "We can’t find its edge, so draw round it." : "Nobody has registered it, so there’s no edge to show. Draw round it instead.");
+  else if (edge === "none") out.push(brown || listed ? "We can’t find its edge, so draw round it." : "Nobody has registered it, so there’s no edge to show. Draw round it instead.");
   else if (ha !== null) {
     if (notIt) out.push(`The registered land there is ${size(ha)}, so it’s only part of this. Draw the part you want.`);
     else if (farm) out.push(`${size(ha)} in one title. Draw the part you want.`);
-    else if (!brown) out.push(`${size(ha)} in one title. It isn’t set aside for homes on any map we hold.`);
+    else if (listed && ha > listed.hectares * 1.25) out.push(`The registered land there is ${size(ha)}, so not all of it is set aside.`);
+    else if (listed && ha < listed.hectares * 0.8) out.push(`The registered land there is ${size(ha)}, so this is only some of it.`);
+    else if (!brown && !listed) out.push(`${size(ha)} in one title. ${unlisted({ whose, partOf })}`);
   }
   return out;
 }

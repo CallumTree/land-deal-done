@@ -59,6 +59,7 @@ const WHO: Record<CheckId, Person> = {
   "best-farmland": "soil",
   "common-land": "solicitor",
   "old-landfill": "ground",
+  "coal": "ground",
   "titles": "solicitor",
   "radon": "you",
   "trees": "trees",

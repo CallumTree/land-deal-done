@@ -111,6 +111,12 @@ test("who owns the land is said by how many titles it's in", () => {
   assert.ok(!say("3,0").couldStop && /£7 a copy/.test(say("3,0").needs!));
 });
 
+test("old coal workings are a job for a ground engineer, and the money for them is never pretended", () => {
+  const [f] = findings(checks([hit("coal")]));
+  assert.ok(!f.couldStop && /isn’t in the costs/.test(f.means) && /coal mining risk assessment/i.test(f.needs!));
+  assert.ok(notChecked("W").some((n) => /pipelines/.test(n.what) && n.url?.startsWith("https://www.hse.gov.uk/")));
+});
+
 test("radon is only raised where homes need protecting", () => {
   assert.equal(findings(checks([hit("radon", { grade: "1 to 3%" })])).length, 0);
   assert.match(findings(checks([hit("radon", { grade: "5 to 10%" })]))[0].means, /basic protection/);

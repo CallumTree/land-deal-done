@@ -212,13 +212,51 @@ await test(
   "any other land shows its registered edge, and what isn't part of it is kept clear",
   async (page) => {
     await tapAt(page, "193540, 210950");
-    await card(page).getByText("3.16 ha in one title. It isn’t set aside for homes on any map we hold.").waitFor();
+    await card(page).getByText("3.16 ha in one title. It isn’t set aside for homes in the council’s draft plan.").waitFor();
     await card(page).getByRole("button", { name: "Design this land" }).click();
     await finished(page);
     await page.getByRole("tab", { name: "Site" }).click();
     await page.locator("#panel").getByText("Not part of this land").waitFor();
   },
   { titles: [FIELD] }
+);
+
+// Former Hakin Junior School: 1.46 ha in the council's list. Its pin is at 189480, 205815.
+const schoolOf = (size: number) => [[[189480 - size, 205815 - size], [189480 + size, 205815 - size], [189480 + size, 205815 + size], [189480 - size, 205815 + size]]];
+await test(
+  "a site the council lists without its edge is a pin: a tap says how many homes, and the design knows it too",
+  async (page) => {
+    await page.getByText("Set aside, but only a pin").waitFor();
+    await page.getByText(/We have the plans for \d+ of 318 councils so far/).waitFor();
+    await tapAt(page, "189480, 205815");
+    await card(page).getByRole("heading", { name: "Former Hakin Junior School, Milford Haven" }).waitFor();
+    await card(page).getByText("1.46 ha set aside for about 43 homes. Publicly owned.").waitFor();
+    await card(page).getByText("Still a draft, so it could change.").waitFor();
+    await card(page).getByText("We placed the pin from its plan").waitFor();
+    await card(page).getByRole("button", { name: "Design this land" }).click();
+    await finished(page);
+    await page.getByText("About 43 is what the council’s draft plan expects on this land.").waitFor();
+  },
+  { titles: [schoolOf(60)] }
+);
+
+await test(
+  "a pin on a much bigger title is only part of it, so there's nothing to take whole",
+  async (page) => {
+    await tapAt(page, "189480, 205815");
+    await card(page).getByText("The registered land there is 9.00 ha, so it’s only part of this. Draw the part you want.").waitFor();
+    assert.equal(await card(page).getByRole("button", { name: "Design this land" }).count(), 0);
+  },
+  { titles: [schoolOf(150)] }
+);
+
+await test(
+  "where we don't have the council's plan, the card says so instead of guessing",
+  async (page) => {
+    await tapAt(page, "318000, 180000");
+    await card(page).getByText("3.16 ha in one title. We don’t have the plan for Cardiff, so check whether it’s set aside for homes.").waitFor();
+  },
+  { titles: [FIELD], council: "Cardiff" }
 );
 
 await test(

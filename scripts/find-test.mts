@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as geo from "../src/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
-import { asSite, homesSaid, landIn, setAsideAt, setAsideUnder, type SetAside } from "../src/lib/find/land";
+import { asSite, councilsWeHave, homesSaid, landIn, maybePartOf, plannedOn, setAsideAt, setAsideUnder, whosePlan, type Plan, type SetAside } from "../src/lib/find/land";
 import { fromGrid, toGrid } from "../src/lib/grid";
 import { howFar, nearInCopy, shapesAt } from "../src/lib/ourCopy/server";
 
@@ -37,7 +37,7 @@ await test("every square the app is told about is there, and nothing else is", (
   assert.deepEqual([...files].sort(), [...about.squares].sort());
   assert.ok(about.plans.every((p) => p.council && p.url.startsWith("https://") && p.year >= 2010));
   assert.ok(everything.set.length > 2500 && everything.brown.length > 8000, `${everything.set.length} and ${everything.brown.length}`);
-  assert.equal(new Set(everything.set.map((a) => a.plan.plan)).size, about.plans.length, "a plan with no land in it");
+  assert.equal(new Set([...everything.set, ...everything.listed].map((a) => a.plan.plan)).size, about.plans.length, "a plan with no land in it");
 });
 
 await test("every piece set aside can be taken as a site, but for the odd one that crosses itself", () => {
@@ -66,7 +66,7 @@ await test("nothing says it's for no homes, and nobody is told undefined", () =>
 
 await test("the land under a tap is the smallest there, and never a hole in it", () => {
   const land = (id: number, rings: BNGPolygon[]): SetAside => ({ id, plan: { council: "x", plan: "x", year: 2020, url: "" }, name: String(id), homes: null, mixed: false, pieces: 1, rings });
-  const all = { set: [land(1, [box(0, 0, 100, 100), box(40, 40, 60, 60)]), land(2, [box(10, 10, 20, 20)])], brown: [] };
+  const all = { set: [land(1, [box(0, 0, 100, 100), box(40, 40, 60, 60)]), land(2, [box(10, 10, 20, 20)])], brown: [], listed: [] };
   assert.equal(setAsideAt(all, [15, 15])?.id, 2);
   assert.equal(setAsideAt(all, [80, 80])?.id, 1);
   assert.equal(setAsideAt(all, [50, 50]), null);
@@ -79,6 +79,45 @@ await test("a real piece is found again from the site it became", () => {
   assert.equal(farm.homes, 36);
   const site = asSite(farm.rings[0])!;
   assert.equal(setAsideUnder(everything, site)?.id, farm.id);
+});
+
+const { plans } = JSON.parse(readFileSync("public/land/about.json", "utf8")) as { plans: Plan[] };
+
+await test("Pembrokeshire's list adds up to the council's own total, and every pin stands on its own", () => {
+  assert.equal(everything.listed.length, 55);
+  assert.equal(everything.listed.reduce((t, l) => t + l.homes, 0), 2473, "the council's total to 2033, October 2026");
+  for (const l of everything.listed) {
+    assert.ok(l.plan.council === "Pembrokeshire" && l.plan.draft, l.name);
+    assert.ok(l.at[0] > 180_000 && l.at[0] < 222_000 && l.at[1] > 197_000 && l.at[1] < 247_000, `${l.name} isn't in the county`);
+    assert.ok(l.hectares > 0.2 && l.homes / l.hectares < 60, `${l.name}: ${l.homes} homes on ${l.hectares} ha`);
+    assert.ok(l.note === "" || (l.note.length < 90 && l.note.endsWith(".")), l.note);
+    assert.ok(everything.listed.every((o) => o === l || geo.length(geo.sub(o.at, l.at)) > 60), `${l.name} is on top of another`);
+    assert.equal(setAsideAt(everything, l.at), null, `${l.name} is in the National Park's plan`);
+  }
+});
+
+await test("a pin counts for the site it's on, and its homes only where the site is all of it", () => {
+  const pin = everything.listed.find((l) => l.name.startsWith("Former Hakin Junior"))!;
+  const round = (m2: number, [e, n] = pin.at): BNGPolygon => box(e - Math.sqrt(m2) / 2, n - Math.sqrt(m2) / 2, e + Math.sqrt(m2) / 2, n + Math.sqrt(m2) / 2);
+  const m2 = pin.hectares * 10_000;
+  assert.equal(plannedOn(everything, round(m2 * 1.05))?.homes, pin.homes);
+  assert.equal(plannedOn(everything, round(m2 * 0.6))?.homes, null, "part of it");
+  assert.equal(plannedOn(everything, round(m2 * 3)), null, "a farm with it in one corner");
+  assert.equal(plannedOn(everything, round(m2, [pin.at[0] + 400, pin.at[1]])), null, "somewhere else");
+  assert.equal(maybePartOf(everything, [pin.at[0] + 40, pin.at[1]])?.name, pin.name);
+  assert.equal(maybePartOf(everything, [193540, 210950]), null);
+});
+
+await test("where we don't have a council's plan, the app knows it", () => {
+  const at = (council: string, code: string, nationalPark: string | null = null) => whosePlan(plans, { council, code, nationalPark });
+  assert.equal(at("Pembrokeshire", "W06000009").plan?.draft, true);
+  assert.equal(at("Pembrokeshire", "W06000009", "Pembrokeshire Coast National Park").plan?.year, 2020);
+  assert.equal(at("Camden", "E09000007").plan?.council, "London");
+  assert.deepEqual(at("Cardiff", "W06000015"), { who: "Cardiff", plan: null });
+  assert.equal(at("Bolton", "E08000001").plan, null, "only the biggest sites");
+  assert.deepEqual(at("Powys", "W06000023", "Bannau Brycheiniog National Park"), { who: "Bannau Brycheiniog National Park", plan: null });
+  assert.equal(councilsWeHave(plans), 51);
+  assert.ok(plans.every((p) => p.codes?.length || p.council.endsWith("National Park")), "a plan for nobody");
 });
 
 await test("positions agree with Ordnance Survey's own to a few centimetres, there and back", () => {

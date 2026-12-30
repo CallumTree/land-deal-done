@@ -4,12 +4,15 @@ Two things, both under the Open Government Licence:
  - land councils have set aside for homes in their local plans. Nobody
    publishes one map of it, so scripts/land/plans.json lists each council
    that gives out its outlines, and only the ones that say the licence is open.
+   Where a council's written plan lists its sites but it hasn't released the
+   outlines ("list"), each is a spot we found ourselves from the plan's words.
  - England's brownfield registers, from Planning Data: a point for each site,
    without an outline. Sites that already have permission are left out,
    because most of them have been built.
 
   pip install pyogrio geopandas shapely convertbng
   python3 scripts/land-to-find.py /tmp/england-maps
+  python3 scripts/land-to-find.py lists       (only the councils' lists, no downloads)
 
 The browser reads these files straight off the site, a 20 km square at a time.
 """
@@ -116,7 +119,7 @@ def allocated(plans):
     out = []
     for i, plan in enumerate(plans):
         before = len(out)
-        for g in plan["get"]:
+        for g in plan.get("get", []):
             rows, shapes = arcgis(g["arcgis"]) if "arcgis" in g else wfs(g["wfs"], g["type"]) if "wfs" in g else file(g["file"])
             for row, shape in zip(rows, shapes):
                 use = words(row.get(g.get("use"))) if "use" in g else ""
@@ -198,6 +201,20 @@ def packed(ring, e0, n0):
     return np.vstack([xy[:1], np.diff(xy, axis=0)]).ravel().tolist()
 
 
+def write(name, what):
+    with open(f"{OUT}/{name}.json", "w") as f:
+        json.dump(what, f, separators=(",", ":"), ensure_ascii=False)
+
+
+def read(name):
+    return json.load(open(f"{OUT}/{name}.json"))
+
+
+# Every one of them as a dot, in hundreds of metres, for when the whole country is in view.
+def dots(points):
+    return [int(v // 100) for p in points for v in p]
+
+
 def main(folder):
     os.makedirs(folder, exist_ok=True)
     plans = json.load(open("scripts/land/plans.json"))
@@ -215,19 +232,37 @@ def main(folder):
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
         os.remove(os.path.join(OUT, old))
-
-    def write(name, what):
-        with open(f"{OUT}/{name}.json", "w") as f:
-            json.dump(what, f, separators=(",", ":"), ensure_ascii=False)
-        return os.path.getsize(f"{OUT}/{name}.json")
-
-    size = sum(write(f"{x}-{y}", {"set": a, "brown": b}) for (x, y), (a, b) in sorted(squares.items()))
-    # Every one of them as a dot, in hundreds of metres, for when the whole country is in view.
-    dot = lambda x, y: [int(x // 100), int(y // 100)]
-    size += write("all", {"set": sum((dot(*s["shape"].representative_point().coords[0]) for s in sites), []), "brown": sum((dot(p["x"], p["y"]) for p in points), [])})
-    keep = ("council", "plan", "year", "url", "draft", "unknown")
-    size += write("about", {"copied": datetime.date.today().isoformat(), "squares": [f"{x}-{y}" for x, y in sorted(squares)], "plans": [{k: p[k] for k in keep if k in p} for p in plans]})
-    print(f"{len(sites)} set aside, {len(points)} brownfield, {len(squares)} squares, {size / 1e6:.1f} MB")
+    for (x, y), (a, b) in squares.items():
+        write(f"{x}-{y}", {"set": a, "brown": b})
+    write("all", {"set": dots(s["shape"].representative_point().coords[0] for s in sites), "brown": dots((p["x"], p["y"]) for p in points)})
+    print(f"{len(sites)} set aside, {len(points)} brownfield")
+    lists(datetime.date.today().isoformat())
 
 
-main(sys.argv[1])
+def lists(copied):
+    """Put the listed sites into the files, in place of any already there, and write what the files cover."""
+    plans = json.load(open("scripts/land/plans.json"))
+    there = {f[:-5] for f in os.listdir(OUT) if f[0].isdigit()}
+    spots = {}
+    for i, plan in enumerate(plans):
+        for s in json.load(open(plan["list"])) if "list" in plan else []:
+            x, y = s["at"]
+            spots.setdefault(f"{x // SQUARE_M}-{y // SQUARE_M}", []).append([x, y, f"{s['name']}, {s['place']}", s["hectares"], s["homes"], i, s.get("note", ""), int(s.get("public", False))])
+    for k in there | set(spots):
+        was = read(k) if k in there else {"set": [], "brown": []}
+        now = {"set": was["set"], "brown": was["brown"]} | ({"spot": spots[k]} if k in spots else {})
+        if now != was:
+            write(k, now)
+    all_spots = [s for k in sorted(spots) for s in spots[k]]
+    write("all", read("all") | {"spot": dots(s[:2] for s in all_spots)})
+    keep = ("council", "plan", "year", "url", "draft", "unknown", "codes", "part")
+    write("about", {"copied": copied, "squares": sorted(there | set(spots), key=lambda k: [int(v) for v in k.split("-")]), "plans": [{k: p[k] for k in keep if k in p} for p in plans]})
+    size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
+    print(f"{len(all_spots)} from lists, {len(there | set(spots))} squares, {size / 1e6:.1f} MB")
+
+
+# "lists" leaves everybody's outlines as they are, and needs no downloads.
+if sys.argv[1] == "lists":
+    lists(read("about")["copied"])
+else:
+    main(sys.argv[1])

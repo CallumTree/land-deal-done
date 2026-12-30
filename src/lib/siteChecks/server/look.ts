@@ -1,6 +1,7 @@
 // The open maps each check is read from. Wales: DataMapWales. England: our
-// own copy of Planning Data (lib/ourCopy), and the Environment Agency. Radon,
-// everywhere: the British Geological Survey. All under the Open Government
+// own copy of Planning Data (lib/ourCopy), and the Environment Agency.
+// Everywhere: radon from the British Geological Survey, old coal workings
+// from the Mining Remediation Authority. All under the Open Government
 // Licence.
 
 import type { BNGPolygon } from "@/engine/types";
@@ -166,7 +167,22 @@ IN_WALES.push(titlesFrom(async (site) => (await nearInCopy("wales", ["title"], s
 /** Share of homes likely to be over the action level, by the atlas's own classes. */
 const RADON = ["", "under 1%", "1 to 3%", "3 to 5%", "5 to 10%", "10 to 30%", "over 30%"];
 const RADON_URL = "https://map.bgs.ac.uk/arcgis/rest/services/SDDS/Radon_Indicative_Atlas/MapServer/0/query";
+/** Where old coal workings are shallow enough to matter to a building. Moved on by a few metres, because their map is kept on another grid. */
+const COAL_URL = "https://services-eu1.arcgis.com/Qn4lKcPDVHNivEyr/arcgis/rest/services/DevelopmentHighRiskArea/FeatureServer/0/query";
+const COAL_SLACK_M = 5;
 const EVERYWHERE: Look[] = [
+  {
+    id: "coal",
+    ask: async (site) => {
+      const ring = thinned(site);
+      const body = new URLSearchParams({ geometry: JSON.stringify({ rings: [[...ring, ring[0]]], spatialReference: { wkid: 27700 } }), geometryType: "esriGeometryPolygon", inSR: "27700", spatialRel: "esriSpatialRelIntersects", distance: String(COAL_SLACK_M), units: "esriSRUnit_Meter", returnCountOnly: "true", f: "json" });
+      const res = await fetch(COAL_URL, { method: "POST", body, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`coal ${res.status}`);
+      const { count } = (await res.json()) as { count?: number };
+      if (count === undefined) throw new Error("coal: no answer");
+      return count === 0 ? null : { onSite: true, withinM: 0, names: [] };
+    },
+  },
   {
     id: "radon",
     ask: async (site) => {

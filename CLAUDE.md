@@ -97,18 +97,21 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 
 ## Finding land
 Step 1 of the flow. The map opens on England and Wales with every piece of land there is to choose from as a dot. Closer in they're outlines. Tap one, and one button turns it into a site.
-- **Three kinds** (`src/lib/find/land.ts`, drawn by `src/map/findLayer.ts`, tapped through `useFind.ts`):
+- **Four kinds** (`src/lib/find/land.ts`, drawn by `src/map/findLayer.ts`, tapped through `useFind.ts`):
   - **Set aside by a council:** 2,874 pieces from 21 plans. London's boroughs are most of it, and London's map doesn't say what each is for, so the app says that.
+  - **Listed by a council that hasn't released the edges:** Pembrokeshire's 55 sites, 2,473 homes by 2033 (`scripts/land/pembrokeshire.json`). Each is a pin with its homes, size, how far along it is and whether it's publicly owned.
   - **England's brownfield registers:** 8,507 sites with no permission yet. The ones with permission are left out: most have been built. A register gives a spot and not an outline, so the edge comes from the Land Registry.
   - **Anything else:** the edge of the registered title under the tap (`/api/titles`). Our own copy in Wales, Planning Data in England.
 - **Nobody publishes one map of what's set aside.** `scripts/land/plans.json` lists each council that gives out its outlines. **Only ones whose licence says it's open go in.** Many more are on public map servers with no licence on them: ask those councils, don't take them. The app says no blue doesn't mean none.
-  - **Pembrokeshire County's own aren't in it.** Its map has no open licence, and its new plan is still being examined. The National Park's are.
+  - **Pembrokeshire County's outlines aren't in it, but its sites are (Callum, 30 Dec 2026: "how accurate is the overall of you missed Pembs which we have the most data for?").** Its map has no open licence, so we took the facts written in its plan papers (October 2026 update) and placed each pin ourselves from the words and Ordnance Survey's open names. **Never trace its outlines.** We've drafted an email asking for them.
+  - The plan is still a draft and the notes go stale: read the council's next update and change the file. The pins were checked by hand against the council's site plans, so they're the right field, but a pin says nothing about the edge.
   - Left out: Eryri (its terms need reading) and the Yorkshire Dales (a new plan replaced it in June 2026). Sheffield's is a draft and drawn dashed.
 - **A title over 20 ha isn't offered whole:** it's a farm. Its edge stays on the map, and a point drawn near it lands on it.
 - Holes in a title become land to keep off. `asSite` takes corners out until there are 90 or fewer.
 - **The council's number of homes is shown beside ours** where it's known, on land that's all of what was set aside. Tested blind on 150 pieces: our count is 22% out, no better than 30 homes a hectare (`test-sites/COUNCIL-NUMBERS-TEST.md`). So never present our count as what a council will accept.
 - 110 real outlines went through the design and the checker with no failures.
-- To refresh: `scripts/land-to-find.py`. `npm run test:find` checks the files.
+- **Where we don't have a council's plan the card says so** (`whosePlan`), and the panel says how many we do have: 51 of 318, London's 33 included. A national park has its own plan, whichever council it's in. Greater Manchester's is its biggest sites only, so it doesn't count.
+- To refresh: `scripts/land-to-find.py`, or `scripts/land-to-find.py lists` after changing a council's list, which downloads nothing. `npm run test:find` checks the files.
 
 ## Our own copies of maps
 `data/`, read by `src/lib/ourCopy/server.ts`: 10 km squares, one small file each, sent out with the pages that use them (`next.config.ts`).
@@ -239,10 +242,12 @@ Step 1 of the flow. The map opens on England and Wales with every piece of land 
 - **Bats and newts** (`src/lib/nature`, from Ordnance Survey through `/api/nature`): hedges and trees within 10 m of the red line, farm buildings and ones from before 1919 on it, ponds within 500 m. That's Natural England's advice to councils. In the middle of a town only a pond within 100 m counts, and only with something green round the site. It never says there are none. There's an open map of licences to move bats and newts, but it isn't licensed for us to use.
 
 ### What could stop it
-`src/lib/siteChecks/`. Twenty-three kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
+`src/lib/siteChecks/`. Twenty-four kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon, coal and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
 - **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear, and the line beside the headline figures says so too. Before 29 Dec 2026 it could say every rule was met on land in flood zone 3, because the flood map was down.
 - **Flood zones** are drawn and kept clear in both countries (`src/lib/siteLayers`). Wales bars homes on open land in zone 3 from rivers or the sea; England only allows them when nowhere safer will do, so both start with no homes there. England's come from the Environment Agency, not Planning Data's copy, which is older. The rest of England's checks come from our own copy (see above).
 - Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
+- **Old coal workings** (30 Dec) come from the Mining Remediation Authority's map of high risk areas, asked live. Its own notes on GOV.UK say the data is under the Open Government Licence; the live copy's page doesn't mention one. Four of Pembrokeshire's 55 sites are in it, all round Kilgetty and Begelly.
+- **Hazard zones** (gas pipelines, fuel depots) aren't open data. HSE's own web app is linked under what we can't check. It matters round Milford Haven.
 - **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
 - **Buildings already on the land** come with the roads (`/api/roads`, same Ordnance Survey service). The app counts them, says the layout is drawn over them and that knocking them down isn't costed. It doesn't design round them. On Fern Rise the map shows 9 homes, exactly what was approved. **Gibbas Way's outline is wrong:** it takes in four real houses along the road.
 - Garages are 3.6m wide inside in Pembrokeshire, because its highways officer asked for that in July 2026.

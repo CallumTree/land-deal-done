@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EXAMPLE_SITES } from "@/lib/examples";
-import { aboutLand, homesSaid } from "@/lib/find/land";
+import { COUNCILS, aboutLand, councilsWeHave, homesSaid } from "@/lib/find/land";
 import { floodZoneLabel, isNoHomes, openZoneWarning } from "@/lib/siteLayers/floodPolicy";
 import { mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
@@ -33,6 +33,7 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
         />
         <ul className="mt-4 space-y-1.5 text-ink-2">
           <KeyTo mark={<span className="block size-4 rounded-[3px] border-2 border-blue bg-blue/20" />}>Set aside for homes by the council</KeyTo>
+          <KeyTo mark={<span className="mx-auto block size-3 rounded-full bg-blue" />}>Set aside, but only a pin: the council hasn’t released its edge</KeyTo>
           <KeyTo mark={<span className="mx-auto block size-3 rounded-full border-2 border-blue" />}>On a brownfield register, with no permission yet</KeyTo>
           <KeyTo mark={<span className="block size-4 rounded-[3px] border-2 border-dashed border-edge" />}>Anything else: tap it and we’ll look up its edge</KeyTo>
         </ul>
@@ -80,32 +81,42 @@ function KeyTo({ mark, children }: { mark: React.ReactNode; children: React.Reac
 /** Nobody publishes one map of it, so it has to say whose are here. */
 function WhereItCovers() {
   const [about, setAbout] = useState<Awaited<ReturnType<typeof aboutLand>> | null>(null);
+  useEffect(() => {
+    aboutLand().then(setAbout, () => {});
+  }, []);
   return (
-    <details className="mt-3" onToggle={() => aboutLand().then(setAbout, () => {})}>
-      <summary className="font-medium text-blue">Whose maps these are</summary>
-      <div className="mt-2 space-y-2 text-ink-2">
-        <p>Only some councils give out the outlines of what they’ve set aside. No blue doesn’t mean none: look at the council’s own plan. Brownfield registers cover England.</p>
-        {about && (
-          <ul>
-            {about.plans.map((p) => (
-              <li key={p.plan}>
-                <a href={p.url} target="_blank" rel="noreferrer" className="text-blue">
-                  {p.plan}
-                </a>
-                , {p.draft ? "draft" : p.year}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p>
-          Edges of other land: This information is subject to Crown copyright and database rights 2026 and is reproduced with the permission of HM Land Registry. The polygons (including the associated geometry, namely x, y co-ordinates) are subject to Crown copyright and
-          database rights 2026 Ordnance Survey 100026316.{" "}
-          <a href="https://use-land-property-data.service.gov.uk/datasets/inspire/#conditions" target="_blank" rel="noreferrer" className="text-blue">
-            Conditions
-          </a>
+    <>
+      {about && (
+        <p className="mt-3 font-medium">
+          We have the plans for {councilsWeHave(about.plans)} of {COUNCILS} councils so far. Anywhere else, look at the council’s own.
         </p>
-      </div>
-    </details>
+      )}
+      <details className="mt-3">
+        <summary className="font-medium text-blue">Whose maps these are</summary>
+        <div className="mt-2 space-y-2 text-ink-2">
+          <p>Only some councils give out the outlines of what they’ve set aside. Greater Manchester’s has its biggest sites only. Brownfield registers cover England.</p>
+          {about && (
+            <ul>
+              {about.plans.map((p) => (
+                <li key={p.plan}>
+                  <a href={p.url} target="_blank" rel="noreferrer" className="text-blue">
+                    {p.plan}
+                  </a>
+                  , {p.draft ? "draft" : p.year}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            Edges of other land: This information is subject to Crown copyright and database rights 2026 and is reproduced with the permission of HM Land Registry. The polygons (including the associated geometry, namely x, y co-ordinates) are subject to Crown copyright and
+            database rights 2026 Ordnance Survey 100026316.{" "}
+            <a href="https://use-land-property-data.service.gov.uk/datasets/inspire/#conditions" target="_blank" rel="noreferrer" className="text-blue">
+              Conditions
+            </a>
+          </p>
+        </div>
+      </details>
+    </>
   );
 }
 

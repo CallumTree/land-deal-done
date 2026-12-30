@@ -2,6 +2,10 @@
 // for homes, what's on England's brownfield registers, and the edge of any
 // other registered land. The first two are files that go out with the app
 // (public/land, from scripts/land-to-find.py), read a 20 km square at a time.
+//
+// Where a council lists its sites but hasn't released their outlines, each is
+// a spot we found ourselves from what its papers say (Listed). The outline is
+// the council's, so we don't have one and never pretend to.
 
 import * as geo from "@/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
@@ -18,6 +22,10 @@ export interface Plan {
   draft?: boolean;
   /** The map doesn't say what the land is set aside for. */
   unknown?: boolean;
+  /** The councils it's for, by official code. "E09" is every one in London. A national park's has none: it goes by name. */
+  codes?: string[];
+  /** Only some of what's set aside: Greater Manchester's has the biggest sites and nothing else. */
+  part?: boolean;
 }
 
 /** Land set aside in a council's plan. */
@@ -32,6 +40,19 @@ export interface SetAside {
   pieces: number;
   /** The outline, then any holes in it. */
   rings: BNGPolygon[];
+}
+
+/** Land set aside in a council's plan, where all we have is a spot on it. */
+export interface Listed {
+  at: BNGPoint;
+  plan: Plan;
+  name: string;
+  hectares: number;
+  homes: number;
+  /** How far along it is, in a sentence. */
+  note: string;
+  /** The council or another public body owns it. */
+  isPublic: boolean;
 }
 
 /** A site on a brownfield register. A spot, because the registers don't give outlines. */
@@ -59,10 +80,12 @@ interface About {
 interface Packed {
   set: { i: number; p: number; n: string; h?: Homes; m?: 1; k?: number; r: number[][] }[];
   brown: [number, number, string, number, Homes, string, string, 0 | 1][];
+  spot?: [number, number, string, number, number, number, string, 0 | 1][];
 }
 export interface Square {
   set: SetAside[];
   brown: Brownfield[];
+  listed: Listed[];
 }
 
 const get = async <T>(name: string): Promise<T> => {
@@ -83,7 +106,7 @@ function once<T>(ask: () => Promise<T>): () => Promise<T> {
 export const aboutLand = once(() => get<About>("about"));
 
 /** Every one of them as a dot, for when the whole country is in view: eastings and northings in turn, in hundreds of metres. */
-export const everyDot = once(() => get<{ set: number[]; brown: number[] }>("all"));
+export const everyDot = once(() => get<{ set: number[]; brown: number[]; spot: number[] }>("all"));
 
 const squares = new Map<string, () => Promise<Square>>();
 
@@ -96,6 +119,7 @@ function square(key: string): Promise<Square> {
       return {
         set: packed.set.map((s) => ({ id: s.i, plan: plans[s.p], name: s.n, homes: s.h ?? null, mixed: s.m === 1, pieces: s.k ?? 1, rings: s.r.map((steps) => unpacked(steps, e0, n0)) })),
         brown: packed.brown.map(([x, y, name, hectares, homes, year, council, asked]) => ({ at: [x, y] as BNGPoint, name, hectares, homes, year, council, asked: asked === 1 })),
+        listed: (packed.spot ?? []).map(([x, y, name, hectares, homes, plan, note, isPublic]) => ({ at: [x, y] as BNGPoint, plan: plans[plan], name, hectares, homes, note, isPublic: isPublic === 1 })),
       };
     });
     squares.set(key, ask);
@@ -120,7 +144,7 @@ export async function landIn([w, s, e, n]: number[]): Promise<Square> {
   const found = await Promise.all(keys.map(square));
   // Land across a line between squares is in both.
   const set = new Map(found.flatMap((f) => f.set).map((a) => [a.id, a]));
-  return { set: [...set.values()], brown: found.flatMap((f) => f.brown) };
+  return { set: [...set.values()], brown: found.flatMap((f) => f.brown), listed: found.flatMap((f) => f.listed) };
 }
 
 export async function titlesAt(p: BNGPoint, signal: AbortSignal): Promise<TitlesResponse> {
@@ -134,6 +158,48 @@ const holds = ([outer, ...holes]: BNGPolygon[], p: BNGPoint) => geo.pointInPolyg
 /** The smallest set-aside land a spot is in: a big one can have others inside it. */
 export const setAsideAt = (land: Square, p: BNGPoint): SetAside | null =>
   land.set.filter((a) => holds(a.rings, p)).sort((a, b) => geo.area(a.rings[0]) - geo.area(b.rings[0]))[0] ?? null;
+
+/** What a council's plan says about a site: whose plan, and how many homes where the site is all of what was set aside. */
+export interface Planned {
+  plan: Plan;
+  homes: Homes;
+}
+
+/** Sizes this close are the same land: 15% either way. */
+const isAllOf = (siteM2: number, m2: number) => siteM2 / m2 > 0.85 && siteM2 / m2 < 1.15;
+
+export function plannedOn(land: Square, site: BNGPolygon): Planned | null {
+  const m2 = geo.area(site);
+  const under = setAsideUnder(land, site);
+  // The council's number of homes is for all of its land, so it only counts where this is about all of it.
+  if (under) return { plan: under.plan, homes: under.pieces === 1 && isAllOf(m2, geo.area(under.rings[0])) ? under.homes : null };
+  const spot = land.listed.find((l) => geo.pointInPolygon(l.at, site));
+  // On a whole farm with one small site in it, it says nothing about the rest.
+  if (!spot || m2 > spot.hectares * 15_000) return null;
+  return { plan: spot.plan, homes: isAllOf(m2, spot.hectares * 10_000) ? spot.homes : null };
+}
+
+/** A listed site this spot could be part of: nobody has its outline, but it's within reach of the pin. */
+export const maybePartOf = (land: Square, p: BNGPoint): Listed | null =>
+  land.listed
+    .map((l) => ({ l, d: geo.length(geo.sub(p, l.at)) }))
+    .filter(({ l, d }) => d < Math.sqrt(l.hectares * 10_000))
+    .sort((a, b) => a.d - b.d)[0]?.l ?? null;
+
+/** Whose plan says what a spot is for, and that plan if we have all of it. */
+export interface WhosePlan {
+  who: string;
+  plan: Plan | null;
+}
+export function whosePlan(plans: Plan[], { council, code, nationalPark }: { council: string; code: string | null; nationalPark: string | null }): WhosePlan {
+  // A national park makes its own plan, whichever council the land is in.
+  if (nationalPark) return { who: nationalPark, plan: plans.find((p) => p.council.startsWith(nationalPark.replace(/ National Park.*/, ""))) ?? null };
+  return { who: council, plan: plans.find((p) => !p.part && p.codes?.some((c) => code?.startsWith(c))) ?? null };
+}
+
+/** How many councils in England and Wales there are, and how many of their plans we have. London's boroughs come as one. */
+export const COUNCILS = 318;
+export const councilsWeHave = (plans: Plan[]) => new Set(plans.filter((p) => !p.part).flatMap((p) => p.codes ?? [])).size + (plans.some((p) => p.codes?.includes("E09")) ? 32 : 0);
 
 /** The land set aside that a site is on, if it takes up most of the site. */
 export function setAsideUnder(land: Square, site: BNGPolygon): SetAside | null {

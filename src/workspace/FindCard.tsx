@@ -7,7 +7,7 @@ import type { Find } from "./useFind";
 export function FindCard({ find }: { find: Find }) {
   const { picked, letGo } = find;
   if (!picked) return null;
-  const { name, set, says, take, draw, edge } = picked;
+  const { name, set, listed, plan, says, take, draw, edge } = picked;
   return (
     <section aria-label="Land you tapped" className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+4.5rem)] z-10 mx-auto max-w-md rounded-lg border border-rule bg-sheet p-4 shadow-lift md:bottom-8">
       <div className="flex items-start justify-between gap-2">
@@ -19,15 +19,16 @@ export function FindCard({ find }: { find: Find }) {
           <p key={t}>{t}</p>
         ))}
         {edge === "looking" && <p className="working">Finding its edge</p>}
-        {set && (
+        {plan && (
           <p>
-            <a href={set.plan.url} target="_blank" rel="noreferrer" className="font-medium text-blue">
-              {set.plan.plan}, {set.plan.year}
+            <a href={plan.url} target="_blank" rel="noreferrer" className="font-medium text-blue">
+              {plan.plan}, {plan.year}
             </a>
-            {set.plan.draft && ". Still a draft, so it could change"}
+            {plan.draft && ". Still a draft, so it could change."}
           </p>
         )}
       </div>
+      {listed && <p className="mt-1 text-xs text-ink-2">The council hasn’t released this site’s edge. We placed the pin from its plan, so check it’s the right field.</p>}
       {picked.rings && !set && <p className="mt-1 text-xs text-ink-2">Edge from HM Land Registry, © Crown copyright 2026. It’s only roughly where the boundary is.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {take && (
