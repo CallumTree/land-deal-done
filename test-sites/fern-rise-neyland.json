@@ -1,24 +1,24 @@
 {
   "id": "fern-rise-neyland",
-  "positionSourceNote": "Approximate. The boundary was re-traced on 2026-12-21 and centred where the earlier OS-checked trace sat; it has not been re-checked against OS mapping. North is taken from the site plan's own north arrow.",
+  "positionSourceNote": "Moved 1.4m west and 45.7m south on 2026-12-25 to fit Ordnance Survey's road shapes: the approved cul-de-sac was built, and its mouth is where it leaves the estate road. Shape unchanged (re-traced 2026-12-21). North is taken from the site plan's own north arrow.",
   "description": "Real LPA-approved scheme, Fern Rise, Honeyborough Road, Neyland, Pembrokeshire (04/0235/PA, decided 17/08/2004). 9 detached 3-bed bungalows with integral garages (Plots 14, 16, 18, 19, 20, 21, 22, 23, 24), accessed from the north by a short cul-de-sac off the existing Fern Rise estate road. A single-house-type, low-density, nearly square site.",
   "boundaryBng": [
-    [196303.3, 205778.9],
-    [196276.1, 205779.7],
-    [196255.9, 205781.0],
-    [196234.9, 205781.9],
-    [196233.8, 205806.5],
-    [196233.0, 205823.4],
-    [196232.7, 205850.7],
-    [196249.6, 205850.5],
-    [196262.2, 205850.7],
-    [196276.7, 205850.7],
-    [196305.8, 205855.8],
-    [196305.6, 205837.5],
-    [196305.4, 205813.4],
-    [196304.0, 205796.5]
+    [196301.9, 205733.2],
+    [196274.7, 205734.0],
+    [196254.5, 205735.3],
+    [196233.5, 205736.2],
+    [196232.4, 205760.8],
+    [196231.6, 205777.7],
+    [196231.3, 205805.0],
+    [196248.2, 205804.8],
+    [196260.8, 205805.0],
+    [196275.3, 205805.0],
+    [196304.4, 205810.1],
+    [196304.2, 205791.8],
+    [196304.0, 205767.7],
+    [196302.6, 205750.8]
   ],
-  "entranceBng": [196270.2, 205850.7],
+  "entranceBng": [196268.8, 205805.0],
   "inputs": {
     "mix": {
       "3-bed-bungalow": 1

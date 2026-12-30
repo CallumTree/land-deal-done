@@ -20,7 +20,7 @@ import type { BNGPolygon } from "@/engine/types";
 import type { FloodSource, FloodZoneLayer, FloodZoneNumber } from "../types";
 
 const WFS_URL = "https://datamap.gov.wales/geoserver/ows";
-export const FLOOD_SOURCE_NAME = "NRW Flood Map for Planning (DataMapWales)";
+export const WALES_FLOOD_NAME = "NRW Flood Map for Planning (DataMapWales)";
 
 const LAYERS: Record<FloodSource, string> = {
   rivers: "inspire-nrw:NRW_FLOODZONE_RIVERS",
@@ -126,9 +126,38 @@ async function latestPubDate(): Promise<string> {
   return results.map((d) => d.slice(0, 10)).sort().at(-1) ?? "";
 }
 
-export async function analyseFlood(boundary: BNGPolygon): Promise<FloodResult> {
+/** What's in each zone, by where the water comes from. The shapes may overlap within a zone. */
+export type FloodShapes = Partial<Record<FloodSource, Partial<Record<FloodZoneNumber, MultiPolygon[]>>>>;
+
+const union = (shapes: MultiPolygon[]): MultiPolygon => (shapes.length < 2 ? (shapes[0] ?? []) : polygonClipping.union(shapes[0], ...shapes.slice(1)));
+
+/** Zones cut to the site, each with its share of it. */
+export function zonesOn(boundary: BNGPolygon, shapes: FloodShapes): Omit<FloodResult, "sourceDate"> {
   const site: PcPolygon = [[...boundary, boundary[0]] as [number, number][]];
   const siteArea = ringArea(site[0]);
+  const zones: FloodZoneLayer[] = [];
+  const all: MultiPolygon[] = [];
+  for (const source of Object.keys(LAYERS) as FloodSource[]) {
+    for (const zone of [3, 2] as FloodZoneNumber[]) {
+      const merged = union((shapes[source]?.[zone] ?? []).map((s) => polygonClipping.intersection(site, s)).filter((s) => s.length > 0));
+      const areaM2 = multiPolygonArea(merged);
+      if (areaM2 < 0.5) continue; // slivers along a shared edge, not real land
+      all.push(merged);
+      zones.push({
+        id: `${source}-${zone}`,
+        source,
+        zone,
+        areaM2,
+        percent: (areaM2 / siteArea) * 100,
+        polygons: merged.map((poly) => poly.map((ring) => ring.slice(0, -1) as BNGPolygon)),
+        cover: coverRectangles(merged),
+      });
+    }
+  }
+  return { zones, anyPct: (multiPolygonArea(union(all)) / siteArea) * 100 };
+}
+
+export async function floodInWales(boundary: BNGPolygon): Promise<FloodResult> {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of boundary) {
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
@@ -147,33 +176,11 @@ export async function analyseFlood(boundary: BNGPolygon): Promise<FloodResult> {
     latestPubDate(),
   ]);
 
-  const zones: FloodZoneLayer[] = [];
-  const allClipped: MultiPolygon[] = [];
-  for (const { source, features } of perSource) {
-    for (const zone of [3, 2] as FloodZoneNumber[]) {
-      const clippedPieces: MultiPolygon[] = [];
-      for (const f of features) {
-        if (!f.geometry || !f.properties.risk?.endsWith(String(zone))) continue;
-        const clipped = polygonClipping.intersection(site, toMultiPolygon(f.geometry));
-        if (clipped.length) clippedPieces.push(clipped);
-      }
-      if (clippedPieces.length === 0) continue;
-      const merged = clippedPieces.length === 1 ? clippedPieces[0] : polygonClipping.union(clippedPieces[0], ...clippedPieces.slice(1));
-      const areaM2 = multiPolygonArea(merged);
-      if (areaM2 < 0.5) continue; // slivers along a shared edge, not real land
-      allClipped.push(merged);
-      zones.push({
-        id: `${source}-${zone}`,
-        source,
-        zone,
-        areaM2,
-        percent: (areaM2 / siteArea) * 100,
-        polygons: merged.map((poly) => poly.map((ring) => ring.slice(0, -1) as BNGPolygon)),
-        cover: coverRectangles(merged),
-      });
+  const shapes: FloodShapes = {};
+  for (const { source, features } of perSource)
+    for (const f of features) {
+      const zone = f.properties.risk?.endsWith("3") ? 3 : f.properties.risk?.endsWith("2") ? 2 : null;
+      if (f.geometry && zone) ((shapes[source] ??= {})[zone] ??= []).push(toMultiPolygon(f.geometry));
     }
-  }
-
-  const union = allClipped.length === 0 ? [] : allClipped.length === 1 ? allClipped[0] : polygonClipping.union(allClipped[0], ...allClipped.slice(1));
-  return { zones, anyPct: (multiPolygonArea(union) / siteArea) * 100, sourceDate };
+  return { ...zonesOn(boundary, shapes), sourceDate };
 }

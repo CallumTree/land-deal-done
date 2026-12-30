@@ -95,6 +95,16 @@ export const NDSS_MIN_GIA_M2: Record<HouseTypeId, Sourced<number>> = {
   ),
 };
 
+/** The smallest home the standard allows for this many bedrooms: the row with the fewest people. NDSS_MIN_GIA_M2 above uses bigger households. */
+export const NDSS_SMALLEST_GIA_M2: Record<HouseTypeId, number> = {
+  // DCLG, NDSS, March 2015, Table 1: 2b3p, 3b4p, 4b5p and 5b6p over two storeys; 3b4p on one.
+  "2-bed-terrace": 70, "2-bed-semi": 70, "2-bed-detached": 70,
+  "3-bed-terrace": 84, "3-bed-semi": 84, "3-bed-detached": 84,
+  "4-bed-terrace": 97, "4-bed-semi": 97, "4-bed-detached": 97,
+  "5-bed-detached": 110,
+  "3-bed-bungalow": 74,
+};
+
 /**
  * Minimum distance between facing habitable-room windows on opposing
  * plots. Long-standing UK design-guide convention traced to the Essex
@@ -110,8 +120,20 @@ export const MIN_GARDEN_DEPTH_M = s(10, "Common UK local design-guide minimum fo
 /** Minimum carriageway width for a short access road serving housing. Source: Manual for Streets (DfT, 2007) — applies in England and Wales (DfT guidance, not devolved). */
 export const ROAD_WIDTH_M = s(5.5, "Manual for Streets (DfT, 2007) — commonly used minimum for a two-way residential access road");
 
+/** Pavement (footway) width each side of a new road. Source: Manual for Streets (DfT, 2007), para 6.3.22 — applies in England and Wales. */
+export const PAVEMENT_WIDTH_M = s(2, "Manual for Streets (DfT, 2007), para 6.3.22 — in lightly used residential streets the minimum unobstructed width for pedestrians should generally be 2 m");
+
 /** Turning head diameter for a dead-end road, sized for a refuse/fire appliance to turn without reversing. Source: Manual for Streets (DfT, 2007). */
-export const TURNING_HEAD_DIAMETER_M = s(16, "Manual for Streets (DfT, 2007) — commonly cited minimum turning circle");
+/** Read from a search summary of the two guides: their sites could not be opened to check the wording. */
+export const MIN_BEND_RADIUS_M = s(20, "York and Herefordshire highway design guides — minimum centreline radius for a 5.5m, 20mph minor access road");
+/** Vehicles shouldn't have to reverse further than this. */
+export const MAX_REVERSE_M = s(20, "Manual for Streets (DfT, 2007), para 6.7.2 and 6.8.3");
+/** How far a road has to carry on past a side road, from the middle of the junction, before a bin lorry can pull past, back in and drive out. */
+export const PAST_JUNCTION_M = s(13, "Our own test: an 11.2m refuse lorry driven at junctions from 60° to 90° (src/lib/lorry). Less than 9m and it can’t turn at all; from 13m it takes three moves");
+/** Sharpest angle a side road may leave at. */
+export const MIN_JUNCTION_ANGLE_DEG: Sourced<number> = { value: 60, source: UNSOURCED };
+/** How far a turning bay reaches from the middle of the road, and how much road carries on past the middle of it. */
+export const TURNING_BAY_M = s(12, "Our own test: the smallest an 11.2m refuse lorry turns round in in three moves (src/lib/lorry). The approved bays at Slade Lane, Haverfordwest (23/0545/NM) measure about 13m and 12m");
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling entrance. Source: Approved Document B / common UK fire & rescue access convention. */
 export const MAX_FIRE_ACCESS_DISTANCE_M = s(45, "Approved Document B (fire safety) / common UK fire & rescue 45m hose-run convention");
@@ -128,7 +150,8 @@ export const NATIONAL_PLANNING_BASELINE: NationalPlanningBaseline = {
   backToBackM: BACK_TO_BACK_M,
   minGardenDepthM: MIN_GARDEN_DEPTH_M,
   roadWidthM: ROAD_WIDTH_M,
-  turningHeadDiameterM: TURNING_HEAD_DIAMETER_M,
+  pavementWidthM: PAVEMENT_WIDTH_M,
+  turningBayM: TURNING_BAY_M,
   maxFireAccessDistanceM: MAX_FIRE_ACCESS_DISTANCE_M,
   parkingSpacesPerUnit: PARKING_SPACES_PER_UNIT,
   parkingSpaceWidthM: PARKING_SPACE_WIDTH_M,

@@ -16,7 +16,8 @@
 // could override — they're how this specific engine turns a GIA number
 // into a footprint rectangle.
 
-import type { HouseTypeId } from "./types";
+import type { EngineInputs, HouseTypeId } from "./types";
+import { builtNearby } from "../rules/jurisdictions/builtNearby";
 import * as national from "../rules/jurisdictions/national";
 
 export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
@@ -32,6 +33,18 @@ export const NDSS_MIN_GIA_M2: Record<HouseTypeId, number> = {
   "4-bed-detached": national.NDSS_MIN_GIA_M2["4-bed-detached"].value,
   "5-bed-detached": national.NDSS_MIN_GIA_M2["5-bed-detached"].value,
 };
+
+/**
+ * Floor area each home is built at, m2.
+ * - Market homes: the middle size really built nearby, and never under the
+ *   smallest the space standard allows for that many bedrooms.
+ * - Social homes, and councils we hold no evidence for: the standard's
+ *   figure for the usual number of people (NDSS_MIN_GIA_M2).
+ */
+export function homeGiaM2(houseType: HouseTypeId, inputs: Pick<EngineInputs, "tenure" | "ndssMinGiaM2">, localAuthority: string): number {
+  const built = inputs.tenure === "social" ? undefined : builtNearby(localAuthority)?.medianGiaM2[houseType];
+  return inputs.ndssMinGiaM2?.[houseType] ?? (built ? Math.max(built, national.NDSS_SMALLEST_GIA_M2[houseType]) : NDSS_MIN_GIA_M2[houseType]);
+}
 
 /** Storeys assumed per house type, for footprint = GIA / storeys. Bungalow is single-storey by definition (confirmed from Fern Rise's own elevations); every other type is fixed at 2 for v0. */
 export const STOREYS: Record<HouseTypeId, number> = {
@@ -49,39 +62,61 @@ export const STOREYS: Record<HouseTypeId, number> = {
 };
 
 /**
- * Footprint depth, m, assumed per house type — a typical UK volume-
- * housebuilder plan depth for a house of this size. This is a
- * modelling assumption (footprint width is then derived as
- * footprint area ÷ this depth), not a published standard — flagged as
- * such rather than presented as a citation.
+ * Shape of a two-storey home, measured from the approved Slade Lane plans
+ * (house-type sheets at 1:100, and the 1:500 planning layout).
+ * External sizes, width x depth, against the floor area printed on the sheet:
  *
- * Bungalow depth is set at 8m, informed by (not equal to) Fern Rise's
- * real dimensioned plans, which show an overall building envelope of
- * roughly 14.2-14.35m wide x 8.3-9.4m deep INCLUDING the integral
- * garage. Since v0's footprint here represents only the habitable area
- * (NDSS minimum, garage excluded — see NDSS_MIN_GIA_M2's comment), 8m
- * is a deliberately slightly-shallower depth than the real overall
- * envelope, not a direct transcription of it.
+ *   Gainsborough 2-bed semi       4.8 x 8.0m    61.6 m2
+ *   4.2.1        2-bed semi       5.9 x 8.1m    82.3 m2
+ *   Lambourne    3-bed semi       5.6 x 8.7m    79.8 m2
+ *   Lambourne    3-bed detached   5.7 x 8.7m    79.8 m2
+ *   Lansdown     3-bed detached   6.0 x 8.7m    83.3 m2
+ *   5.3.1        3-bed semi       5.9 x 9.4m    92.0 m2
+ *   7.4.1        4-bed semi       6.4 x 10.7m  114.3 m2
+ *   7.4.1        4-bed detached   6.6 x 10.7m  114.3 m2
  *
- * Every form of a given bedroom count (terrace/semi/detached) shares the
- * same assumed depth — attachment form isn't modelled as changing plan
- * depth in v0, only width (derived from GIA/storeys/depth). 5-bed is a
- * new, slightly deeper assumption (10m) than 4-bed's 9m, same honest
- * "modelling assumption, not a citation" status as the rest.
+ * Both figures below are medians of those eight. Pond Bridge's approved
+ * layout agrees (rows of 4.6-5.2m wide, 8.0-8.9m deep), but doesn't say
+ * which home is which size. No approved plan we hold has a 5-bed, so its
+ * shape is carried over, not measured.
  */
-export const ASSUMED_FOOTPRINT_DEPTH_M: Record<HouseTypeId, number> = {
-  "2-bed-terrace": 7.5,
-  "2-bed-semi": 7.5,
-  "2-bed-detached": 7.5,
-  "3-bed-terrace": 8,
-  "3-bed-semi": 8,
-  "3-bed-detached": 8,
-  "3-bed-bungalow": 8,
-  "4-bed-terrace": 9,
-  "4-bed-semi": 9,
-  "4-bed-detached": 9,
-  "5-bed-detached": 10,
-};
+export const DEPTH_TO_WIDTH = 1.57;
+/** External footprint of both floors ÷ internal floor area: the walls. Same source as DEPTH_TO_WIDTH. */
+export const WALL_ALLOWANCE = 1.22;
+
+/**
+ * Bungalow depth, m. Informed by Fern Rise's approved plans (14.2-14.35m
+ * wide x 8.3-9.4m deep including the integral garage), which the resulting
+ * 13.4m market width already matches, so it is left as it was.
+ */
+export const BUNGALOW_DEPTH_M = 8;
+
+/** External width and depth of one home, m, for its type and internal floor area. */
+export function footprintM(houseType: HouseTypeId, giaM2: number): { widthM: number; depthM: number } {
+  if (STOREYS[houseType] === 1) return { widthM: giaM2 / BUNGALOW_DEPTH_M, depthM: BUNGALOW_DEPTH_M };
+  const widthM = Math.sqrt(((giaM2 / STOREYS[houseType]) * WALL_ALLOWANCE) / DEPTH_TO_WIDTH);
+  return { widthM, depthM: widthM * DEPTH_TO_WIDTH };
+}
+
+/**
+ * Outside size of a single garage, m. Councils commonly count one as a
+ * parking space only from 3.0m x 6.0m inside (e.g. Monmouthshire,
+ * Buckinghamshire, New Forest); 0.2m of wall each side makes 3.4m x 6.4m.
+ * The garages at Beaconing Fields (18/0503/PA) measure about 3.4m wide. Some
+ * councils ask for more: see garageInsideWidthM in their pack.
+ */
+export const GARAGE_INSIDE_WIDTH_M = 3;
+const GARAGE_WALL_M = 0.2;
+export const garageWidthM = (localInsideM: number | undefined) => (localInsideM ?? GARAGE_INSIDE_WIDTH_M) + 2 * GARAGE_WALL_M;
+export const GARAGE_DEPTH_M = 6.4;
+
+/** Homes that stand alone get a garage when garages are asked for; terraces and semis don't (the pattern at Beaconing Fields). */
+export const canHaveGarage = (houseType: HouseTypeId): boolean => MAX_BLOCK_UNITS[houseType] === 1;
+
+/** Internal floor area a footprint of this size really gives, m2: the reverse of footprintM. */
+export function internalAreaM2(houseType: HouseTypeId, footprintAreaM2: number): number {
+  return STOREYS[houseType] === 1 ? footprintAreaM2 : (footprintAreaM2 * STOREYS[houseType]) / WALL_ALLOWANCE;
+}
 
 /** Minimum distance between facing habitable-room windows on opposing plots. See national.ts for source. Editable via EngineInputs. */
 export const BACK_TO_BACK_M = national.BACK_TO_BACK_M.value;
@@ -99,8 +134,15 @@ export const PARKING_SPACE_DEPTH_M = national.PARKING_SPACE_DEPTH_M.value;
 /** Minimum carriageway width for a short access road serving housing. See national.ts for source. */
 export const ROAD_WIDTH_M = national.ROAD_WIDTH_M.value;
 
+/** Pavement width each side of a new road. See national.ts for source. */
+export const PAVEMENT_WIDTH_M = national.PAVEMENT_WIDTH_M.value;
+
 /** Turning head diameter for a dead-end road. See national.ts for source. */
-export const TURNING_HEAD_DIAMETER_M = national.TURNING_HEAD_DIAMETER_M.value;
+export const MIN_BEND_RADIUS_M = national.MIN_BEND_RADIUS_M.value;
+export const MAX_REVERSE_M = national.MAX_REVERSE_M.value;
+export const PAST_JUNCTION_M = national.PAST_JUNCTION_M.value;
+export const MIN_JUNCTION_ANGLE_DEG = national.MIN_JUNCTION_ANGLE_DEG.value;
+export const TURNING_BAY_M = national.TURNING_BAY_M.value;
 
 /** Maximum distance from a fire appliance's pumping position to a dwelling's entrance. See national.ts for source. */
 export const MAX_FIRE_ACCESS_DISTANCE_M = national.MAX_FIRE_ACCESS_DISTANCE_M.value;
@@ -215,3 +257,16 @@ export const MAX_BLOCK_UNITS: Record<HouseTypeId, number> = {
  */
 export const PROBE_STEP_M = 0.5;
 export const DRAFT_PROBE_STEP_M = 2;
+
+/**
+ * One proper green on schemes this size and up, taking this share of the
+ * site, and nowhere narrower than this. Modelling choices, NOT sourced
+ * standards: enough to hold the drainage basin and play space real schemes
+ * show (Sageston's basin alone is about 4% of its site). Replace with each
+ * council's own open space policy as its rules are added.
+ */
+export const GREEN_FROM_HOMES = 10;
+export const GREEN_SHARE = 0.05;
+export const MIN_GREEN_WIDTH_M = 10;
+/** A green must come this close to a pavement, so people can get to it. */
+export const GREEN_TO_STREET_M = 4;

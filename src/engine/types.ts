@@ -4,6 +4,9 @@
 // Must stay callable from a plain Node script (scripts/run-fixtures.ts)
 // and later from a Web Worker, unchanged.
 
+import type { Ground } from "./ground";
+import type { GroundRates } from "./levels";
+import type { DesignLabel, WorkedOut } from "./options";
 import type { MarketBand } from "../rules/jurisdictions/types";
 import type { SizeTier } from "./sizeTiers";
 
@@ -102,6 +105,14 @@ export type HouseTypeId =
 
 export interface EngineInputs {
   /**
+   * "likely": build the mix that has been built nearby
+   * (builtNearby.ts). "most" (the default): the council's evidence mix,
+   * which has no bungalows and so fits more homes. A mix picked by hand
+   * wins over both, and "likely" falls back to "most" where we hold no
+   * evidence (Metrics.mixFrom says which was used).
+   */
+  scheme?: "likely" | "most";
+  /**
    * Pro/advanced override: relative weight per REAL house type, e.g.
    * { "2-bed-terrace": 1, "3-bed-semi": 1, "4-bed-detached": 1 }. Missing
    * types default to 0. Takes priority over `sizeMix` when both are
@@ -116,29 +127,22 @@ export interface EngineInputs {
    * `mix` is also given.
    */
   sizeMix?: Partial<Record<SizeTier, number>>;
-  /** The single bungalow on/off switch — applies to the Medium (3-bed) tier only; see sizeTiers.ts BUNGALOW_TIER for why. Defaults to false. */
-  includeBungalows?: boolean;
+  /** Weight for bungalows beside the sizes in `sizeMix`, on the same scale. */
+  bungalows?: number;
+  /** A single garage beside every detached house and bungalow. Off unless asked for: of two approved schemes measured, one has them and one had them all taken out. */
+  garages?: boolean;
   /** Off-street parking spaces required per unit. Overrides rules.ts default. */
   parkingRatioPerUnit?: number;
   /** Minimum private garden depth in metres. Overrides rules.ts default. */
   minGardenDepthM?: number;
   /** Minimum distance between facing habitable room windows. Overrides rules.ts default. */
   backToBackM?: number;
-  /** Minimum NDSS GIA per house type, m². Overrides rules.ts defaults. */
+  /** Floor area per house type, m². Overrides rules.ts homeGiaM2. */
   ndssMinGiaM2?: Partial<Record<HouseTypeId, number>>;
   /**
-   * Scheme tenure — gates whether the resolved jurisdiction's
-   * typicalMarketSizeUpliftPercent is applied at all. "market" (the
-   * default when unset): the uplift applies, since it's sourced from
-   * market-sale schemes. "social": every house type is built at its
-   * bare NDSS minimum GIA regardless of the jurisdiction's uplift
-   * evidence — an RSL/affordable scheme typically builds at or close to
-   * the space-standard floor to manage cost, not above it; applying a
-   * market-scheme uplift here would be a real sourcing error, not just
-   * an approximation. Only set "social" when there's real evidence the
-   * scheme is RSL-led/100% affordable (e.g. the applicant is a
-   * registered social landlord) — never guessed from unit count or
-   * density alone.
+   * "market" (the default): homes the size really built nearby. "social":
+   * homes at the space standard's figure for the usual household. Only set
+   * "social" on real evidence, such as a housing association applicant.
    */
   tenure?: "market" | "social";
   /** Which council's local rules pack to resolve against (src/rules/jurisdictions). Defaults to "pembrokeshire" — the only pack implemented so far. Unknown/unset councils fall back to the national baseline alone. */
@@ -155,20 +159,53 @@ export interface EngineInputs {
    * warning rather than silently skipping the rule or guessing a tier.
    */
   settlementTier?: string;
-  /** £ per m² used to estimate open-market GDV, overriding the resolved jurisdiction's own sourced default for this market band. */
+  /** What homes sell for per m², as an average over all of them, in place of ours. */
   gdvPerSqm?: number;
+  /** What each kind of new home sells for per m² in this council (rules/soldPrices.ts), used in place of the price area. */
+  soldPerSqm?: Record<"detached" | "semi" | "terrace", number>;
+  /** How prices right where the site is compare with the council's, as a multiplier (rules/wherePrices.ts). Makes no difference to gdvPerSqm. */
+  priceHere?: number;
+  /** Share of homes sold as affordable, 0 to 100, overriding the council's own figure. */
+  affordablePercent?: number;
+  /** Target profit as a % of sales value, overriding the council's own figure. */
+  profitPercent?: number;
   /** £ per m² used to estimate build cost, overriding the resolved jurisdiction's own sourced default for this scheme-size band. */
   buildCostPerSqm?: number;
+  /** £ for each metre of new road with its pavements. Omit for ours (rules/roadRates.ts). */
+  roadCostPerM?: number;
+  /** The real ground. The search prefers roads that suit it, and puts the green low where that costs nothing. Omit for a flat site. */
+  ground?: Ground;
+  /** What the levels need (levels.ts), to be priced with the rest. Omit for none. */
+  groundworks?: { wallM2: number; cutM3: number; fillM3: number };
+  /** £ rates for them. Omit any for ours (rules/groundRates.ts). */
+  groundRates?: Partial<GroundRates>;
+  /** £ a home for anything the user knows of that the sums don’t cover. Omit for none. */
+  extraPerHome?: number;
+  /** The user's own rates for the smaller lines. Omit any for the council's. */
+  otherRates?: Partial<OtherRates>;
+  /** How many road designs to try, and for how long. Omit for the defaults. Scripts lift the time limit so a slow machine gets the same answer. */
+  effort?: {
+    tries: number;
+    timeBudgetMs: number;
+    /** Searches with different numbers look in different places, so several can run side by side. */
+    seed?: number;
+    /** And which of how many this is, so they share out the patterns every search starts with. */
+    part?: { nth: number; of: number };
+    /** Time counted in looks instead of on the clock, about one a millisecond, so a test gets the same answer on any machine. */
+    counted?: boolean;
+  };
+  /** Homes may face a road outside the site, each with its own drive. Omit = yes. The user says no where it's a main road, say. */
+  faceExistingRoad?: boolean;
+  /** Stretches of the red line with a road right against them (lib/roads/besideRoad.ts), each along one side of the boundary. Omit to take the whole side the entrance is on as having one. */
+  roadsOutside?: [BNGPoint, BNGPoint][];
+  /** Roads somebody has set, for a search to add to. It never moves or drops one of them. Without `roadEnd`. */
+  keep?: RoadPlan;
   /**
-   * Stability hint for interactive dragging: the previous call's chosen
-   * road-topology side ("double" | "single-left" | "single-right"), if
-   * known. When the current input is ambiguous between equally-valid
-   * topologies, the engine prefers whichever matches this hint, to avoid
-   * the whole layout flipping/reshuffling on a small pointer move. Purely
-   * a preference tie-breaker — a hard rule or a clearly better fit still
-   * wins over matching the hint. See generateLayout.ts's topology search.
+   * A design to carry on from, and the land it was made for. A quick preview
+   * keeps its roads, fitted to the land as it is now. A full search tries it
+   * alongside everything else and only moves off it for something clearly better.
    */
-  previousTopologyHint?: "double" | "single-left" | "single-right";
+  startFrom?: { plan: RoadPlan; boundary: BNGPolygon; entrance: BNGPoint; arrangement?: EngineOutput["arrangement"] };
   /**
    * "full" (default): search every candidate position at the normal
    * 0.5m step, trying every house type's fallback cascade at each one —
@@ -203,15 +240,47 @@ export interface EngineInputs {
    * all — identical behaviour to before this field existed.
    */
   restrictions?: Restriction[];
+  /** A second place a road comes in, on the boundary. With no roads placed by hand, the engine uses it only if that gives a better layout. */
+  secondEntrance?: BNGPoint;
+  /** Places a real road meets the red line, where a second way in could go. The engine picks one, or none. It never makes one up. */
+  otherWaysIn?: BNGPoint[];
   /**
    * The far end of a road the user has placed by hand: one straight road
-   * from the entrance to exactly this point, turning circle included.
+   * from the entrance to exactly this point, turning bay included.
    * The engine never moves it. If the position breaks a rule, the result
    * has no homes, the road as placed, and a plain reason
    * (Metrics.zeroHomesCause "road-breaks-rule"). Omit to let the engine
    * choose the road.
    */
   roadEnd?: BNGPoint;
+  /** Only with roadEnd: a point the middle of the main road bends through. Omit for a straight road. */
+  roadBend?: BNGPoint;
+  /** Only with roadEnd: side roads the user added. The engine never adds, moves or drops one. */
+  sideRoads?: SideRoad[];
+}
+
+/** A side road: a dead end at `end`, or a way through to another road. */
+export interface SideRoad {
+  /** The road it leaves: 0 = the main road, n = the nth side road, always an earlier one. SECOND_ENTRANCE (-1) = none: it comes in from outside at EngineInputs.secondEntrance. */
+  from: number;
+  /** How far along that road it leaves, 0 to 1. */
+  at: number;
+  /** Where it stops. When it `joins` another road, that road decides, and this is only where that came to. */
+  end: BNGPoint;
+  /** A point the middle of the road bends through; none = straight. */
+  bend?: BNGPoint;
+  /** The road its far end runs into, and how far along that is, 0 to 1. Never one that leaves this road, directly or by way of others. */
+  joins?: { road: number; at: number };
+}
+
+/** Roads exactly as EngineInputs takes them, so a design can be handed straight back to be dragged or shared. */
+export type RoadPlan = Required<Pick<EngineInputs, "roadEnd">> & Pick<EngineInputs, "roadBend" | "sideRoads" | "secondEntrance">;
+
+/** One of the engine's own road designs. */
+export interface DesignOption extends WorkedOut {
+  label: DesignLabel;
+  /** Null for no new road: every home on the one outside. */
+  plan: RoadPlan | null;
 }
 
 export interface PlacedPlot {
@@ -221,6 +290,8 @@ export interface PlacedPlot {
   plotBng: BNGPolygon;
   /** House footprint, BNG polygon. */
   footprintBng: BNGPolygon;
+  /** Garage beside the house, when it has one. */
+  garageBng?: BNGPolygon;
   /** Private garden area, BNG polygon, or null if none could be fitted. */
   gardenBng: BNGPolygon | null;
   /** Gross internal area, m². */
@@ -237,14 +308,55 @@ export interface RoadSegment {
   id: string;
   centerlineBng: BNGPoint[];
   widthM: number;
+  /** Pavement along each side of the road, m. */
+  pavementWidthM: number;
+  /** This is the hand-placed road that breaks a rule (see Metrics.zeroHomesReason). */
+  broken?: boolean;
 }
 
 export interface LayoutResult {
   plots: PlacedPlot[];
   roads: RoadSegment[];
   parkingSpacesBng: BNGPoint[];
-  /** The turning circle's square at the end of a single straight road. Absent for other road shapes. */
-  turningHeadBng?: BNGPolygon;
+  /** The turning bay at each dead end that needs one. Its first two corners are on the middle of the road: see turningBay.ts. */
+  turningHeadsBng?: BNGPolygon[];
+  /** Land kept as open space on purpose: the green first, then any plots given up for it. */
+  greensBng?: BNGPolygon[];
+}
+
+/** The rates behind the smaller lines of the appraisal. A share is a %, the rest are £ a home. */
+export interface OtherRates {
+  /** Drives, gardens, fences and connections. */
+  plotWorksPerHome: number;
+  drainagePerHome: number;
+  s106PerHome: number;
+  /** Community Infrastructure Levy, for each m² of home for sale. */
+  cilPerSqm: number;
+  /** Of building costs. */
+  designFeesPercent: number;
+  /** Of building, roads and outside works. */
+  contingencyPercent: number;
+  /** Of open-market sales. */
+  marketingPercent: number;
+  legalPerHome: number;
+  /** A year's interest on the costs. */
+  financePercent: number;
+  /** Of the land price. */
+  landFeesPercent: number;
+}
+
+/** One line of the appraisal, from sales value down to land. */
+export interface CostLine {
+  id: "build" | "roads" | "externals" | "walls" | "earth" | "away" | "drainage" | "s106" | "cil" | "extra" | "fees" | "marketing" | "legal" | "land-fees" | "contingency" | "finance" | "profit";
+  label: string;
+  /** Always quantity × rate, or that many % of it. */
+  amount: number;
+  /** For a share, the £ it's a share of. */
+  quantity: number;
+  per: "m²" | "m" | "m³" | "home" | "%";
+  rate: number;
+  /** What a share is a share of, in words. */
+  of?: string;
 }
 
 export interface Metrics {
@@ -256,10 +368,22 @@ export interface Metrics {
   grossDensityDph: number;
   totalGiaM2: number;
   gdv: number;
+  /** The part of gdv that comes from affordable homes. */
+  affordableValue: number;
   buildCost: number;
   /** Target developer profit deducted in arriving at residualLandValue (not a cash cost line, but shown for transparency). */
   developerProfit: number;
   residualLandValue: number;
+  /** Everything taken off the sales value to get to residualLandValue. They add up exactly. */
+  costLines: CostLine[];
+  /** What one home of each type on the layout sells for. */
+  priceEach: Partial<Record<HouseTypeId, number>>;
+  /** Every price, rate and share this appraisal really used. */
+  assumptions: { salesPerSqm: number; buildPerSqm: number; affordablePercent: number; profitPercent: number; roadPerM: number; extraPerHome: number } & GroundRates & OtherRates;
+  /** What the land has to be worth before an owner would sell, from the council's own evidence. Null without local evidence. */
+  landValueNeeded: number | null;
+  /** The council's own test: the target profit is met and what's left for the land is enough for the owner to sell. Null when there are no homes or no local evidence. */
+  viable: boolean | null;
   /** Number of the totalUnits notionally treated as affordable, per the resolved jurisdiction's affordable-housing-% table. Note: v0's layout doesn't tag any specific physical plot as "affordable" — this is a financial overlay on the whole scheme, not a per-plot flag. */
   affordableUnits: number;
   /** The % actually used (0 if the resolved table had no on-site figure for this band/size, e.g. because the source says "off-site contribution" instead — see jurisdiction pack comments). */
@@ -272,23 +396,8 @@ export interface Metrics {
   affordableValueOverstated: boolean;
   /** residualLandValue is always a simplified, single-point calculation (no real cash-flow model) — present so the UI doesn't need to hardcode that fact; always true in v0. */
   residualLandValueIndicative: true;
-  /**
-   * Which road/plot topology this call actually used. Feed back as the
-   * NEXT call's EngineInputs.previousTopologyHint during interactive
-   * dragging, to reduce flip-flopping between single-left/single-right
-   * when the site is near the double-loaded/single-sided boundary.
-   * "frontage-ribbon": no NEW estate road at all — plots front directly
-   * onto the existing boundary edge the entrance sits on, tried as a
-   * fallback whenever the estate-road topologies (double/single-left/
-   * single-right) place zero homes. See generateLayout.ts's
-   * tryFrontageRibbon for when this applies and why.
-   * "branching-spurs": a central spine road with spur cul-de-sacs
-   * branching off it, each ending in its own turning head — tried
-   * ALONGSIDE the ribbon and frontage-ribbon topologies (not just as a
-   * last-resort fallback), and used whenever it places more homes than
-   * either. See generateLayout.ts's tryBranchingSpurs.
-   */
-  topologyUsed: "double" | "single-left" | "single-right" | "frontage-ribbon" | "branching-spurs" | "none";
+  /** "roads": homes along new roads. "frontage-ribbon": homes straight onto the road that's already there, no new road. */
+  topologyUsed: "roads" | "frontage-ribbon" | "none";
   /**
    * Set WHENEVER totalUnits === 0 — a plain-English, one-line reason this
    * boundary/entrance placed nothing, in the exact style "Frontage is 9m:
@@ -306,6 +415,8 @@ export interface Metrics {
    * Null whenever zeroHomesReason is null.
    */
   zeroHomesCause: "boundary-too-complex" | "turning-head-no-fit" | "frontage-too-narrow" | "area-too-small" | "restriction-blocks-road" | "mix-does-not-fit" | "road-breaks-rule" | "no-homes-along-road" | null;
+  /** Whose mix this is: picked by hand, built nearby, the council's evidence, or none of those (an equal split). */
+  mixFrom: "picked" | "nearby" | "council" | "none";
   /**
    * One plain-English sentence or two whenever the chosen mix doesn't
    * fully fit, e.g. "Only 7 of your bungalows fit." The engine never
@@ -350,4 +461,12 @@ export interface EngineOutput {
   layout: LayoutResult;
   metrics: Metrics;
   compliance: ComplianceCheck[];
+  /** The roads this layout was built on, ready to be taken over by hand. Absent when there are none. */
+  plan?: RoadPlan;
+  /** The engine's best designs, the one shown first. Absent when the roads were placed by hand. */
+  options?: DesignOption[];
+  /** What the search ranks designs by. Only comparable between designs for the same land and mix. */
+  score?: number;
+  /** How the roads were filled, so a preview can fill them the same way. */
+  arrangement?: { sideRoadsFirst: boolean; heads: number[]; bungalowsAt?: number };
 }

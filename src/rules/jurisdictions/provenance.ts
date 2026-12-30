@@ -4,7 +4,17 @@
 // source citation to reveal on click. Pure data — no React/DOM — so it's
 // safe to import from either a server or client component.
 
-import { classifySource, type SchemeSizeBand, type MarketBand } from "./types";
+import { affordableShareFor } from "../../engine/appraisal";
+import { homeGiaM2 } from "../../engine/rules";
+import { COUNCIL_ASKS } from "../councilAsks";
+import { builtNearby } from "./builtNearby";
+import { plotWorksPerHome, ROAD_PER_M, ROAD_RATE_SOURCE, USUAL_ROAD_M_PER_HOME } from "../roadRates";
+import { SOLD_PRICE_SOURCE, type SoldPrices } from "../soldPrices";
+import { buildCostOf } from "../buildCost";
+import { BUILD_COST_RISE_SOURCE, ROAD_COST_RISE_SOURCE } from "../today";
+import { WHERE_TO } from "../wherePrices";
+import { AREA_PRICE_RISE_SOURCE, areaSalesPerSqm } from "./priceAreas";
+import { classifySource, schemeSizeBandForUnits, type MarketBand } from "./types";
 import type { ResolvedJurisdiction } from "./index";
 
 export interface ProvenanceEntry {
@@ -13,54 +23,76 @@ export interface ProvenanceEntry {
   valueDisplay: string;
   classification: ReturnType<typeof classifySource>;
   source: string;
+  /** How a figure from an older source was brought up to date. */
+  updated?: string;
 }
 
 export function appraisalProvenance(
   jurisdiction: ResolvedJurisdiction,
-  schemeSizeBand: SchemeSizeBand,
-  marketBand: MarketBand
+  homes: number,
+  marketBand: MarketBand,
+  /** Set outside the councils whose own prices we hold. */
+  sold: SoldPrices | null = null,
+  /** How prices right here compare with those, as a multiplier. */
+  here = 1
 ): ProvenanceEntry[] {
   const local = jurisdiction.localAppraisal;
   const national = jurisdiction.nationalAppraisal;
   const entries: ProvenanceEntry[] = [];
 
-  const push = (id: string, label: string, valueDisplay: string, source: string) => {
-    entries.push({ id, label, valueDisplay, classification: classifySource(source), source });
+  const push = (id: string, label: string, valueDisplay: string, source: string, updated?: string) => {
+    entries.push({ id, label, valueDisplay, classification: classifySource(source), source, ...(updated && { updated }) });
   };
 
   if (local) {
-    const sizeRow = local.bySchemeSize[schemeSizeBand];
-    const bandRow = local.byMarketBand[marketBand];
-    push("sales-price", "Open-market sales price", `£${bandRow.salesPricePerSqm.value.toLocaleString()}/m²`, bandRow.salesPricePerSqm.source);
-    push("land-value", "Benchmark land value", `£${bandRow.landValuePerNetAcre.value.toLocaleString()}/net acre`, bandRow.landValuePerNetAcre.source);
-    push("build-cost", "Build cost", `£${sizeRow.buildCostPerSqm.value.toLocaleString()}/m²`, sizeRow.buildCostPerSqm.source);
-    push("design-fees", "Design fees", `${sizeRow.designFeesPercent.value}% of build cost`, sizeRow.designFeesPercent.source);
-    push("finance-rate", "Finance rate", `${sizeRow.financeRatePercentPA.value}% p.a.`, sizeRow.financeRatePercentPA.source);
-    push("profit", "Developer profit target", `${sizeRow.developerProfitPercentGDV.value}% of GDV`, sizeRow.developerProfitPercentGDV.source);
-    push("external-works", "External works", `£${sizeRow.externalWorksPerDwelling.value.toLocaleString()}/dwelling`, sizeRow.externalWorksPerDwelling.source);
-    push("s106", "s.106 contribution", `£${sizeRow.s106PerDwelling.value.toLocaleString()}/dwelling`, sizeRow.s106PerDwelling.source);
-    push("suds", "SuDS allowance", `£${local.sudsPerDwelling.value.toLocaleString()}/dwelling`, local.sudsPerDwelling.source);
+    const sizeRow = local.bySchemeSize[schemeSizeBandForUnits(homes)];
+    const bandRow = local.byMarketBand?.[marketBand];
+    if (sold) push("sales-price", "Homes sell for", `£${Math.round(sold.perM2.detached).toLocaleString()}/m² detached, £${Math.round(sold.perM2.semi).toLocaleString()} semi, £${Math.round(sold.perM2.terrace).toLocaleString()} terraced`, SOLD_PRICE_SOURCE);
+    else if (bandRow) push("sales-price", "Homes sell for", `£${areaSalesPerSqm(bandRow).toLocaleString()}/m²`, `£${bandRow.salesPricePerSqm.value.toLocaleString()} in ${bandRow.salesPricePerSqm.source}`, AREA_PRICE_RISE_SOURCE);
+    if (here !== 1) push("price-here", "Where in the council", `${here > 1 ? "+" : "−"}${Math.abs(Math.round((here - 1) * 100))}%`, `HM Land Registry sales to ${WHERE_TO}, by postcode sector`);
+    push("price-size", "Bigger homes sell for less per m²", "14% less at twice the size", "71 groups of new homes sold on the same estates, 2017 to 2026 (HM Land Registry sales, energy certificate floor areas)");
+    const land = bandRow?.landValuePerNetAcre ?? local.landValuePerNetAcre;
+    if (land) push("land-value", "What a landowner needs", `£${land.value.toLocaleString()} a net acre`, land.source);
+    const build = buildCostOf(local, homes);
+    push("build-cost", "Building costs", `£${build.value.toLocaleString()}/m²`, build.source, build.updated);
+    push("design-fees", "Design and professional fees", `${sizeRow.designFeesPercent.value}% of building costs`, sizeRow.designFeesPercent.source);
+    push("finance-rate", "Finance", `${sizeRow.financeRatePercentPA.value}% a year`, sizeRow.financeRatePercentPA.source);
+    push("profit", "Target profit", `${sizeRow.developerProfitPercentGDV.value}% of ${local.affordableProfitPercent ? "open-market sales" : "sales"}`, sizeRow.developerProfitPercentGDV.source);
+    if (local.affordableProfitPercent) push("affordable-profit", "Profit on affordable homes", `${local.affordableProfitPercent.value}%`, local.affordableProfitPercent.source);
+    push("roads", "New roads", `£${ROAD_PER_M.toLocaleString()} a metre`, ROAD_RATE_SOURCE, ROAD_COST_RISE_SOURCE);
+    push(
+      "external-works",
+      "Drives, gardens and connections",
+      `£${Math.round(plotWorksPerHome(sizeRow.externalWorksPerDwelling.value)).toLocaleString()} a home`,
+      `Approximated: £${sizeRow.externalWorksPerDwelling.value.toLocaleString()} a home for all external works, less a usual ${USUAL_ROAD_M_PER_HOME} m of road, which is priced off the layout instead. ${sizeRow.externalWorksPerDwelling.source}`,
+      BUILD_COST_RISE_SOURCE
+    );
+    push("s106", "Section 106 contributions", `£${sizeRow.s106PerDwelling.value.toLocaleString()} a home`, sizeRow.s106PerDwelling.source);
+    if (local.cilPerSqm && local.cilPerSqm.value > 0) push("cil", "Community Infrastructure Levy", `£${local.cilPerSqm.value}/m² of open-market homes`, local.cilPerSqm.source);
+    push("suds", "Sustainable drainage", `£${local.sudsPerDwelling.value.toLocaleString()} a home`, local.sudsPerDwelling.source);
     push("contingency", "Contingency", `${local.contingencyPercent.value}%`, local.contingencyPercent.source);
-    push("legal", "Legal costs", `£${local.legalCostPerDwelling.value.toLocaleString()}/dwelling`, local.legalCostPerDwelling.source);
+    push("legal", "Legal costs", `£${local.legalCostPerDwelling.value.toLocaleString()} a home`, local.legalCostPerDwelling.source);
     push(
       "marketing",
-      "Marketing & sale costs",
-      `${local.marketingPercentUnder20Units.value}% (<20 units) / ${local.marketingPercent20PlusUnits.value}% (20+ units)`,
+      "Marketing and selling",
+      local.marketingPercentUnder20Units.value === local.marketingPercent20PlusUnits.value ? `${local.marketingPercent20PlusUnits.value}%` : `${local.marketingPercentUnder20Units.value}% under 20 homes, ${local.marketingPercent20PlusUnits.value}% from 20`,
       local.marketingPercentUnder20Units.source
     );
-    push("land-fees", "Land acquisition fees", `${local.landAcquisitionFeesPercent.value}% + LTT`, local.landAcquisitionFeesPercent.source);
+    push("land-fees", "Fees on buying the land", `${local.landAcquisitionFeesPercent.value}% of price`, local.landAcquisitionFeesPercent.source);
     push(
-      "market-size-uplift",
-      "Typical market size above NDSS minimum",
-      `+${local.typicalMarketSizeUpliftPercent.value}%`,
-      local.typicalMarketSizeUpliftPercent.source
+      "home-sizes",
+      "Home sizes",
+      `3-bed semi ${homeGiaM2("3-bed-semi", {}, jurisdiction.localAuthority)} m²`,
+      builtNearby(jurisdiction.localAuthority)?.source ?? "Nationally Described Space Standard"
     );
-    push("bungalow-premium", "Bungalow sales premium", `+${local.bungalowSalesPremiumPercent.value}%`, local.bungalowSalesPremiumPercent.source);
-    push("small-site-premium", "Small-site sales premium (≤10 units)", `+${local.smallSitePremiumPercent.value}%`, local.smallSitePremiumPercent.source);
+    if (!sold) {
+      push("bungalow-premium", "Bungalows sell for", `${local.bungalowSalesPremiumPercent.value}% more`, local.bungalowSalesPremiumPercent.source);
+      push("small-site-premium", "Sites of 10 homes or fewer sell for", `${local.smallSitePremiumPercent.value}% more`, local.smallSitePremiumPercent.source);
+    }
     push(
       "social-rent-transfer",
-      "Social-rent transfer value",
-      `${local.socialRentTransferValuePercentOfAcg.value}% of ACG${local.acgApproximatedAsOmv ? " (ACG approximated as OMV — see flag)" : ""}`,
+      "Social rented homes are worth",
+      `${local.socialRentTransferValuePercentOfAcg.value}% of market value`,
       // The 55% split itself is sourced (FVR §5.11), but what "ACG" MEANS
       // here is approximated (ACG≈OMV) — surface the approximation text
       // so classifySource's "approximat" check actually fires, and so
@@ -69,19 +101,20 @@ export function appraisalProvenance(
         ? `${local.socialRentTransferValuePercentOfAcg.source}. ${local.acgApproximationNote.value}`
         : local.socialRentTransferValuePercentOfAcg.source
     );
-    push("intermediate-transfer", "Intermediate transfer value", `${local.intermediateTransferValuePercentOfOmv.value}% of OMV`, local.intermediateTransferValuePercentOfOmv.source);
+    push("intermediate-transfer", "Part-ownership homes are worth", `${local.intermediateTransferValuePercentOfOmv.value}% of market value`, local.intermediateTransferValuePercentOfOmv.source);
     push(
       "tenure-split",
-      "Tenure split (social rent / intermediate)",
-      `${local.tenureSplitSocialRentPercent.value}% / ${local.tenureSplitIntermediatePercent.value}%`,
+      "Affordable homes: social rent, part-ownership",
+      `${local.tenureSplitSocialRentPercent.value}%, ${local.tenureSplitIntermediatePercent.value}%`,
       local.tenureSplitSocialRentPercent.source
     );
-    const affordableEntry = local.affordableHousingPercent[marketBand]?.[schemeSizeBand];
+    const affordableEntry = affordableShareFor(local, marketBand, homes);
+    const asks = COUNCIL_ASKS[jurisdiction.localAuthority]?.asks;
     push(
       "affordable-percent",
-      "Affordable housing % on-site",
-      affordableEntry ? `${affordableEntry.value}%` : "0% (off-site contribution expected instead — see README)",
-      affordableEntry?.source ?? "FVR §1.6/§4.21/§7.3 — sites under 10 dwellings generally make an off-site contribution instead of an on-site %"
+      "Affordable homes on site",
+      asks && asks.length > 1 ? asks.map((a) => `${a.steps[a.steps.length - 1][1]}% ${a.where}`).join(", ") : affordableEntry ? `${affordableEntry.value}%` : "None: a payment instead",
+      COUNCIL_ASKS[jurisdiction.localAuthority]?.source ?? affordableEntry?.source ?? "FVR §1.6/§4.21/§7.3 — sites under 10 dwellings generally make an off-site contribution instead of an on-site %"
     );
   } else {
     push("sales-price", "Open-market sales price", `£${national.salesPricePerSqmPlaceholder.value.toLocaleString()}/m²`, national.salesPricePerSqmPlaceholder.source);
@@ -102,17 +135,17 @@ export function planningProvenance(jurisdiction: ResolvedJurisdiction): Provenan
   };
 
   const np = jurisdiction.nationalPlanning;
-  push("back-to-back", "Back-to-back distance", `${np.backToBackM.value}m`, np.backToBackM.source);
-  push("garden-depth", "Minimum garden depth", `${np.minGardenDepthM.value}m`, np.minGardenDepthM.source);
+  push("back-to-back", "Between backs of homes", `${np.backToBackM.value}m`, np.backToBackM.source);
+  push("garden-depth", "Garden depth, at least", `${np.minGardenDepthM.value}m`, np.minGardenDepthM.source);
   push("road-width", "Road width", `${np.roadWidthM.value}m`, np.roadWidthM.source);
-  push("turning-head", "Turning head diameter", `${np.turningHeadDiameterM.value}m`, np.turningHeadDiameterM.source);
-  push("fire-access", "Fire/refuse access distance", `${np.maxFireAccessDistanceM.value}m`, np.maxFireAccessDistanceM.source);
-  push("parking", "Parking spaces per unit", `${np.parkingSpacesPerUnit.value}`, np.parkingSpacesPerUnit.source);
+  push("turning-head", "Turning bay", `${np.turningBayM.value}m from the middle of the road`, np.turningBayM.source);
+  push("fire-access", "Fire engine reach", `${np.maxFireAccessDistanceM.value}m`, np.maxFireAccessDistanceM.source);
+  push("parking", "Parking spaces a home", `${np.parkingSpacesPerUnit.value}`, np.parkingSpacesPerUnit.source);
 
   if (jurisdiction.localPlanning) {
     const lp = jurisdiction.localPlanning;
     for (const [tier, d] of Object.entries(lp.minGrossDensityDphByTier)) {
-      push(`density-${tier}`, `Min gross density (${tier})`, `${d.value} dph`, d.source);
+      push(`density-${tier}`, `Homes per hectare, at least (${tier === "other" ? "outside towns" : tier})`, `${d.value}`, d.source);
     }
     if (lp.emergingMinGrossDensityDphByTier) {
       for (const [tier, d] of Object.entries(lp.emergingMinGrossDensityDphByTier)) {
@@ -120,6 +153,7 @@ export function planningProvenance(jurisdiction: ResolvedJurisdiction): Provenan
       }
     }
     push("lifetime-homes", "Lifetime Homes %", `${lp.lifetimeHomesPercent.value}% on sites of ${lp.lifetimeHomesAppliesAboveUnits.value}+ units`, lp.lifetimeHomesPercent.source);
+    if (lp.garageInsideWidthM) push("garage-width", "Width inside a single garage", `${lp.garageInsideWidthM.value}m`, lp.garageInsideWidthM.source);
     push("ndss-status", "NDSS status locally", lp.ndssStatus.value, lp.ndssStatus.source);
     push("plan-status", "Local plan status", lp.planStatus.value, lp.planStatus.source);
   }

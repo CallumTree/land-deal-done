@@ -131,10 +131,10 @@ of plots — the unit count and site haven't changed between those.
 9 detached 3-bed bungalows with garages, Fern Rise, Honeyborough Road,
 Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
 
-- **Informed, not a hold-out (`informed: true`):** the 25% market-size
-  uplift in `pembrokeshire.ts` and the 86m² bungalow size both came from
-  this scheme's own floor plans. All nine plans measured together support
-  about 17%, not 25% (see that file's note).
+- **Informed, not a hold-out (`informed: true`):** its floor plans once
+  set the size of every home (25% above the space standard, since dropped
+  for real sizes from energy certificates) and still inform the bungalow
+  depth.
 - **Unit count (9):** confirmed three independent ways in the source
   documents — the decision notice's own title ("9 No. Residential
   Bungalows & Garages"), the 2004 application form's plot list (Plots
@@ -163,9 +163,10 @@ Neyland, Pembrokeshire. Ref 04/0235/PA, decided 17/08/2004.
   the road enters square, as on the plan. No document states a site area
   to check against, and the location plan's hand-drawn outline is wider
   (roughly 79 x 62m), so treat the exact shape as good, not certain.
-- **Position: approximate.** Centred where the earlier OS-checked trace
-  sat, not re-checked against OS mapping. This doesn't affect the
-  engine's count.
+- **Position: fitted to OS roads (2026-12-25).** The approved cul-de-sac
+  was built, so OS holds its shape. The site was moved 46m south to put
+  its entrance where that road leaves the estate road. Until then the
+  entrance sat 21m short of the main road.
 - **Approved plans:** condition 2 of the decision substitutes amended
   plans received 2 August 2004. Those replace Plot 16's house (now with
   a detached garage) and re-issue Plot 24.
@@ -446,6 +447,14 @@ endpoint-first turning-head fix (`605317c`), so it is not a hold-out. Source doc
   sites" finding.
 
 ### slade-lane-haverfordwest
+
+**Corrected 22 Dec 2026.** Two tracing errors, both checked against the approved
+drawing: (1) the hedge between Phase 1A and 1B ran right through to the southern
+boundary, which cut off everything east of it, though the real main road passes
+below its southern end; (2) two zero-width spikes in the boundary followed other
+red lines leading off the site. Scores for this site from before that date are
+not comparable. Still not modelled: the second, wider hedge and the mature ash
+tree in Phase 1A, so the engine has a little more land than the architect did.
 
 115 dwellings (105 houses/bungalows + 10 one-bed walk-up flats), Phase 1,
 Land at Slade Lane, Haverfordwest, Pembrokeshire (SA61 2UR). Source

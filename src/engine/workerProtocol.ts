@@ -1,22 +1,23 @@
-// Message protocol between the main thread and the engine's Web Worker.
-// Pure data types only — no DOM/Worker globals referenced here, so this
-// file can be imported from both the main thread (React hooks) and the
-// worker entry point itself without pulling in "webworker" lib types on
-// the main-thread side.
+// What the page and the engine's workers say to each other. Plain data only,
+// so both sides can import it.
 
-import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput } from "./types";
-import type { OptimizerResult } from "./optimizer";
 import type { EntranceSuggestion } from "./autoEntrance";
+import type { Enough } from "./designer";
+import type { Scouted } from "./generateLayout";
+import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, RoadPlan } from "./types";
 
-export type WorkerRequestMessage =
-  | { kind: "layout"; requestId: string; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs }
-  | { kind: "optimize"; requestId: string; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs; timeBudgetMs?: number }
-  | { kind: "suggestEntrance"; requestId: string; boundary: BNGPolygon; inputs: EngineInputs; maxCandidates?: number };
+export type EngineAsk =
+  | { kind: "layout"; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs }
+  /** Look for good roads on this site, or polish the best that any worker has found on the one it has. */
+  | { kind: "look"; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs; most: Enough; start: RoadPlan | null }
+  | { kind: "polish"; most: Enough; best: RoadPlan[] }
+  /** Work these roads out in full. */
+  | { kind: "finish"; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs; plans: RoadPlan[] }
+  | { kind: "entrance"; boundary: BNGPolygon; inputs: EngineInputs; places?: BNGPoint[] };
 
-export type WorkerResponseMessage =
-  | { kind: "layout"; requestId: string; ok: true; output: EngineOutput }
-  | { kind: "layout"; requestId: string; ok: false; error: string }
-  | { kind: "optimize"; requestId: string; ok: true; result: OptimizerResult }
-  | { kind: "optimize"; requestId: string; ok: false; error: string }
-  | { kind: "suggestEntrance"; requestId: string; ok: true; result: EntranceSuggestion }
-  | { kind: "suggestEntrance"; requestId: string; ok: false; error: string };
+/** Every message has a number and its answer has the same one, so an answer nobody wants any more is easy to spot. No `ask`: stop looking. */
+export interface EngineMessage {
+  id: number;
+  ask: EngineAsk | null;
+}
+export type EngineAnswer = { id: number } & ({ ok: true; result: EngineOutput | EntranceSuggestion | Scouted } | { ok: false; error: string });

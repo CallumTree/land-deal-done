@@ -1,7 +1,6 @@
 {
   "id": "slade-lane-haverfordwest",
   "description": "Real LPA-approved scheme, Phase 1, Land at Slade Lane, Haverfordwest, Pembrokeshire (SA61 2UR). This folder covers a Non-Material Amendment (23/0640/NM, decided 15-Dec-2023) to the Reserved Matters consent (18/1040/PA, decided 26/07/2019) for 115 dwellings -- 105 houses/bungalows + 10 one-bed walk-up flats -- under outline consent 16/0388/PA (729 dwellings total development across all phases) as varied by 16/0858/PA. Informed: its road network has since been studied to guide engine work, so it is not a hold-out.",
-  "category": "stress_test_known_to_exceed_v0_topology",
   "boundaryBng": [
     [
       194433.1,
@@ -10,10 +9,6 @@
     [
       194369.9,
       216193.0
-    ],
-    [
-      194354.1,
-      216234.1
     ],
     [
       194369.2,
@@ -94,10 +89,6 @@
     [
       194413.3,
       216020.7
-    ],
-    [
-      194515.1,
-      216061.6
     ],
     [
       194467.0,
@@ -252,23 +243,23 @@
         "hardness": "hard",
         "reason": "policy",
         "bars": "everything",
-        "source": "NM-Planning Application Amendments-24112023.pdf (PROPOSED NMA PLANNING LAYOUT, SLAD/15/04/02 Rev C) -- an unlabelled hedge/hatch-bordered corridor (~4m wide, approximated as a straight rectangle between its visible north and south ends) running the depth of the site between the Phase 1A/Phase 1B sub-phase boundary; two parallel grey lines run along its centre (possibly a drainage run, not confirmed by any text label in the files reviewed). No plot is shown built across it in the approved layout.",
+        "source": "NM-Planning Application Amendments-24112023.pdf (PROPOSED NMA PLANNING LAYOUT, SLAD/15/04/02 Rev C) -- retained hedge, about 4m wide, between Phase 1A and 1B. Re-measured 22 Dec 2026 off a 200dpi render (15.75 px/m): it stops about 18m short of the southern boundary, where the main road passes below it. The earlier trace ran it to the boundary at the wrong angle, which cut the eastern part of the site off from the entrance.",
         "polygon": [
           [
-            194349.7,
-            216186.6
+            194330.2,
+            216182.7
           ],
           [
-            194353.7,
-            216186.3
+            194359.1,
+            216108.4
           ],
           [
-            194347.0,
-            216075.2
+            194355.3,
+            216107.0
           ],
           [
-            194343.0,
-            216075.4
+            194326.4,
+            216181.3
           ]
         ]
       }

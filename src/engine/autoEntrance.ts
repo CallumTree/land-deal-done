@@ -1,18 +1,6 @@
-// Auto-entrance: when the user hasn't dragged/tapped an entrance of
-// their own, suggests one by trying a spread of candidate points along
-// the boundary's own edges and picking the best by the SAME objective
-// the mix optimiser already uses (optimizer.ts) — compliant first, then
-// highest residual land value. Pure engine code, no DOM — lives beside
-// generateLayout.ts/optimizer.ts for the same reason: it's meant to run
-// on the worker, not the main thread.
-//
-// "Prefer edges adjacent to a road, otherwise all edges" (the brief):
-// this engine has no road-network/frontage data source at all right now
-// — nothing in src/ resolves which boundary edge, if any, fronts a real
-// road — so there is nothing to prefer BY, and this tries every edge
-// uniformly. Said plainly rather than quietly pretending a preference
-// exists: add road-adjacency weighting here the day that data source is
-// actually wired in, not before.
+// Where should the road come in, when nobody has said? Tries the places where
+// a real road meets the red line, or all round the edge when we can't see the
+// roads, then looks harder at the ones that give the best layouts.
 
 import { generateLayout } from "./generateLayout";
 import * as geo from "./geometry";
@@ -26,13 +14,11 @@ export interface EntranceSuggestion {
 /** Target spacing between candidate entrance points along an edge — "every 5-10m" per the brief; 8m splits that range. */
 const CANDIDATE_SPACING_M = 8;
 
-/** Default candidate budget when the caller doesn't say — draft (live drag) stays cheap; full (idle) searches more thoroughly. Caching note: this only runs from an effect gated on boundary/inputs actually changing (see useAutoEntrance.ts) — there is no redundant re-search to cache against beyond what that dependency-gating already gives for free, so no separate memo layer is added here. */
-const DEFAULT_MAX_CANDIDATES_DRAFT = 8;
-const DEFAULT_MAX_CANDIDATES_FULL = 24;
-
-/** Soft wall-clock budget, mirroring optimizer.ts's own timeBudgetMs pattern — stops trying further candidates once exceeded rather than let one pathological boundary make the whole suggestion open-ended, but always returns the best candidate found so far, never nothing. */
-const DEFAULT_TIME_BUDGET_MS_DRAFT = 150;
-const DEFAULT_TIME_BUDGET_MS_FULL = 1000;
+const MOST_PLACES = 16;
+/** Enough to compare places, not to finish a design. */
+const GLANCE = { tries: 30, timeBudgetMs: 40 };
+const LOOK = { tries: 200, timeBudgetMs: 180 };
+const LOOK_AT = 3;
 
 /** Midpoint-biased candidate points spread along every edge at ~CANDIDATE_SPACING_M, evenly subsampled down to `maxCandidates` if the boundary's edges would naturally produce more than that. */
 function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoint[] {
@@ -50,57 +36,27 @@ function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoi
       raw.push([a[0] + dx * t, a[1] + dy * t]);
     }
   }
-  if (raw.length <= maxCandidates) return raw;
-  const step = raw.length / maxCandidates;
-  const picked: BNGPoint[] = [];
-  for (let i = 0; i < maxCandidates; i++) picked.push(raw[Math.floor(i * step)]);
-  return picked;
+  return spread(raw, maxCandidates);
 }
 
-function isCompliant(output: EngineOutput): boolean {
-  return output.metrics.totalUnits > 0 && output.compliance.every((c) => c.status !== "fail");
-}
+const spread = (places: BNGPoint[], most: number): BNGPoint[] => (places.length <= most ? places : Array.from({ length: most }, (_, i) => places[Math.floor((i * places.length) / most)]));
 
-export function suggestEntrance(
-  boundary: BNGPolygon,
-  inputs: EngineInputs,
-  opts: { maxCandidates?: number; timeBudgetMs?: number } = {}
-): EntranceSuggestion {
-  const draft = inputs.quality === "draft";
-  const maxCandidates = opts.maxCandidates ?? (draft ? DEFAULT_MAX_CANDIDATES_DRAFT : DEFAULT_MAX_CANDIDATES_FULL);
-  const timeBudgetMs = opts.timeBudgetMs ?? (draft ? DEFAULT_TIME_BUDGET_MS_DRAFT : DEFAULT_TIME_BUDGET_MS_FULL);
-  const candidates = candidateEntrances(boundary, maxCandidates);
-
-  const start = performance.now();
-  let best: EntranceSuggestion | null = null;
-  let bestCompliant = false;
-  let bestUnits = -1;
-
-  for (const candidate of candidates) {
-    if (performance.now() - start > timeBudgetMs && best) break;
-    let output: EngineOutput;
+/** `places`: where a road meets the site (lib/roads/besideRoad.ts). None = look all round. */
+export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[] = []): EntranceSuggestion {
+  const design = (entrance: BNGPoint, effort: typeof GLANCE): EntranceSuggestion | null => {
     try {
-      output = generateLayout(boundary, candidate, inputs);
+      return { entrance, output: generateLayout(boundary, entrance, { ...inputs, quality: "draft", effort }) };
     } catch {
-      continue; // a candidate too close to a vertex can fall outside entranceEdgeFrame's tolerance — skip it, try the next
+      return null; // Too close to a corner to say which edge it's on.
     }
-    const compliant = isCompliant(output);
-    if (compliant) {
-      if (!bestCompliant || output.metrics.residualLandValue > best!.output.metrics.residualLandValue) {
-        best = { entrance: candidate, output };
-        bestCompliant = true;
-      }
-    } else if (!bestCompliant && output.metrics.totalUnits > bestUnits) {
-      best = { entrance: candidate, output };
-      bestUnits = output.metrics.totalUnits;
-    }
-  }
-
+  };
+  const worth = ({ output }: EntranceSuggestion) => (output.metrics.totalUnits > 0 ? (output.score ?? 0) : -1);
+  const ranked = (list: (EntranceSuggestion | null)[]) => list.filter((s) => s !== null).sort((a, b) => worth(b) - worth(a));
+  const all = ranked((places.length > 0 ? spread(places, MOST_PLACES) : candidateEntrances(boundary, MOST_PLACES)).map((p) => design(p, GLANCE)));
+  const best = ranked([...all.slice(0, LOOK_AT).map((s) => design(s.entrance, LOOK)), ...all.slice(0, LOOK_AT)])[0];
   if (best) return best;
-
-  // Every candidate threw (a genuinely degenerate boundary) — fall back
-  // to the first edge's own midpoint so a suggestion always exists.
+  // A shape nothing works on: the middle of the first edge, so there is always something to drag.
   const ring = geo.stripClosingDuplicate(boundary);
-  const fallbackEntrance: BNGPoint = [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
-  return { entrance: fallbackEntrance, output: generateLayout(boundary, fallbackEntrance, inputs) };
+  const entrance: BNGPoint = places[0] ?? [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
+  return { entrance, output: generateLayout(boundary, entrance, { ...inputs, quality: "draft", effort: GLANCE }) };
 }

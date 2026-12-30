@@ -1,0 +1,23 @@
+{
+ "copied": "2026-12-29",
+ "from": "https://www.planning.data.gov.uk",
+ "licence": "Open Government Licence v3.0",
+ "entries": {
+  "nutrient-neutrality-catchment": 39,
+  "special-area-of-conservation": 260,
+  "special-protection-area": 88,
+  "ramsar": 73,
+  "site-of-special-scientific-interest": 4128,
+  "ancient-woodland": 44375,
+  "tree-preservation-zone": 106768,
+  "tree": 267515,
+  "scheduled-monument": 20008,
+  "listed-building-outline": 140993,
+  "listed-building": 379192,
+  "conservation-area": 10396,
+  "park-and-garden": 1721,
+  "national-park": 10,
+  "area-of-outstanding-natural-beauty": 34,
+  "green-belt": 181
+ }
+}

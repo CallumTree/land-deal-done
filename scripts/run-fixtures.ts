@@ -18,11 +18,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateLayout } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineInputs } from "../src/engine/types";
+import { FULL } from "./effort";
 import { checkInvariants, type InvariantResult } from "./invariants";
 
 const FIXTURES_DIR = join(process.cwd(), "test-sites");
 const UNIT_COUNT_TOLERANCE = 0.15; // arbitrary for this stage — see test-sites/README.md
-const PERF_BUDGET_MS = 1000;
+/** The long search the app runs in the background, on a slow CI machine. */
+const PERF_BUDGET_MS = 90000;
 
 interface Fixture {
   id: string;
@@ -92,7 +94,7 @@ function runFixture(fx: Fixture): FixtureResult {
 
   try {
     const inputs = fx.inputs ?? {};
-    const result = generateLayout(fx.boundaryBng, fx.entranceBng, inputs);
+    const result = generateLayout(fx.boundaryBng, fx.entranceBng, { ...inputs, effort: FULL });
     totalUnits = result.metrics.totalUnits;
     invariants = checkInvariants(result, fx.boundaryBng, fx.entranceBng, inputs);
   } catch (e) {
@@ -172,7 +174,7 @@ function printUnitCountTable(results: FixtureResult[]) {
   const approvedFixtures = results.filter((r) => r.fixture.confidence === "approved_unit_count" && !r.fixture.nonComparable && !r.fixture.informed);
   if (approvedFixtures.length > 0) {
     console.log(
-      `\n${approvedFixtures.length} fixture(s) are confidence="approved_unit_count" (real LPA-approved unit counts) — their PASS/FAIL above is a real signal, not a ballpark guess. A FAIL on one tagged stress_test_known_to_exceed_v0_topology is the expected, honest result of v0's topology limits, not a surprise to chase.`
+      `\n${approvedFixtures.length} fixture(s) are confidence="approved_unit_count" (real LPA-approved unit counts) — their PASS/FAIL above is a real signal, not a ballpark guess.`
     );
   }
   const senseCheckOnly = results.length - approvedFixtures.length - nonComparableFixtures.length - informedFixtures.length;

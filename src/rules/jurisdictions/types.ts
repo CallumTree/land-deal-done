@@ -9,6 +9,7 @@
 
 import type { HouseTypeId } from "../../engine/types";
 import type { SizeTier } from "../../engine/sizeTiers";
+import type { CostAt } from "../buildCost";
 
 /** A value plus where it came from. `source` is literally the string "unsourced default" for anything invented rather than read off a document — the UI can key off that exact string. */
 export interface Sourced<T> {
@@ -51,14 +52,15 @@ export type MarketBand = 1 | 2 | 3 | 4;
 
 /** Per-scheme-size appraisal evidence: varies with scheme size, not with market band. */
 export interface SchemeSizeAppraisalRow {
-  buildCostPerSqm: Sourced<number>;
+  /** At May 2024 prices. Omitted = `buildCosts` below. */
+  buildCostPerSqm?: Sourced<number>;
   designFeesPercent: Sourced<number>;
   financeRatePercentPA: Sourced<number>;
   developerProfitPercentGDV: Sourced<number>;
   externalWorksPerDwelling: Sourced<number>;
   s106PerDwelling: Sourced<number>;
   /** Typology evidence — a yield sense-check, not a target. Net dwellings/ha. */
-  netDph: Sourced<number>;
+  netDph?: Sourced<number>;
   /** Typology evidence — a yield sense-check, not a target. Net developable area ÷ gross site area. */
   netToGrossRatio: Sourced<number>;
 }
@@ -98,6 +100,8 @@ export interface LocalPlanningRules {
   /** % of new-build sites of N+ units that must be Lifetime Homes standard (market homes) */
   lifetimeHomesPercent: Sourced<number>;
   lifetimeHomesAppliesAboveUnits: Sourced<number>;
+  /** Width a single garage needs inside before it counts as a parking space, m. Omitted = 3.0, the usual figure. */
+  garageInsideWidthM?: Sourced<number>;
   /** whether/how NDSS is used locally (adopted outright, used as evidence basis, not used) */
   ndssStatus: Sourced<string>;
   planStatus: Sourced<string>;
@@ -106,15 +110,25 @@ export interface LocalPlanningRules {
 export interface LocalAppraisalDefaults {
   councilName: string;
   bySchemeSize: Record<SchemeSizeBand, SchemeSizeAppraisalRow>;
-  byMarketBand: Record<MarketBand, MarketBandRow>;
-  affordableHousingPercent: AffordableHousingTable;
+  /** Building costs by size of scheme, where they run smoothly from one to the next (rules/buildCost.ts). */
+  buildCosts?: readonly CostAt[];
+  /** The council's own price areas. Null where new homes' sold prices are used instead. */
+  byMarketBand: Record<MarketBand, MarketBandRow> | null;
+  /** By price area and size of scheme, or, where there are no price areas, by how many homes there are. */
+  affordableHousingPercent: AffordableHousingTable | ((homes: number) => Sourced<number>);
+  /** What an owner needs for a field, £ a net acre, where it doesn't go by price area. Null = we don't know, so no verdict. */
+  landValuePerNetAcre?: Sourced<number> | null;
+  /** Community Infrastructure Levy, £ for each m² of home for sale. Omitted = the council doesn't charge one. */
+  cilPerSqm?: Sourced<number>;
+  /** Profit on affordable homes, which sell for certain. Omitted = the same as on the rest. */
+  affordableProfitPercent?: Sourced<number>;
   contingencyPercent: Sourced<number>;
   marketingPercentUnder20Units: Sourced<number>;
   marketingPercent20PlusUnits: Sourced<number>;
   legalCostPerDwelling: Sourced<number>;
   sudsPerDwelling: Sourced<number>;
   landAcquisitionFeesPercent: Sourced<number>;
-  /** +% on sales price for bungalow-dominated schemes vs 2-storey, same band */
+  /** +% on a bungalow's sales price per m² vs 2-storey, same band */
   bungalowSalesPremiumPercent: Sourced<number>;
   /** +% on sales price for sites of ≤10 dwellings, reflecting "individual" plot character */
   smallSitePremiumPercent: Sourced<number>;
@@ -124,26 +138,6 @@ export interface LocalAppraisalDefaults {
   tenureSplitSocialRentPercent: Sourced<number>;
   tenureSplitIntermediatePercent: Sourced<number>;
   defaultMarketBand: MarketBand;
-  /**
-   * How far ABOVE its NDSS minimum GIA a real dwelling of this type
-   * typically gets built, as a flat % uplift applied to every house
-   * type's NDSS_MIN_GIA_M2 figure (see generateLayout.ts). The engine's
-   * baseline behaviour is to build every unit at EXACTLY its NDSS
-   * minimum GIA ("at the floor, not above it") — a deliberate v0
-   * simplification, not a claim that real schemes are built that way.
-   * Confirmed as a real, material cause of the engine over-building unit
-   * counts vs approved schemes (see test-sites/README.md's yield-
-   * honesty notes): real dwellings use more floor area per unit than the
-   * bare minimum, so a smaller NDSS-at-floor footprint lets MORE units
-   * physically fit in the same net area than a real scheme achieves.
-   * 0 (with `source` UNSOURCED) is honest when no evidence exists for
-   * this jurisdiction — never a fabricated default. A single flat %
-   * across all house types is a simplification (real uplift varies by
-   * type — see the sourcing comment on whichever pack sets this) kept
-   * deliberately simple rather than inventing a false per-type precision
-   * from a small sample.
-   */
-  typicalMarketSizeUpliftPercent: Sourced<number>;
   /**
    * "Auto" size-tier mix default when the user hasn't specified a mix at
    * all — the engine's own evidence-based starting point, not an
@@ -174,7 +168,8 @@ export interface NationalPlanningBaseline {
   backToBackM: Sourced<number>;
   minGardenDepthM: Sourced<number>;
   roadWidthM: Sourced<number>;
-  turningHeadDiameterM: Sourced<number>;
+  pavementWidthM: Sourced<number>;
+  turningBayM: Sourced<number>;
   maxFireAccessDistanceM: Sourced<number>;
   parkingSpacesPerUnit: Sourced<number>;
   parkingSpaceWidthM: Sourced<number>;

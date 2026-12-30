@@ -34,26 +34,17 @@ export interface FloodZoneLayer {
 
 export interface SiteLayers {
   status: "ok";
-  siteAreaM2: number;
-  elevation: { minM: number; maxM: number };
-  slope: {
-    /** % of the site steeper than 1:15 (6.7%). */
-    steeperThan1in15Pct: number;
-    /** % of the site steeper than 1:10 (10%). */
-    steeperThan1in10Pct: number;
-  };
   flood: {
     /** % of the site in ANY flood zone (union across rivers, sea and surface water). */
     anyPct: number;
     zones: FloodZoneLayer[];
   };
   sources: {
-    lidar: { name: string; date: string };
     flood: { name: string; date: string };
   };
 }
 
-export type SiteLayersUnavailableReason = "outside-coverage" | "too-large" | "bad-input" | "upstream-failed";
+export type SiteLayersUnavailableReason = "bad-input" | "upstream-failed";
 
 export interface SiteLayersUnavailable {
   status: "unavailable";

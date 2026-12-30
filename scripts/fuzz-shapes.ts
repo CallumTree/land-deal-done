@@ -22,6 +22,7 @@
 
 import { generateLayout } from "../src/engine";
 import { suggestEntrance } from "../src/engine/autoEntrance";
+import { QUICK } from "./effort";
 import { checkInvariants } from "./invariants";
 import type { BNGPoint, BNGPolygon, EngineOutput, Metrics, Restriction } from "../src/engine/types";
 
@@ -295,7 +296,7 @@ function runShape(shape: GeneratedShape, useAutoEntrance: boolean): ShapeResult 
   const t0 = performance.now();
   try {
     const entrance = useAutoEntrance ? suggestEntrance(shape.boundaryBng, { quality: "full" }).entrance : shape.entranceBng;
-    const inputs = shape.restrictions.length > 0 ? { restrictions: shape.restrictions } : {};
+    const inputs = { effort: QUICK, ...(shape.restrictions.length > 0 && { restrictions: shape.restrictions }) };
     const output = generateLayout(shape.boundaryBng, entrance, inputs);
     const ms = performance.now() - t0;
     const invariants = checkInvariants(output, shape.boundaryBng, entrance, inputs);
@@ -326,7 +327,7 @@ function runShape(shape: GeneratedShape, useAutoEntrance: boolean): ShapeResult 
 
 /** For zero-home shapes, probes a couple of alternate entrance points on the SAME boundary to see whether entrance choice alone would have changed the outcome — the "entrance placement" cause bucket, derived rather than engine-classified (see module header). */
 function probeEntranceSensitivity(shape: GeneratedShape, rand: () => number): boolean {
-  const inputs = shape.restrictions.length > 0 ? { restrictions: shape.restrictions } : {};
+  const inputs = { effort: QUICK, ...(shape.restrictions.length > 0 && { restrictions: shape.restrictions }) };
   for (let attempt = 0; attempt < 3; attempt++) {
     const altEntrance = pickEntrance(rand, shape.boundaryBng);
     try {

@@ -23,6 +23,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateLayout } from "../src/engine";
+import { FULL } from "./effort";
 import type { BNGPoint, BNGPolygon, EngineInputs } from "../src/engine/types";
 
 const FIXTURES_DIR = join(process.cwd(), "test-sites");
@@ -70,7 +71,6 @@ interface ScorecardRow {
   approvedUnits: number;
   engineUnits: number;
   errorPercent: number;
-  knownGap: boolean;
 }
 
 function loadAllFixtures(): Fixture[] {
@@ -94,7 +94,7 @@ function loadNonComparableFixtures(): Fixture[] {
 
 function buildScorecard(fixtures: Fixture[]): ScorecardRow[] {
   return fixtures.map((fx) => {
-    const output = generateLayout(fx.boundaryBng, fx.entranceBng, fx.inputs ?? {});
+    const output = generateLayout(fx.boundaryBng, fx.entranceBng, { ...fx.inputs, effort: FULL });
     const engineUnits = output.metrics.totalUnits;
     const errorPercent = fx.expectedUnits > 0 ? (Math.abs(engineUnits - fx.expectedUnits) / fx.expectedUnits) * 100 : engineUnits === 0 ? 0 : 100;
     return {
@@ -102,21 +102,19 @@ function buildScorecard(fixtures: Fixture[]): ScorecardRow[] {
       approvedUnits: fx.expectedUnits,
       engineUnits,
       errorPercent,
-      knownGap: fx.category === "stress_test_known_to_exceed_v0_topology",
     };
   });
 }
 
 function printScorecard(rows: ScorecardRow[]) {
   console.log("\n=== SCORECARD: engine vs real, LPA-approved unit counts ===\n");
-  console.log("FIXTURE".padEnd(22), "APPROVED".padStart(9), "ENGINE".padStart(7), "ERROR%".padStart(8), "NOTE");
+  console.log("FIXTURE".padEnd(22), "APPROVED".padStart(9), "ENGINE".padStart(7), "ERROR%".padStart(8));
   for (const r of rows) {
     console.log(
       r.id.padEnd(22),
       String(r.approvedUnits).padStart(9),
       String(r.engineUnits).padStart(7),
-      r.errorPercent.toFixed(1).padStart(8),
-      r.knownGap ? "known v0 topology gap — not a surprise" : ""
+      r.errorPercent.toFixed(1).padStart(8)
     );
   }
   console.log(`\n${rows.length} approved-unit-count fixture(s). This is a real accuracy signal, not a ballpark guess — see test-sites/README.md.`);
@@ -125,14 +123,13 @@ function printScorecard(rows: ScorecardRow[]) {
 function printInformedScorecard(rows: ScorecardRow[]) {
   if (rows.length === 0) return;
   console.log("\n=== INFORMED (real count, but already used to guide a fix or set a parameter — not a hold-out) ===\n");
-  console.log("FIXTURE".padEnd(22), "REAL".padStart(9), "ENGINE".padStart(7), "ERROR%".padStart(8), "NOTE");
+  console.log("FIXTURE".padEnd(22), "REAL".padStart(9), "ENGINE".padStart(7), "ERROR%".padStart(8));
   for (const r of rows) {
     console.log(
       r.id.padEnd(22),
       String(r.approvedUnits).padStart(9),
       String(r.engineUnits).padStart(7),
-      r.errorPercent.toFixed(1).padStart(8),
-      r.knownGap ? "known v0 topology gap — not a surprise" : ""
+      r.errorPercent.toFixed(1).padStart(8)
     );
   }
   console.log(`\n${rows.length} informed fixture(s). Tracked in the same baseline for drift detection, but never a target to hit.`);
