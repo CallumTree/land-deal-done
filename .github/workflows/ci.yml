@@ -36,6 +36,8 @@ jobs:
       - run: npm run test:fixtures
       - run: npm run test:scorecard
       - run: npm run test:site-checks
+      # Land to find: the outlines, our own copies of the maps, and exact positions.
+      - run: npm run test:find
       - run: npm run test:levels
       - run: npm run test:pack
       - run: npm run test:share-link

@@ -7,6 +7,7 @@
 // tile layout we haven't been able to check against OS's own document.
 
 import { useEffect, useRef, useState } from "react";
+import { lastLook } from "./lastLook";
 import { MAP_DARK_FILTER } from "./mapFilter";
 import { buildOsTileUrlTemplate, ensureBngProjectionRegistered, OS_TILE_SOURCE_EPSG } from "./osTiles";
 
@@ -15,16 +16,16 @@ const TILE_CLASS = "os-tiles";
 type OlMap = import("ol/Map").default;
 
 interface Props {
-  /** Where the map opens. Read once: after that the user owns the view. */
-  centerBng: [number, number];
-  /** Metres per pixel. */
-  resolution: number;
+  /** What the map opens on, west, south, east and north, unless they've been here before. Read once: after that the user owns the view. */
+  opening: [number, number, number, number];
+  /** Room for whatever is over the map when it opens. */
+  openingPadding: [number, number, number, number];
   dark: boolean;
   /** Called with the map once it exists, and with null just before it goes. */
   onMapChange: (map: OlMap | null) => void;
 }
 
-export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props) {
+export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [problem, setProblem] = useState<"no-key" | "tiles" | null>(null);
 
@@ -54,8 +55,11 @@ export function OsMapBasemap({ centerBng, resolution, dark, onMapChange }: Props
         target: containerRef.current,
         controls: [],
         layers,
-        view: new View({ projection: "EPSG:27700", center: centerBng, resolution, minResolution: 0.05, maxResolution: 1200 }),
+        view: new View({ projection: "EPSG:27700", center: [400_000, 330_000], resolution: 900, minResolution: 0.05, maxResolution: 2600 }),
       });
+      const before = lastLook();
+      if (before) map.getView().animate({ ...before, duration: 0 });
+      else map.getView().fit(opening, { padding: openingPadding });
       onMapChange(map);
     })();
     return () => {

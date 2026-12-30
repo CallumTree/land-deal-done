@@ -23,6 +23,7 @@ import { useNature } from "@/hooks/useNature";
 import { useRoads } from "@/hooks/useRoads";
 import { useSiteChecks } from "@/hooks/useSiteChecks";
 import { useSiteLayers } from "@/hooks/useSiteLayers";
+import { asSite, landIn, setAsideUnder, type SetAside } from "@/lib/find/land";
 import { EXAMPLE_SITES, type ExampleSite } from "@/lib/examples";
 import { breaksARule } from "@/lib/dragRoad";
 import { FREE } from "@/lib/search";
@@ -160,6 +161,9 @@ export function useSite() {
   const { boundary, entrance, roadEnd } = site;
   const hasSite = boundary.length >= 3;
 
+  /** Looking for other land, with this site still there to come back to. */
+  const [lookingElsewhere, setLookingElsewhere] = useState(false);
+
   // --- Opening ---
   const [name, setNameState] = useState("");
   const setName = useCallback((n: string) => {
@@ -175,6 +179,7 @@ export function useSite() {
       step({ do: "load", site: opened });
       setName(called);
       if (opened.boundary.length >= 3) show({ fit: opened.boundary });
+      setLookingElsewhere(false);
       setReady(true);
     },
     [setName, show]
@@ -225,13 +230,27 @@ export function useSite() {
   const [drawingPipe, setDrawingPipe] = useState<PipeKind | null>(null);
   const [redrawing, setRedrawing] = useState(false);
   const [draft, setDraft] = useState<BNGPolygon>([]);
-  const drawing: Drawing = drawingPipe ? "pipe" : drawingZone ? "zone" : ready && (!hasSite || redrawing) ? "boundary" : null;
+  const drawing: Drawing = drawingPipe ? "pipe" : drawingZone ? "zone" : ready && redrawing ? "boundary" : null;
+  /** Nothing to design yet: the map shows what land there is, and a tap picks it. */
+  const finding = ready && !drawing && (!hasSite || lookingElsewhere);
   const stopDrawing = useCallback(() => {
     setDraft([]);
     setDrawingZone(null);
     setDrawingPipe(null);
     setRedrawing(false);
   }, []);
+  /** A new red line is a new site. How the homes and money are set stays. */
+  const startOn = useCallback(
+    (land: BNGPolygon, notOurs: BNGPolygon[], called: string) => {
+      const restrictions: SiteState["restrictions"] = notOurs.map((polygon) => ({ polygon, label: "Not part of this land", hardness: "hard", reason: "choice", bars: "everything" }));
+      edit((s) => ({ ...s, boundary: land, entrance: null, restrictions, pipes: [], floodOverrides: {}, ...NO_ROADS }));
+      show({ fit: land });
+      setName(called);
+      newLand();
+      setLookingElsewhere(false);
+    },
+    [edit, newLand, setName, show]
+  );
   const draw = {
     kind: drawing,
     bars: drawingZone,
@@ -240,7 +259,7 @@ export function useSite() {
     canFinish: draft.length >= (drawing === "pipe" ? 2 : 3),
     points: draft,
     areaM2: draft.length >= 3 && drawing !== "pipe" ? Math.abs(geo.area(draft)) : 0,
-    canCancel: drawing !== null && (hasSite || draft.length > 0),
+    canCancel: drawing !== null,
     startBoundary: () => {
       stopDrawing();
       setRedrawing(true);
@@ -265,11 +284,7 @@ export function useSite() {
         const label = drawingZone === "buildings" ? "No homes here" : "Nothing here";
         edit((s) => ({ ...s, restrictions: [...s.restrictions, { polygon: draft, label, hardness: "hard", reason: "choice", bars: drawingZone }] }));
       } else {
-        // A new red line is a new site. How the homes and money are set stays.
-        edit((s) => ({ ...s, boundary: draft, entrance: null, restrictions: [], pipes: [], floodOverrides: {}, ...NO_ROADS }));
-        show({ fit: draft });
-        setName("");
-        newLand();
+        startOn(draft, [], "");
       }
       stopDrawing();
     },
@@ -293,6 +308,27 @@ export function useSite() {
   const local = useMemo(() => pricesAt(place), [place]);
   const nation = nationOf(place?.code);
   const isLooking = hasSite && !drawing && !isDragging;
+  // Whether a council has set this land aside, and for how many homes.
+  const [aside, setAsideFound] = useState<{ on: BNGPolygon; found: SetAside | null } | null>(null);
+  useEffect(() => {
+    if (!isLooking) return;
+    let gone = false;
+    const [xs, ys] = [boundary.map((p) => p[0]), boundary.map((p) => p[1])];
+    landIn([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).then(
+      (land) => !gone && setAsideFound({ on: boundary, found: setAsideUnder(land, boundary) }),
+      () => {}
+    );
+    return () => {
+      gone = true;
+    };
+  }, [boundary, isLooking]);
+  const setAsideHere = aside && (aside.on === boundary || sameLand(aside.on, boundary)) ? aside.found : null;
+  const setAside = useMemo(() => {
+    if (!setAsideHere) return null;
+    // The council's number of homes is for all of its land, so it only counts where this is about all of it.
+    const share = areaM2 / geo.area(setAsideHere.rings[0]);
+    return { ...setAsideHere, homes: setAsideHere.pieces === 1 && share > 0.85 && share < 1.15 ? setAsideHere.homes : null };
+  }, [setAsideHere, areaM2]);
   const siteLayers = useSiteLayers(boundary, nation, isLooking);
   const floodZones = useMemo(() => (siteLayers.status === "ok" ? siteLayers.flood.zones : []), [siteLayers]);
   const mapFloodZones = useMemo(
@@ -587,6 +623,24 @@ export function useSite() {
     view,
     show,
     draw,
+    finding,
+    findOther: () => {
+      stopDrawing();
+      setLookingElsewhere(true);
+    },
+    stopFinding: hasSite ? () => {
+      setLookingElsewhere(false);
+      show({ fit: boundary });
+    } : null,
+    /** Take a piece of land as it is, holes and all. */
+    takeLand: useCallback(
+      ([outline, ...holes]: BNGPolygon[], called: string) => {
+        const land = asSite(outline);
+        if (land) startOn(land, holes.map(asSite).filter((h) => h !== null && geo.area(h) > 20) as BNGPolygon[], called.slice(0, 80));
+      },
+      [startOn]
+    ),
+    setAside,
     areaM2,
     areaHa,
     tooBigToTrust: areaHa > CHECKED_UP_TO_HA,
@@ -734,6 +788,7 @@ export function useSite() {
         setName(`${e.name}, ${e.place}`);
         newLand();
         stopDrawing();
+        setLookingElsewhere(false);
         show({ fit: e.boundary });
       },
       [newLand, setName, show, stopDrawing]

@@ -1,12 +1,14 @@
-// The open maps each check is read from. Wales: DataMapWales. England:
-// Planning Data and the Environment Agency. Radon, everywhere: the British
-// Geological Survey. All under the Open Government Licence.
+// The open maps each check is read from. Wales: DataMapWales. England: our
+// own copy of Planning Data (lib/ourCopy), and the Environment Agency. Radon,
+// everywhere: the British Geological Survey. All under the Open Government
+// Licence.
 
-import proj4 from "proj4";
 import type { BNGPolygon } from "@/engine/types";
-import { EPSG_27700_PROJ4 } from "@/map/osTiles";
 import type { Hit, MapId, Nation, SiteChecks } from "../types";
-import { shapeOf, titlesOn } from "../titles";
+import england from "../../../../data/england/about.json";
+import { fromGrid } from "@/lib/grid";
+import { nearInCopy } from "@/lib/ourCopy/server";
+import { shapeOf, titlesOn, type Shape } from "../titles";
 import { LOOSE_PCT } from "../what";
 import { coverOf, namesIn, near, tidyNames, type Feature, type Layer } from "./wfs";
 
@@ -86,15 +88,14 @@ function nearest(found: (Omit<Hit, "id"> | null)[]): Omit<Hit, "id"> | null {
   return { ...which[0], names: [...new Set(which.flatMap((h) => h.names))], cover: real.flatMap((h) => h.cover ?? []) };
 }
 
-const PLANNING_DATA = "https://www.planning.data.gov.uk/entity.json";
-/** Planning Data's name for each, how far out to look, and whether it's land to keep off. */
-const ENGLISH: Partial<Record<MapId, { sets: string[]; nearM: number }>> = {
+/** Planning Data's name for each, how far out to look, and how much room to leave round it if it's land to keep off. */
+const ENGLISH: Partial<Record<MapId, { sets: string[]; nearM: number; keepOffM?: number }>> = {
   "nitrogen": { sets: ["nutrient-neutrality-catchment"], nearM: 0 },
-  "wildlife-europe": { sets: ["special-area-of-conservation", "special-protection-area", "ramsar"], nearM: 500 },
-  "wildlife-uk": { sets: ["site-of-special-scientific-interest"], nearM: 500 },
-  "ancient-woodland": { sets: ["ancient-woodland"], nearM: 50 },
+  "wildlife-europe": { sets: ["special-area-of-conservation", "special-protection-area", "ramsar"], nearM: 500, keepOffM: 0 },
+  "wildlife-uk": { sets: ["site-of-special-scientific-interest"], nearM: 500, keepOffM: 0 },
+  "ancient-woodland": { sets: ["ancient-woodland"], nearM: 50, keepOffM: WOODLAND_BUFFER_M },
   "protected-trees": { sets: ["tree-preservation-zone", "tree"], nearM: 0 },
-  "monument": { sets: ["scheduled-monument"], nearM: 250 },
+  "monument": { sets: ["scheduled-monument"], nearM: 250, keepOffM: 0 },
   "listed": { sets: ["listed-building-outline", "listed-building"], nearM: 100 },
   "conservation-area": { sets: ["conservation-area"], nearM: 50 },
   "historic-park": { sets: ["park-and-garden"], nearM: 100 },
@@ -102,42 +103,42 @@ const ENGLISH: Partial<Record<MapId, { sets: string[]; nearM: number }>> = {
   "national-landscape": { sets: ["area-of-outstanding-natural-beauty"], nearM: 0 },
   "green-belt": { sets: ["green-belt"], nearM: 0 },
 };
-interface Entity {
-  dataset: string;
-  name: string;
-  geometry?: string;
-}
 
-async function planningData(sets: string[], shape: BNGPolygon, fields = ["name", "dataset"], most = 100): Promise<Entity[]> {
-  const url = new URL(PLANNING_DATA);
-  for (const s of sets) url.searchParams.append("dataset", s);
-  for (const f of fields) url.searchParams.append("field", f);
-  const degrees = [...shape, shape[0]].map((p) => proj4(EPSG_27700_PROJ4, "WGS84", p).map((d) => d.toFixed(6)).join(" "));
+/** The outlines of the registered titles a piece of land is in. There are 23 million, so these are still asked for. */
+async function titlesAt(shape: BNGPolygon): Promise<string[]> {
+  const url = new URL("https://www.planning.data.gov.uk/entity.json");
+  url.searchParams.set("dataset", "title-boundary");
+  url.searchParams.set("field", "geometry");
+  const degrees = [...shape, shape[0]].map((p) => fromGrid(p).map((d) => d.toFixed(7)).join(" "));
   url.searchParams.set("geometry", `POLYGON((${degrees.join(",")}))`);
   url.searchParams.set("geometry_relation", "intersects");
-  url.searchParams.set("limit", String(most));
+  url.searchParams.set("limit", "500");
   const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`planning data ${res.status}`);
-  return ((await res.json()) as { entities: Entity[] }).entities;
+  return ((await res.json()) as { entities: { geometry?: string }[] }).entities.flatMap((e) => e.geometry ?? []);
 }
 
-/** The box round a site and so many metres more. */
-function boxRound(site: BNGPolygon, m: number): BNGPolygon {
+/** The box round a site. */
+function boxRound(site: BNGPolygon): BNGPolygon {
   const [xs, ys] = [site.map((p) => p[0]), site.map((p) => p[1])];
-  const [w, s, e, n] = [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
+  const [w, s, e, n] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return [[w, s], [e, s], [e, n], [w, n]];
 }
 
 /** The address of a question can only be so long, so an outline with hundreds of corners is thinned first. */
 const thinned = (site: BNGPolygon) => (site.length <= 60 ? site : site.filter((_, i) => i % Math.ceil(site.length / 60) === 0));
 
-const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [MapId, { sets: string[]; nearM: number }][]).map(([id, { sets, nearM }]) => ({
+const IN_ENGLAND: Look[] = (Object.entries(ENGLISH) as [MapId, NonNullable<(typeof ENGLISH)[MapId]>][]).map(([id, { sets, nearM, keepOffM }]) => ({
   id,
   ask: async (site) => {
-    const [on, around] = await Promise.all([planningData(sets, thinned(site)), nearM > 0 ? planningData(sets, boxRound(site, nearM)) : []]);
-    const which = on.length > 0 ? on : around;
-    if (which.length === 0) return null;
-    return { onSite: on.length > 0, withinM: on.length > 0 ? 0 : nearM, names: tidyNames(which.map((e) => e.name)) };
+    const { on, around } = await nearInCopy("england", sets, site, nearM);
+    if (around.length === 0) return null;
+    return {
+      onSite: on.length > 0,
+      withinM: on.length > 0 ? 0 : nearM,
+      names: tidyNames((on.length > 0 ? on : around).map((f) => String(f.properties.name))),
+      cover: keepOffM === undefined ? undefined : coverOf(around, site, keepOffM),
+    };
   },
 }));
 IN_ENGLAND.push(
@@ -150,15 +151,17 @@ IN_ENGLAND.push(
   )
 );
 
-// How many registered freeholds the land is in. England only: Planning Data doesn't carry Wales's.
-IN_ENGLAND.push({
+/** How many registered freeholds the land is in. */
+const titlesFrom = (find: (site: BNGPolygon) => Promise<Shape[]>): Look => ({
   id: "titles",
   ask: async (site) => {
-    const shapes = (await planningData(["title-boundary"], thinned(site), ["geometry"], 500)).flatMap((e) => (e.geometry ? [shapeOf(e.geometry)] : []));
-    const { titles, unregisteredPct } = titlesOn(site, shapes);
+    const { titles, unregisteredPct } = titlesOn(site, await find(site));
     return titles === 1 && unregisteredPct < LOOSE_PCT ? null : { onSite: true, withinM: 0, names: [], grade: `${titles},${Math.round(unregisteredPct)}` };
   },
 });
+IN_ENGLAND.push(titlesFrom(async (site) => (await titlesAt(thinned(site))).map(shapeOf)));
+// Planning Data doesn't carry Wales's, so those are our own copy.
+IN_WALES.push(titlesFrom(async (site) => (await nearInCopy("wales", ["title"], site, 0)).on.map((f) => (f.geometry as { coordinates: Shape }).coordinates)));
 
 /** Share of homes likely to be over the action level, by the atlas's own classes. */
 const RADON = ["", "under 1%", "1 to 3%", "3 to 5%", "5 to 10%", "10 to 30%", "over 30%"];
@@ -168,7 +171,7 @@ const EVERYWHERE: Look[] = [
     id: "radon",
     ask: async (site) => {
       const url = new URL(RADON_URL);
-      const [[w, s], , [e, n]] = boxRound(site, 0);
+      const [[w, s], , [e, n]] = boxRound(site);
       for (const [k, v] of Object.entries({ geometry: [w, s, e, n].join(), geometryType: "esriGeometryEnvelope", inSR: "27700", spatialRel: "esriSpatialRelIntersects", outFields: "CLASS_MAX", returnGeometry: "false", f: "json" })) url.searchParams.set(k, v);
       const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`radon ${res.status}`);
@@ -184,7 +187,7 @@ const EVERYWHERE: Look[] = [
 const LOOKS: Record<Nation, Look[]> = { W: [...IN_WALES, ...EVERYWHERE], E: [...IN_ENGLAND, ...EVERYWHERE], S: EVERYWHERE };
 
 export async function lookAt(site: BNGPolygon, nation: Nation): Promise<SiteChecks> {
-  const out: SiteChecks = { status: "ok", nation, hits: [], clear: [], failed: [] };
+  const out: SiteChecks = { status: "ok", nation, hits: [], clear: [], failed: [], ...(nation === "E" && { copied: england.copied }) };
   await Promise.all(
     LOOKS[nation].map(async ({ id, ask }) => {
       try {

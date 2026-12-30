@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { EXAMPLE_SITES } from "@/lib/examples";
+import { aboutLand, homesSaid } from "@/lib/find/land";
 import { floodZoneLabel, isNoHomes, openZoneWarning } from "@/lib/siteLayers/floodPolicy";
 import { mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
@@ -22,13 +24,19 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
     <>
       <Block>
         <h2 className="wide mb-1 text-xl font-bold">Find your land</h2>
-        <p className="mb-4 text-ink-2">Search for it, then click round its edge on the map. Roads, homes and costs follow by themselves.</p>
+        <p className="mb-4 text-ink-2">Search for it, then tap it on the map. Roads, homes and costs follow by themselves.</p>
         <PlaceSearch
           onFound={(v) => {
             s.show(v);
             onLeave();
           }}
         />
+        <ul className="mt-4 space-y-1.5 text-ink-2">
+          <KeyTo mark={<span className="block size-4 rounded-[3px] border-2 border-blue bg-blue/20" />}>Set aside for homes by the council</KeyTo>
+          <KeyTo mark={<span className="mx-auto block size-3 rounded-full border-2 border-blue" />}>On a brownfield register, with no permission yet</KeyTo>
+          <KeyTo mark={<span className="block size-4 rounded-[3px] border-2 border-dashed border-edge" />}>Anything else: tap it and we’ll look up its edge</KeyTo>
+        </ul>
+        <WhereItCovers />
       </Block>
       <Block title="Or open a real one">
         <ul className="-mx-2">
@@ -58,6 +66,49 @@ function Start({ s, onLeave }: { s: Site; onLeave: () => void }) {
   );
 }
 
+function KeyTo({ mark, children }: { mark: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-2.5">
+      <span className="w-4 shrink-0" aria-hidden>
+        {mark}
+      </span>
+      {children}
+    </li>
+  );
+}
+
+/** Nobody publishes one map of it, so it has to say whose are here. */
+function WhereItCovers() {
+  const [about, setAbout] = useState<Awaited<ReturnType<typeof aboutLand>> | null>(null);
+  return (
+    <details className="mt-3" onToggle={() => aboutLand().then(setAbout, () => {})}>
+      <summary className="font-medium text-blue">Whose maps these are</summary>
+      <div className="mt-2 space-y-2 text-ink-2">
+        <p>Only some councils give out the outlines of what they’ve set aside. No blue doesn’t mean none: look at the council’s own plan. Brownfield registers cover England.</p>
+        {about && (
+          <ul>
+            {about.plans.map((p) => (
+              <li key={p.plan}>
+                <a href={p.url} target="_blank" rel="noreferrer" className="text-blue">
+                  {p.plan}
+                </a>
+                , {p.draft ? "draft" : p.year}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p>
+          Edges of other land: This information is subject to Crown copyright and database rights 2026 and is reproduced with the permission of HM Land Registry. The polygons (including the associated geometry, namely x, y co-ordinates) are subject to Crown copyright and
+          database rights 2026 Ordnance Survey 100026316.{" "}
+          <a href="https://use-land-property-data.service.gov.uk/datasets/inspire/#conditions" target="_blank" rel="noreferrer" className="text-blue">
+            Conditions
+          </a>
+        </p>
+      </div>
+    </details>
+  );
+}
+
 function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
   const layers = s.siteLayers;
   const { restrictions, pipes, floodOverrides } = s.site;
@@ -70,11 +121,11 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             kind="quiet"
             className="-mr-3"
             onClick={() => {
-              s.draw.startBoundary();
+              s.findOther();
               onLeave();
             }}
           >
-            Draw a new site
+            Find other land
           </Button>
         }
       >
@@ -83,6 +134,19 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             {hectares(s.areaM2)} ha <span className="font-normal text-ink-2">({acres(s.areaM2)} acres)</span>
           </Line>
           {s.place && <Line label="Council">{s.place.council}</Line>}
+          {s.setAside && !s.setAside.plan.unknown && (
+            <Line
+              label="Set aside for"
+              note={
+                <a href={s.setAside.plan.url} target="_blank" rel="noreferrer" className="text-blue">
+                  {s.setAside.plan.plan}, {s.setAside.plan.year}
+                  {s.setAside.plan.draft ? " draft" : ""}
+                </a>
+              }
+            >
+              {homesSaid(s.setAside.homes) ?? "Homes"}
+            </Line>
+          )}
           {s.slope && (
             <>
               <Line label="Fall across the site">{(s.slope.high.z - s.slope.low.z).toFixed(1)} m</Line>

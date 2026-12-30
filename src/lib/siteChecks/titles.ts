@@ -3,10 +3,9 @@
 // a red line drawn by hand clips the neighbours, so it goes by how much of
 // the land each one holds and not by which ones it touches.
 
-import proj4 from "proj4";
 import * as geo from "@/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { EPSG_27700_PROJ4 } from "@/map/osTiles";
+import { toGrid } from "@/lib/grid";
 
 /** Pieces, each an outline and then any holes in it. */
 export type Shape = BNGPolygon[][];
@@ -15,7 +14,7 @@ export type Shape = BNGPolygon[][];
 export function shapeOf(wkt: string): Shape {
   const nested = JSON.parse(wkt.slice(wkt.indexOf("(")).replace(/(-?[\d.]+) (-?[\d.]+)/g, "[$1,$2]").replaceAll("(", "[").replaceAll(")", "]"));
   const pieces: [number, number][][][] = wkt.startsWith("MULTI") ? nested : [nested];
-  return pieces.map((rings) => rings.map((ring) => ring.map((p) => proj4("WGS84", EPSG_27700_PROJ4, p) as BNGPoint)));
+  return pieces.map((rings) => rings.map((ring) => ring.map(toGrid)));
 }
 
 const holds = (shape: Shape, p: BNGPoint) => shape.some(([outer, ...holes]) => geo.pointInPolygon(p, outer) && !holes.some((h) => geo.pointInPolygon(p, h)));

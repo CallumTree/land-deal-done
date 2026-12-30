@@ -70,9 +70,11 @@ function hatch(colour: string, slant: 1 | -1, gapPx: number): CanvasPattern | st
   return hatches.get(key) ?? "transparent";
 }
 
-/** Where the map opens before there is a site: Pembrokeshire, the first council we hold rules and prices for. */
-const OPENING_CENTER: [number, number] = [197000, 214000];
-const OPENING_RESOLUTION = 60;
+/** Where the map opens before there is a site: England and Wales, with every piece of land there is to choose from as a dot. */
+const OPENING: [number, number, number, number] = [150_000, 15_000, 660_000, 655_000];
+/** How near a point being drawn has to be to the edge under it to land on that instead, in pixels. */
+const ONTO_CORNER_PX = 14;
+const ONTO_EDGE_PX = 10;
 
 /** Nearest point to `click` on any edge of `boundary`, for snapping the entrance onto the boundary the user actually drew. */
 function nearestPointOnPolygon(click: BNGPoint, boundary: BNGPolygon): BNGPoint {
@@ -106,6 +108,10 @@ interface SiteCanvasProps {
   drawing: Drawing;
   /** Points placed so far for whatever is being drawn. */
   draft: BNGPolygon;
+  /** Room for whatever is over the map when it first opens. */
+  openingPadding: [number, number, number, number];
+  /** An edge to draw along: a point placed near it lands on it. */
+  guide: BNGPolygon[] | null;
   onDraftPoint: (p: BNGPoint) => void;
   /** The first point was clicked again, or the last one twice. */
   onDraftFinish: () => void;
@@ -197,7 +203,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, openingPadding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -356,6 +362,13 @@ export function SiteCanvas(props: SiteCanvasProps) {
         const q = map!.getPixelFromCoordinate(p);
         return q ? Math.hypot(q[0] - pixel[0], q[1] - pixel[1]) : Infinity;
       };
+      /** Nobody can follow a boundary to the metre with a thumb, so a point near the edge of the title goes on it. */
+      function ontoGuide(p: BNGPoint, pixel: number[]): BNGPoint {
+        const { guide, drawing } = propsRef.current;
+        if (!guide || drawing !== "boundary") return p;
+        const nearest = (spots: BNGPoint[], within: number) => spots.map((q) => ({ q, d: pxBetween(q, pixel) })).filter(({ d }) => d <= within).sort((a, b) => a.d - b.d)[0]?.q;
+        return nearest(guide.flat(), ONTO_CORNER_PX) ?? nearest(guide.map((ring) => nearestPointOnPolygon(p, ring)), ONTO_EDGE_PX) ?? p;
+      }
       /** What a press at `pixel` would take hold of, if anything. */
       function holdAt(pixel: number[]): (Exclude<Held, { kind: "new" }> & { pos: BNGPoint }) | null {
         const { drawing, editable, entrance: e, roads, boundary: b, selectedRoad: selected } = propsRef.current;
@@ -659,7 +672,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           const near = (p: BNGPoint | undefined, px: number) => p !== undefined && pxBetween(p, evt.pixel) <= px;
           const pipe = drawing === "pipe";
           if (draft.length >= (pipe ? 2 : 3) && ((!pipe && near(draft[0], 14)) || near(draft[draft.length - 1], 6))) onDraftFinish();
-          else if (!near(draft[draft.length - 1], 6)) onDraftPoint([evt.coordinate[0], evt.coordinate[1]]);
+          else if (!near(draft[draft.length - 1], 6)) onDraftPoint(ontoGuide([evt.coordinate[0], evt.coordinate[1]], evt.pixel));
         }),
         map.on("singleclick", (evt) => {
           // Tap a side road to highlight it; anywhere else to let go.
@@ -718,5 +731,5 @@ export function SiteCanvas(props: SiteCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, view?.key]);
 
-  return <OsMapBasemap centerBng={OPENING_CENTER} resolution={OPENING_RESOLUTION} dark={theme === "dark"} onMapChange={handleMapChange} />;
+  return <OsMapBasemap opening={OPENING} openingPadding={openingPadding} dark={theme === "dark"} onMapChange={handleMapChange} />;
 }

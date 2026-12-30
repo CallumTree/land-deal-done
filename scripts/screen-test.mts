@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { packHeights } from "../src/lib/ground/types";
-import { DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
+import { decodeStoredSiteState, DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
 import { AccountServer } from "./account-stand-in";
 
 const fernRise = JSON.parse(readFileSync("test-sites/ground/fern-rise-neyland.json", "utf8"));
@@ -32,7 +32,7 @@ const DESIGNED = 90_000;
 let failed = 0;
 
 /** A browser of its own: nothing saved in it, and every outside service stood in for. */
-async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] } as object, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], accounts = new AccountServer() } = {}): Promise<BrowserContext> {
+async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = true, roads = null as [number, number][][][] | null, buildings = [] as object[], checks = { status: "ok", nation: "W", hits: [], clear: ["monument"], failed: [] } as object, ground = true, nature = { hedges: [], trees: [], ponds: [] } as object | null, flood = [] as object[], titles = [] as number[][][][] | null, accounts = new AccountServer() } = {}): Promise<BrowserContext> {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
     hasTouch: phone,
@@ -60,6 +60,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   });
   await context.route("**/api/nature**", (r) => r.fulfill({ json: nature ? { status: "ok", ...nature } : { status: "unavailable" } }));
   await context.route("**/api/site-checks**", (r) => r.fulfill({ json: checks }));
+  await context.route("**/api/titles**", (r) => r.fulfill({ json: titles ? { status: "ok", titles } : { status: "unavailable" } }));
   if (!webgl) {
     await context.addInitScript(() => {
       const real = HTMLCanvasElement.prototype.getContext;
@@ -116,6 +117,7 @@ async function drawSite(page: Page) {
   await page.getByRole("searchbox").fill("Johnston");
   await page.getByRole("search").getByRole("button", { name: /Johnston/ }).click();
   await page.waitForTimeout(900); // the map glides there
+  await page.getByRole("button", { name: "Draw it myself" }).click();
   const box = (await page.locator("main").boundingBox())!;
   // The search shows a village at 2.5 m a pixel; go in to about 0.6.
   await page.getByRole("button", { name: "Zoom in" }).click();
@@ -167,12 +169,96 @@ await test("while drawing: Backspace takes back a point, Enter finishes, Escape 
   await page.keyboard.press("Backspace");
   await page.getByText("Keep clicking round the edge").waitFor();
   await page.keyboard.press("Escape");
-  await page.getByText("Find your land, then click round its edge").waitFor();
+  await page.getByText("Tap any land to see its edge").waitFor();
+  await page.getByRole("button", { name: "Draw it myself" }).click();
+  await page.getByText("Click round the edge of your land").waitFor();
   const box = (await page.locator("main").boundingBox())!;
   for (const [x, y] of [[400, 300], [560, 300], [560, 440]]) await page.mouse.click(box.x + x, box.y + y);
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Design", selected: true }).waitFor();
 });
+
+/** Put a spot in the middle of the map, a metre to the pixel, and tap it. */
+async function tapAt(page: Page, spot: string) {
+  await page.getByRole("searchbox").fill(spot);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(900);
+  const box = (await page.locator(".ol-viewport").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+const card = (page: Page) => page.getByRole("region", { name: "Land you tapped" });
+
+await test("land a council has set aside is on the map: a tap says what for, and one press designs it", async (page) => {
+  await page.getByText("Tap any land to see its edge").waitFor();
+  await tapAt(page, "212644, 205395");
+  await card(page).getByText("1.13 ha, set aside for about 36 homes.").waitFor();
+  await card(page).getByRole("link", { name: "Pembrokeshire Coast Local Development Plan 2, 2020" }).waitFor();
+  await card(page).getByRole("button", { name: "Design this land" }).click();
+  await finished(page);
+  assert.equal(await page.getByLabel("Site name").inputValue(), "Penny Farm, Saundersfoot");
+  await page.getByText("About 36 is what the council’s plan expects on this land.").waitFor();
+  await page.getByRole("tab", { name: "Site" }).click();
+  await page.locator("#panel").getByText("36 homes").waitFor();
+  // Other land can be looked at without losing this, and the way back is one press.
+  const was = await homes(page);
+  await page.getByRole("button", { name: "Find other land" }).click();
+  await page.getByRole("button", { name: "Back to my site" }).click();
+  await settled(page);
+  assert.equal(await homes(page), was);
+});
+
+const FIELD = [[[193440, 210870], [193640, 210870], [193640, 211030], [193440, 211030]], [[193460, 210890], [193480, 210890], [193480, 210910], [193460, 210910]]];
+await test(
+  "any other land shows its registered edge, and what isn't part of it is kept clear",
+  async (page) => {
+    await tapAt(page, "193540, 210950");
+    await card(page).getByText("3.16 ha in one title. It isn’t set aside for homes on any map we hold.").waitFor();
+    await card(page).getByRole("button", { name: "Design this land" }).click();
+    await finished(page);
+    await page.getByRole("tab", { name: "Site" }).click();
+    await page.locator("#panel").getByText("Not part of this land").waitFor();
+  },
+  { titles: [FIELD] }
+);
+
+await test(
+  "a farm isn't one site: its edge is there to draw along, and a point near a corner lands on it",
+  async (page) => {
+    await tapAt(page, "193540, 210950");
+    await card(page).getByText("48 ha in one title. Draw the part you want.").waitFor();
+    assert.equal(await card(page).getByRole("button", { name: "Design this land" }).count(), 0);
+    await page.waitForTimeout(700);
+    await card(page).getByRole("button", { name: "Draw part of it" }).click();
+    // The whole farm is in view, 600 m by 800 m. Its bottom left corner, missed by a few pixels.
+    const at = await page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>(".find-land canvas")!;
+      const b = c.getBoundingClientRect();
+      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      let [w, s] = [Infinity, 0];
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4] > 200 && d[(y * c.width + x) * 4 + 3] > 200) [w, s] = [Math.min(w, x), Math.max(s, y)];
+      return { x: b.x + (w * b.width) / c.width, y: b.y + (s * b.height) / c.height };
+    });
+    for (const [dx, dy] of [[5, -4], [110, -3], [110, -100], [4, -100]]) await page.mouse.click(at.x + dx, at.y + dy, { delay: 30 });
+    await page.keyboard.press("Enter");
+    await designed(page);
+    const { boundary } = decodeStoredSiteState((await page.evaluate(() => localStorage.getItem("plotline.siteState.v1")))!)!;
+    assert.deepEqual(boundary[0], [193240, 210550], "the first point is the farm's own corner");
+    assert.equal(boundary[1][1], 210550, "the second is on its edge");
+    assert.equal(boundary[3][0], 193240, "and so is the last");
+  },
+  { titles: [[[[193240, 210550], [193840, 210550], [193840, 211350], [193240, 211350]]]] }
+);
+
+await test(
+  "when the Land Registry's map doesn't answer it says so, and drawing still works",
+  async (page) => {
+    await tapAt(page, "193540, 210950");
+    await card(page).getByText("The Land Registry’s map didn’t answer. Try again, or draw round it.").waitFor();
+    await card(page).getByRole("button", { name: "Draw round it" }).click();
+    await page.getByText("Click round the edge of your land").waitFor();
+  },
+  { titles: null }
+);
 
 await test("money changes reprice the same layout, and can be put back", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
@@ -265,7 +351,8 @@ await test("a rule says its number, and the tape measure goes to the tightest sp
   await page.waitForTimeout(1300);
   assert.notEqual(await scale(), wide, "the map didn't go in for a closer look");
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.waitForTimeout(900);
+  // However long a busy machine takes over it.
+  for (let i = 0; i < 40 && (await scale()) !== wide; i++) await page.waitForTimeout(200);
   assert.equal(await scale(), wide, "the map didn't come back");
 });
 

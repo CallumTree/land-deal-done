@@ -204,7 +204,10 @@ function HowMany({ s }: { s: Site }) {
       </>
     );
   if (s.homes === 0) return <Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note>;
-  const usual = s.usualRange;
+  // What the council expects on this very land says more than what's usual on land its size.
+  const planned = s.setAside?.homes ?? null;
+  const [least, mostPlanned] = Array.isArray(planned) ? planned : [planned ?? 0, planned ?? 0];
+  const usual = planned === null ? s.usualRange : null;
   const dph = s.homes / s.areaHa;
   const top = Math.max(45, dph * 1.12, (usual?.high ?? 0) * 1.05);
   const pct = (v: number) => `${(v / top) * 100}%`;
@@ -214,6 +217,12 @@ function HowMany({ s }: { s: Site }) {
   const compared =
     worthLess
       ? `${most} would fit, but the extra ones cost more than they’d make.`
+      : planned !== null
+      ? s.homes > mostPlanned * 1.1
+        ? "Expect to lose some of these in planning."
+        : s.homes < least * 0.9
+          ? "There may be room for more."
+          : "This is close to that."
       : !usual
       ? null
       : s.homes > usual.homesHigh * 1.05
@@ -245,6 +254,11 @@ function HowMany({ s }: { s: Site }) {
       )}
       {(usual || compared) && (
         <p className="mt-2">
+          {planned !== null && (
+            <>
+              <strong className="font-semibold">{Array.isArray(planned) ? `${least} to ${mostPlanned}` : `About ${least}`}</strong> is what the council’s {s.setAside!.plan.draft ? "draft plan" : "plan"} expects on this land.{" "}
+            </>
+          )}
           {usual && (
             <>
               <strong className="font-semibold">{usual.homesLow < usual.homesHigh ? `${usual.homesLow} to ${usual.homesHigh}` : `About ${usual.homesLow}`}</strong>{" "}

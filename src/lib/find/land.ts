@@ -1,0 +1,181 @@
+// Land to choose from before there's a site: what councils have set aside
+// for homes, what's on England's brownfield registers, and the edge of any
+// other registered land. The first two are files that go out with the app
+// (public/land, from scripts/land-to-find.py), read a 20 km square at a time.
+
+import * as geo from "@/engine/geometry";
+import type { BNGPoint, BNGPolygon } from "@/engine/types";
+
+/** How many homes somebody else expects: one figure, or from and to. */
+export type Homes = number | [number, number] | null;
+
+export interface Plan {
+  council: string;
+  plan: string;
+  year: number;
+  url: string;
+  /** Not adopted yet. */
+  draft?: boolean;
+  /** The map doesn't say what the land is set aside for. */
+  unknown?: boolean;
+}
+
+/** Land set aside in a council's plan. */
+export interface SetAside {
+  id: number;
+  plan: Plan;
+  name: string;
+  homes: Homes;
+  /** For homes and something else too. */
+  mixed: boolean;
+  /** How many separate pieces it's in. The homes are for all of them together. */
+  pieces: number;
+  /** The outline, then any holes in it. */
+  rings: BNGPolygon[];
+}
+
+/** A site on a brownfield register. A spot, because the registers don't give outlines. */
+export interface Brownfield {
+  at: BNGPoint;
+  name: string;
+  hectares: number;
+  homes: Homes;
+  /** When it went on the register. */
+  year: string;
+  council: string;
+  /** Somebody had already asked for permission. */
+  asked: boolean;
+}
+
+export type TitlesResponse = { status: "ok"; titles: BNGPolygon[][] } | { status: "unavailable" };
+
+const SQUARE_M = 20_000;
+
+interface About {
+  copied: string;
+  squares: string[];
+  plans: Plan[];
+}
+interface Packed {
+  set: { i: number; p: number; n: string; h?: Homes; m?: 1; k?: number; r: number[][] }[];
+  brown: [number, number, string, number, Homes, string, string, 0 | 1][];
+}
+export interface Square {
+  set: SetAside[];
+  brown: Brownfield[];
+}
+
+const get = async <T>(name: string): Promise<T> => {
+  const res = await fetch(`/land/${name}.json`);
+  if (!res.ok) throw new Error(`land ${name} ${res.status}`);
+  return res.json() as Promise<T>;
+};
+
+/** Asked for once. A failure is forgotten, so it's tried again next time. */
+function once<T>(ask: () => Promise<T>): () => Promise<T> {
+  let asked: Promise<T> | null = null;
+  return () => (asked ??= ask().catch((err) => {
+    asked = null;
+    throw err;
+  }));
+}
+
+export const aboutLand = once(() => get<About>("about"));
+
+/** Every one of them as a dot, for when the whole country is in view: eastings and northings in turn, in hundreds of metres. */
+export const everyDot = once(() => get<{ set: number[]; brown: number[] }>("all"));
+
+const squares = new Map<string, () => Promise<Square>>();
+
+function square(key: string): Promise<Square> {
+  let ask = squares.get(key);
+  if (!ask) {
+    const [e0, n0] = key.split("-").map((v) => Number(v) * SQUARE_M);
+    ask = once(async () => {
+      const [{ plans }, packed] = await Promise.all([aboutLand(), get<Packed>(key)]);
+      return {
+        set: packed.set.map((s) => ({ id: s.i, plan: plans[s.p], name: s.n, homes: s.h ?? null, mixed: s.m === 1, pieces: s.k ?? 1, rings: s.r.map((steps) => unpacked(steps, e0, n0)) })),
+        brown: packed.brown.map(([x, y, name, hectares, homes, year, council, asked]) => ({ at: [x, y] as BNGPoint, name, hectares, homes, year, council, asked: asked === 1 })),
+      };
+    });
+    squares.set(key, ask);
+  }
+  return ask();
+}
+
+/** Each corner is written as how far it is from the last, in tenths of a metre. */
+function unpacked(steps: number[], e0: number, n0: number): BNGPolygon {
+  const out: BNGPolygon = [];
+  let [x, y] = [0, 0];
+  for (let i = 0; i < steps.length; i += 2) out.push([e0 + (x += steps[i]) / 10, n0 + (y += steps[i + 1]) / 10]);
+  return out;
+}
+
+/** Everything in a box: west, south, east, north. */
+export async function landIn([w, s, e, n]: number[]): Promise<Square> {
+  const { squares: there } = await aboutLand();
+  const keys: string[] = [];
+  const at = (v: number) => Math.floor(v / SQUARE_M);
+  for (let x = at(w); x <= at(e); x++) for (let y = at(s); y <= at(n); y++) if (there.includes(`${x}-${y}`)) keys.push(`${x}-${y}`);
+  const found = await Promise.all(keys.map(square));
+  // Land across a line between squares is in both.
+  const set = new Map(found.flatMap((f) => f.set).map((a) => [a.id, a]));
+  return { set: [...set.values()], brown: found.flatMap((f) => f.brown) };
+}
+
+export async function titlesAt(p: BNGPoint, signal: AbortSignal): Promise<TitlesResponse> {
+  const res = await fetch(`/api/titles?p=${p.map((v) => Math.round(v)).join()}`, { signal });
+  if (!res.ok) throw new Error(`titles ${res.status}`);
+  return res.json() as Promise<TitlesResponse>;
+}
+
+const holds = ([outer, ...holes]: BNGPolygon[], p: BNGPoint) => geo.pointInPolygon(p, outer) && !holes.some((h) => geo.pointInPolygon(p, h));
+
+/** The smallest set-aside land a spot is in: a big one can have others inside it. */
+export const setAsideAt = (land: Square, p: BNGPoint): SetAside | null =>
+  land.set.filter((a) => holds(a.rings, p)).sort((a, b) => geo.area(a.rings[0]) - geo.area(b.rings[0]))[0] ?? null;
+
+/** The land set aside that a site is on, if it takes up most of the site. */
+export function setAsideUnder(land: Square, site: BNGPolygon): SetAside | null {
+  const [xs, ys] = [site.map((p) => p[0]), site.map((p) => p[1])];
+  const [w, s, e, n] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const spots: BNGPoint[] = [];
+  for (let i = 0; i < 15; i++) for (let j = 0; j < 15; j++) {
+    const p: BNGPoint = [w + ((i + 0.5) * (e - w)) / 15, s + ((j + 0.5) * (n - s)) / 15];
+    if (geo.pointInPolygon(p, site)) spots.push(p);
+  }
+  const best = land.set.map((a) => ({ a, share: spots.filter((p) => holds(a.rings, p)).length / Math.max(1, spots.length) })).sort((x, y) => y.share - x.share || geo.area(x.a.rings[0]) - geo.area(y.a.rings[0]))[0];
+  return best && best.share > 0.5 ? best.a : null;
+}
+
+/** More corners than this slow the design down and say nothing more about the land. */
+const MOST_CORNERS = 90;
+
+/** An outline the design can work with: the same shape with no more corners than it needs. */
+export function asSite(outline: BNGPolygon): BNGPolygon | null {
+  for (const slack of [0.3, 0.6, 1, 1.5, 2.5, 4, 6]) {
+    const thin = thinned(geo.stripClosingDuplicate(outline), slack);
+    if (thin.length >= 3 && (thin.length <= MOST_CORNERS || slack === 6) && geo.isSimplePolygon(thin)) return thin.map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10] as BNGPoint);
+  }
+  return null;
+}
+
+/** Douglas and Peucker's way: a corner goes if the line without it passes within `slack` metres. */
+function thinned(ring: BNGPolygon, slack: number): BNGPolygon {
+  // Cut the ring at two far corners, so both halves have fixed ends.
+  const far = ring.reduce((best, p, i) => (geo.length(geo.sub(p, ring[0])) > geo.length(geo.sub(ring[best], ring[0])) ? i : best), 0);
+  const line = (pts: BNGPolygon): BNGPolygon => {
+    if (pts.length < 3) return pts;
+    const [a, b] = [pts[0], pts[pts.length - 1]];
+    let [at, most] = [0, 0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = geo.distancePointToSegment(pts[i], a, b);
+      if (d > most) [at, most] = [i, d];
+    }
+    return most <= slack ? [a, b] : [...line(pts.slice(0, at + 1)).slice(0, -1), ...line(pts.slice(at))];
+  };
+  return [...line(ring.slice(0, far + 1)).slice(0, -1), ...line([...ring.slice(far), ring[0]]).slice(0, -1)];
+}
+
+/** "68 homes", "45 to 55 homes". */
+export const homesSaid = (h: Homes) => (h === null ? null : `${(Array.isArray(h) ? h : [h]).map((v) => v.toLocaleString("en-GB")).join(" to ")} homes`);

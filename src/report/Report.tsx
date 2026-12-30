@@ -5,6 +5,7 @@
 // has none.
 
 import { homeName } from "@/copy/homes";
+import { homesSaid } from "@/lib/find/land";
 import { getComplianceCopy } from "@/copy/labels";
 import { LIGHT_MAP, homeColour } from "@/map/palette";
 import { OS_CREDIT } from "@/map/osTiles";
@@ -77,7 +78,12 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
       <Sheet foot={foot(2)}>
         <H>The homes</H>
         <Homes s={s} />
-        {s.usualRange && s.usualRange.low < s.usualRange.high && (
+        {s.setAside?.homes && (
+          <p className="mt-3">
+            The council has set this land aside for about {homesSaid(s.setAside.homes)} in the {s.setAside.plan.plan}, {s.setAside.plan.draft ? "still a draft" : s.setAside.plan.year}. This layout shows {s.homes}.
+          </p>
+        )}
+        {!s.setAside?.homes && s.usualRange && s.usualRange.low < s.usualRange.high && (
           <p className="mt-3">
             {s.elsewhere ? `New homes in ${s.councilName} usually go in at` : "Approved schemes nearby run at"} {s.usualRange.low} to {s.usualRange.high} homes per hectare, which would be {s.usualRange.homesLow} to {s.usualRange.homesHigh} homes here. This layout shows {s.homes}.
           </p>

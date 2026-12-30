@@ -57,5 +57,7 @@ export interface SiteChecks {
   clear: CheckId[];
   /** The map didn't answer. Never the same as clear. */
   failed: CheckId[];
+  /** The day our own copy of England's maps was taken. */
+  copied?: string;
 }
 export type SiteChecksResponse = SiteChecks | { status: "unavailable" };

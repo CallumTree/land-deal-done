@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { getComplianceCopy } from "@/copy/labels";
+import { onDay } from "@/ui/when";
 import { EYE_BACK_M } from "@/lib/roads/entranceView";
 import { callsToMake, PRICES_FROM, type Call } from "@/lib/pack/jobs";
 import { needsOf } from "@/lib/pack/needs";
@@ -89,7 +90,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
             ))}
             {clear.length > 0 && (
               <Item verdict="pass" title="Unlikely here" figure={clear.length}>
-                <p>{clear.map((id) => TITLES[id]).join(", ")}. The maps show nothing for these on this land or near enough to matter.</p>
+                <p>{clear.map((id) => TITLES[id]).join(", ")}. The maps show nothing for these on this land or near enough to matter.{checks.status === "ok" && checks.copied && ` Our copy of England’s planning maps is from ${onDay(checks.copied)}.`}</p>
               </Item>
             )}
           </Group>

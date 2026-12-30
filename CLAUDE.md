@@ -46,7 +46,7 @@ The flow: **find → design → snags → pack → apply.** See "The flow" below
   - The day before, the lorry had come off the design screen: "is that really the developer's job to be thinking about". That still holds for the Design tab. Councils do ask for it: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
 
 - **The flow (Callum, 29 Dec):** his five steps, agreed. If a screen doesn't help one of these, it goes.
-  1. **Find.** The map opens with allocated land already outlined; draw your own if it isn't there. **For-sale land comes after launch:** there's no free feed, so it needs a partner. No country has one open map of allocated sites. Free now: England's brownfield register (40,453 sites), and the outline of any registered land in England, so a tap could draw the red line. Wales is council by council.
+  1. **Find.** The map opens with allocated land already outlined; draw your own if it isn't there. **For-sale land comes after launch:** there's no free feed, so it needs a partner. Built 30 Dec 2026: see "Finding land".
   2. **Design.** Tap the land and its data loads by itself, so the design avoids it from the start. Three options at most: likely to pass, most homes, best value.
   3. **Snags.** Each has one of three answers: **sorted** by the design, **in the costs**, or **somebody to ring**. Why: "if it becomes too overwhelming people just won't use it".
   4. **Lender pack.** "Costs, expenses, sales = £, done, simple. Detail listed in an expansion."
@@ -94,6 +94,30 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 - The lorry is the one on councils' own drawings (sizes and sources in `lorry.ts`). Three moves is met, more is amber, can't turn is red.
 - `npm run test:lorry` checks every spot it stands in against the finished roads and homes, with none of the code that chose it.
 - It found that a road ending in a short side road isn't somewhere to turn (28 Dec): it's a bend, and the lorry got stuck.
+
+## Finding land
+Step 1 of the flow. The map opens on England and Wales with every piece of land there is to choose from as a dot. Closer in they're outlines. Tap one, and one button turns it into a site.
+- **Three kinds** (`src/lib/find/land.ts`, drawn by `src/map/findLayer.ts`, tapped through `useFind.ts`):
+  - **Set aside by a council:** 2,874 pieces from 21 plans. London's boroughs are most of it, and London's map doesn't say what each is for, so the app says that.
+  - **England's brownfield registers:** 8,507 sites with no permission yet. The ones with permission are left out: most have been built. A register gives a spot and not an outline, so the edge comes from the Land Registry.
+  - **Anything else:** the edge of the registered title under the tap (`/api/titles`). Our own copy in Wales, Planning Data in England.
+- **Nobody publishes one map of what's set aside.** `scripts/land/plans.json` lists each council that gives out its outlines. **Only ones whose licence says it's open go in.** Many more are on public map servers with no licence on them: ask those councils, don't take them. The app says no blue doesn't mean none.
+  - **Pembrokeshire County's own aren't in it.** Its map has no open licence, and its new plan is still being examined. The National Park's are.
+  - Left out: Eryri (its terms need reading) and the Yorkshire Dales (a new plan replaced it in June 2026). Sheffield's is a draft and drawn dashed.
+- **A title over 20 ha isn't offered whole:** it's a farm. Its edge stays on the map, and a point drawn near it lands on it.
+- Holes in a title become land to keep off. `asSite` takes corners out until there are 90 or fewer.
+- **The council's number of homes is shown beside ours** where it's known, on land that's all of what was set aside. Tested blind on 150 pieces: our count is 22% out, no better than 30 homes a hectare (`test-sites/COUNCIL-NUMBERS-TEST.md`). So never present our count as what a council will accept.
+- 110 real outlines went through the design and the checker with no failures.
+- To refresh: `scripts/land-to-find.py`. `npm run test:find` checks the files.
+
+## Our own copies of maps
+`data/`, read by `src/lib/ourCopy/server.ts`: 10 km squares, one small file each, sent out with the pages that use them (`next.config.ts`).
+- **England's planning maps** (16 of them, 57 MB): the service was down twice on 29 Dec 2026. Against the live one on 45 pieces of land: 54 answers of 55 the same, and the other was one listed building on the line. Milliseconds instead of about twenty questions. England's designs now keep off ancient woodland, monuments and protected wildlife, as Wales's already did.
+- **Wales's registered titles** (1.6 million, 79 MB): nobody lets you ask for them, so the monthly files are cut up.
+- **A square we don't hold is "couldn't check", never clear.** The Planning tab and the pack say the date of England's copy.
+- **They go stale.** Run both scripts again before launch and every month after, tree orders most of all. Not automatic yet.
+- Still asked for live: England's registered titles (23 million), flood maps, drinking water zones, radon and everything in Wales but titles.
+- **Positions:** proj4 alone puts longitude and latitude about 2 m out on the National Grid, 3.6 m at worst. `src/lib/grid` puts that right to a few centimetres. Always go through it on the server.
 
 ## The drawing
 `src/map/drawing/` draws a site once, for everything: the map, the outline, the report, the front page and 3D.
@@ -207,7 +231,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 - **Could stop it:** only there when something was found that could. Above both of the others, whichever kind it is, because one of these ends the scheme.
 - **Every council checks:** what the layout itself has to meet, each with its number. What goes in with every application is folded away under it, with the council's exact fee (England's from 8 December 2026, Wales's from 1 December 2025 and due to rise on 1 April 2027).
 - **What people charge is rough:** published price guides, not quotes. Callum's own jobs would beat them. It comes out of the fees already in Costs, so never add it on.
-- **Land Registry** (`siteChecks/titles.ts`): how many registered titles the land is in, England only, because Planning Data doesn't carry Wales's. Names of owners aren't open: £7 a title. Never in the council's pack.
+- **Land Registry** (`siteChecks/titles.ts`): how many registered titles the land is in. Names of owners aren't open: £7 a title. Never in the council's pack.
 - **Planning history isn't open anywhere.** Planning Data's set is empty. PlanIt has about 20 million applications but doesn't say if we can use them, so ask. PlanningLens sells it at 30p a look-up.
 - **Depends on the site:** what was found here, in three lists with a figure for each at the top of the tab. **To do** is by person, not by problem (`src/lib/pack/jobs.ts`): six problems are usually four calls. Whoever has a survey season to catch comes first, because missing it costs a year. **In the costs** is the appraisal's own lines. **Sorted** is what the design keeps off and what the maps rule out. Then the bin lorry. **The land decides what's on this list, not the council's reputation:** bats come from hedges, trees and old roofs, so central Birmingham mostly drops them by itself.
 - The council's own checklist is linked at the bottom. England's 292 are in `councilChecklists.ts` (`scripts/council-checklists.py`, from Planning Data). Wales has one for the country.
@@ -216,7 +240,7 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 ### What could stop it
 `src/lib/siteChecks/`. Twenty-two kinds of thing looked up the moment there's a red line, in Wales and England (Scotland has radon and buildings only): `server/look.ts` asks, `what.ts` says it in plain words with what you'll need and what it's likely to cost.
 - **Found, clear and couldn't check are three different answers.** A map that doesn't reply is never shown as clear, and the line beside the headline figures says so too. Before 29 Dec 2026 it could say every rule was met on land in flood zone 3, because the flood map was down.
-- **Flood zones** are drawn and kept clear in both countries (`src/lib/siteLayers`). Wales bars homes on open land in zone 3 from rivers or the sea; England only allows them when nowhere safer will do, so both start with no homes there. England's come from the Environment Agency, not Planning Data's copy: that's older, and was down for over half an hour on 29 Dec 2026. The rest of England's checks still come from Planning Data, so when it's down thirteen maps don't answer and the app says so. **It was down twice on 29 Dec 2026** (from about 12:20 for over an hour, and again from 15:46), so England needs our own copy of those maps before launch. While at it, ask in five questions a site instead of about twenty.
+- **Flood zones** are drawn and kept clear in both countries (`src/lib/siteLayers`). Wales bars homes on open land in zone 3 from rivers or the sea; England only allows them when nowhere safer will do, so both start with no homes there. England's come from the Environment Agency, not Planning Data's copy, which is older. The rest of England's checks come from our own copy (see above).
 - Land to keep off (ancient woodland and 15m round it, monuments, common land) goes straight into the design.
 - **Pipes can't be looked up:** no water company publishes them. The user draws them and homes stay 3.5m from a sewer and 4.5m from a main, Welsh Water's own figures at Sageston.
 - **Buildings already on the land** come with the roads (`/api/roads`, same Ordnance Survey service). The app counts them, says the layout is drawn over them and that knocking them down isn't costed. It doesn't design round them. On Fern Rise the map shows 9 homes, exactly what was approved. **Gibbas Way's outline is wrong:** it takes in four real houses along the road.

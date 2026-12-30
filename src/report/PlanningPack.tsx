@@ -7,6 +7,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import { homeName } from "@/copy/homes";
+import { onDay } from "@/ui/when";
 import * as geo from "@/engine/geometry";
 import { heightAt } from "@/engine/ground";
 import { LEAST_WALL_M } from "@/engine/levels";
@@ -736,6 +737,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
           </ul>
           {last && c.failed.length > 0 && <p className="mt-3">These maps didn’t answer, so they still need checking: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           {last && c.clear.length > 0 && <p className="mt-3 text-[9pt] text-ink-2">Checked and clear: {c.clear.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
+          {last && c.copied && <p className="mt-2 text-[9pt] text-ink-2">England’s planning maps are as they stood on {onDay(c.copied)}.</p>}
         </>
       )}
       {last && s.nation && (

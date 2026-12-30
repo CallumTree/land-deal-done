@@ -18,6 +18,7 @@ import { Icon, Mark, type IconName } from "@/ui/icons";
 import { setTheme, useTheme } from "@/ui/theme";
 import { CostsPanel } from "./CostsPanel";
 import { DesignPanel } from "./DesignPanel";
+import { FindCard } from "./FindCard";
 import { PlanningPanel } from "./PlanningPanel";
 import { ReportPanel } from "./ReportPanel";
 import { SaveButton, SaveDialogs } from "./SaveControls";
@@ -25,6 +26,7 @@ import { SiteFigure } from "./SiteFigure";
 import { SitePanel } from "./SitePanel";
 import { signed } from "./costs";
 import { useChange } from "./useChange";
+import { useFind } from "./useFind";
 import { useSaving, type Saving } from "./useSaving";
 import { useShowing, type Showing } from "./useShowing";
 import { useSite, type Site } from "./useSite";
@@ -97,7 +99,8 @@ function Tool() {
     setView((v) => (v === "3D" ? "plan" : v));
   }, []);
 
-  const editable = hasSite && !draw.kind;
+  const find = useFind(s, map, theme);
+  const editable = hasSite && !draw.kind && !s.finding;
   const flat = !in3D || !hasSite;
   const outlined = view === "outline" || view === "levels";
   /** Where the phone sheet was before the drawing was asked something, to go back to. */
@@ -126,6 +129,7 @@ function Tool() {
               rough={s.isRough}
               drawing={draw.kind}
               draft={draw.points}
+              guide={find.guide}
               onDraftPoint={draw.add}
               onDraftFinish={draw.finish}
               editable={editable}
@@ -148,7 +152,8 @@ function Tool() {
               onRoadStop={s.setRoadStop}
               onDragStateChange={s.drag}
               view={s.view}
-              padding={fitPadding()}
+              padding={fitPadding(s.finding)}
+              openingPadding={openingPadding()}
               tightPlotIds={s.tightPlotIds}
               theme={theme}
               look={outlined ? "lines" : "colour"}
@@ -173,7 +178,7 @@ function Tool() {
           )}
 
           <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 md:top-9">
-            {hasSite && !draw.kind && (
+            {editable && (
               <div className="rounded-md shadow-lift">
                 <Segments
                   label="View"
@@ -224,7 +229,8 @@ function Tool() {
             )}
           </div>
 
-          <Hint s={s} saving={saving} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
+          <FindCard find={find} />
+          <Hint s={s} saving={saving} hasPicked={find.picked !== null} showing={showing} onPutAway={putAway} designing={tab === "design" && flat} />
           <p className="absolute right-0 bottom-[calc(var(--sheet-low)+3.25rem)] z-[6] bg-sheet/80 px-1.5 text-right text-[10px] text-ink-2 md:bottom-0">
             {!flat && <span className="block">Drag to turn, pinch or scroll to zoom</span>}
             {OS_CREDIT}
@@ -253,9 +259,16 @@ function Tool() {
   );
 }
 
-function fitPadding(): [number, number, number, number] {
-  if (typeof window === "undefined" || window.innerWidth >= 768) return [60, 60, 60, 70];
-  return [60, 24, LOW_PX + 90, 24];
+/** Room round whatever the map is told to show. The card about a piece of land sits over the bottom of it. */
+function fitPadding(finding: boolean): [number, number, number, number] {
+  if (typeof window === "undefined" || window.innerWidth >= 768) return [60, 60, finding ? 240 : 60, 70];
+  return [60, 24, LOW_PX + (finding ? 270 : 90), 24];
+}
+
+/** A phone opens with the panel half way up, so the country goes above it. */
+function openingPadding(): [number, number, number, number] {
+  if (typeof window === "undefined" || window.innerWidth >= 768) return [50, 40, 90, 50];
+  return [12, 12, Math.round(window.innerHeight * 0.54) + 64, 12];
 }
 
 function zoom(map: import("ol/Map").default | null, by: number) {
@@ -336,7 +349,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
         )}
       </div>
       <div className="flex shrink-0 items-center">
-        {s.hasSite && !s.draw.kind && (
+        {s.hasSite && !s.draw.kind && !s.finding && (
           <>
             <IconButton icon="undo" label="Undo" disabled={!s.undo} onClick={() => s.undo?.()} />
             <IconButton icon="redo" label="Redo" disabled={!s.redo} onClick={() => s.redo?.()} className="max-sm:hidden" />
@@ -358,7 +371,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
 }
 
 /** What to do on the map right now, with the buttons to do it. */
-function Hint({ s, saving, showing, onPutAway, designing }: { s: Site; saving: Saving; showing: Showing; onPutAway: () => void; designing: boolean }) {
+function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site; saving: Saving; hasPicked: boolean; showing: Showing; onPutAway: () => void; designing: boolean }) {
   const { draw } = s;
   const n = draw.points.length;
   let text: React.ReactNode = null;
@@ -370,7 +383,7 @@ function Hint({ s, saving, showing, onPutAway, designing }: { s: Site; saving: S
     text =
       n === 0
         ? draw.kind === "boundary"
-          ? "Find your land, then click round its edge"
+          ? "Click round the edge of your land"
           : draw.pipe
             ? `Click along the ${PIPE_NAME[draw.pipe].toLowerCase()}, from one side of the site to the other`
             : `Click round the land where there’s ${draw.bars === "buildings" ? "no homes" : "nothing"} allowed`
@@ -390,6 +403,15 @@ function Hint({ s, saving, showing, onPutAway, designing }: { s: Site; saving: S
           </Button>
         )}
         {draw.canCancel && <IconButton icon="close" label="Cancel" onClick={draw.cancel} />}
+      </>
+    );
+  } else if (s.finding) {
+    if (hasPicked) return null;
+    text = "Tap any land to see its edge";
+    buttons = (
+      <>
+        <Button onClick={draw.startBoundary}>Draw it myself</Button>
+        {s.stopFinding && <IconButton icon="close" label="Back to my site" onClick={s.stopFinding} />}
       </>
     );
   } else if (s.crossed) {
@@ -528,7 +550,7 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
     return (
       <div className="px-5 pt-1 pb-3 md:hidden">
         <p className="text-base font-semibold">Find your land</p>
-        <p className="text-ink-2">Search here, or move the map and click round the edge.</p>
+        <p className="text-ink-2">Search here, or tap the map.</p>
       </div>
     );
   }

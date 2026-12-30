@@ -37,7 +37,8 @@ export function PlaceSearch({ onFound }: { onFound: (v: { center: BNGPoint; reso
 
   useEffect(() => {
     if (text.trim().length < 3 || text === picked.current) return;
-    const t = setTimeout(() => look(false), 250);
+    // Enter may have gone straight there in the meantime.
+    const t = setTimeout(() => text !== picked.current && look(false), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
