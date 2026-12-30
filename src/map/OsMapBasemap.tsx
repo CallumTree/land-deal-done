@@ -19,6 +19,8 @@ const SEA = "#d7e0e5";
 const SEA_BEYOND = 150;
 /** All the National Grid covers: there are no tiles outside it. */
 const BRITAIN = [0, 0, 700_000, 1_300_000];
+/** One late piece of the map isn't a problem. Nothing arriving for this long after one fails is. */
+const QUIET_MS = 3000;
 
 type OlMap = import("ol/Map").default;
 
@@ -39,6 +41,7 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
   useEffect(() => {
     let gone = false;
     let map: OlMap | undefined;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     (async () => {
       const [{ default: Map }, { default: View }, { default: TileLayer }, { default: XYZ }] = await Promise.all([
         import("ol/Map"),
@@ -54,8 +57,14 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
       const layers = [];
       if (url) {
         const source = new XYZ({ url, projection: OS_TILE_SOURCE_EPSG, crossOrigin: "anonymous", minZoom: SMALLEST_SCALE });
-        source.on("tileloadend", () => !gone && setProblem(null));
-        source.on("tileloaderror", () => !gone && setProblem("tiles"));
+        source.on("tileloadend", () => {
+          clearTimeout(quiet);
+          if (!gone) setProblem(null);
+        });
+        source.on("tileloaderror", () => {
+          clearTimeout(quiet);
+          quiet = setTimeout(() => !gone && setProblem("tiles"), QUIET_MS);
+        });
         layers.push(new TileLayer({ source, className: TILE_CLASS, extent: BRITAIN, background: (mPerPx) => (mPerPx > SEA_BEYOND ? SEA : "rgba(0,0,0,0)") }));
       }
       map = new Map({
@@ -71,6 +80,7 @@ export function OsMapBasemap({ opening, openingPadding, dark, onMapChange }: Pro
     })();
     return () => {
       gone = true;
+      clearTimeout(quiet);
       onMapChange(null);
       map?.setTarget(undefined);
     };
