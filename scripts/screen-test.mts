@@ -929,9 +929,10 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   assert.equal(await page.getByText("Drag from one road to another, or into empty land").count(), 0);
   await page.getByText("Contains OS data © Crown copyright").first().waitFor();
   // The plan stays under it until the first picture is up, and is there again the moment you go back.
-  await page.locator(".ol-viewport").waitFor({ state: "hidden" });
+  // (3D draws its floor from maps of its own, out of sight.)
+  await page.locator("main .ol-viewport").waitFor({ state: "hidden" });
   await page.getByRole("radio", { name: "Plan" }).click();
-  await page.locator(".ol-viewport").waitFor({ timeout: 1000 });
+  await page.locator("main .ol-viewport").waitFor({ timeout: 1000 });
   assert.equal(await page.getByRole("img", { name: "The site in 3D" }).count(), 0);
 });
 

@@ -46,9 +46,12 @@ export async function captureGroundTexture(boundary: BNGPolygon, { dark, paper =
   document.body.appendChild(box);
   try {
     const [{ default: Map }, { default: View }] = await Promise.all([import("ol/Map"), import("ol/View"), ensureBngProjectionRegistered()]);
-    let [came, failed] = [0, 0];
+    let came = 0;
+    let giveUp = () => {};
+    // One square missing is a hole, so there's no point waiting for the rest.
+    const failed = new Promise<"failed">((resolve) => (giveUp = () => resolve("failed")));
     // Names lying on the ground in 3D are upside down from half the places you can stand.
-    const { layers } = await baseMap({ dark, detail: !paper, names: paper, onLoad: () => came++, onFail: () => failed++ });
+    const { layers } = await baseMap({ dark, detail: !paper, names: paper, onLoad: () => came++, onFail: giveUp });
     const map = new Map({
       target: box,
       layers,
@@ -57,14 +60,11 @@ export async function captureGroundTexture(boundary: BNGPolygon, { dark, paper =
       controls: [],
       interactions: [],
     });
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, RENDER_TIMEOUT_MS);
-      map.once("rendercomplete", () => {
-        clearTimeout(timer);
-        resolve();
-      });
+    const drawn = new Promise<"drawn">((resolve) => {
+      setTimeout(() => resolve("drawn"), RENDER_TIMEOUT_MS);
+      map.once("rendercomplete", () => resolve("drawn"));
     });
-    const canvas = came > 0 && failed === 0 ? map.getViewport()?.querySelector("canvas") ?? null : null;
+    const canvas = (await Promise.race([failed, drawn])) === "drawn" && came > 0 ? map.getViewport()?.querySelector("canvas") ?? null : null;
     map.setTarget(undefined);
     return { canvas, halfWidth: span / 2, halfHeight: span / 2 };
   } catch {
