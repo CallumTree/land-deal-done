@@ -50,7 +50,6 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
     <PaperView title={`Report: ${title}`} saveAs={`${title} feasibility`} onClose={onClose}>
       <Sheet foot={foot(1)}>
         <h1 className="wide text-[25pt] leading-[1.1] font-bold">{title}</h1>
-        <p className="mt-1 text-ink-2">Housing feasibility report, {date}</p>
         <div className="relative mt-5 overflow-hidden border border-ink" style={{ width: `${PLAN.width}mm`, height: `${PLAN.height}mm` }}>
           <PlanSvg boundary={boundary} layout={layout} zones={zones} mPerPx={(scale * 25.4) / 1000 / PRINT_DPI} lineM={(0.6 * scale) / 1000} frameM={frameM} ground={ground} className="size-full" label={`Plan of ${s.homes} homes`} />
           <NorthAndScale scale={scale} />
@@ -70,7 +69,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <Cell small label="Prepared by">{preparedBy || "Not given"}</Cell>
         </div>
         <p className="mt-3 text-[8pt] text-ink-2">
-          A first look, drawn by computer. Not a survey, or a design to build from. Planting, cars, sheds and roof shapes only show how it could look.
+          A first look. Not a survey, or a design to build from. Planting, cars, sheds and roof shapes are only for show.
           {ground && ` ${OS_CREDIT}.`}
         </p>
       </Sheet>
@@ -80,7 +79,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
         <Homes s={s} />
         {s.setAside?.homes && (
           <p className="mt-3">
-            Set aside by the council for about {homesSaid(s.setAside.homes)}: {s.setAside.plan.plan}, {s.setAside.plan.draft ? "still a draft" : s.setAside.plan.year}.
+            Set aside for about {homesSaid(s.setAside.homes)}: {s.setAside.plan.plan}, {s.setAside.plan.draft ? "still a draft" : s.setAside.plan.year}.
           </p>
         )}
         {!s.setAside?.homes && s.usualRange && s.usualRange.low < s.usualRange.high && (
@@ -95,11 +94,11 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <p>The open maps didn’t answer, so nothing here is checked.</p>
         ) : (
           <>
-            {s.found.length === 0 && <p>Nothing on the open maps. Sewers, wildlife and the ground itself still need checking.</p>}
+            {s.found.length === 0 && <p>Nothing on the open maps. Sewers, wildlife and the ground aren’t checked.</p>}
             <ul>
               {worst.map((f) => (
                 <li key={f.id} className="flex gap-2 border-b border-rule py-1.5 text-[8.5pt] leading-snug">
-                  <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} />
+                  <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} quiet />
                   <span>
                     <strong className="font-semibold">{f.title}.</strong> {f.needs ?? f.means} {f.cost && <span className="text-ink-2">{f.cost}</span>}
                   </span>
@@ -113,13 +112,13 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
       </Sheet>
 
       <Sheet foot={foot(3)}>
-        <H>Rules checked</H>
+        <H>{s.checks.every((c) => c.status === "pass") ? "Every rule met" : "Rules checked"}</H>
         <ul className="grid grid-cols-2 gap-x-8">
           {s.checks.filter(isWorthSaying).map((c) => {
             const { title, detail } = getComplianceCopy(c);
             return (
               <li key={c.id} className="flex gap-2 border-b border-rule py-1.5 text-[8.5pt] leading-snug">
-                <VerdictMark verdict={c.status} />
+                <VerdictMark verdict={c.status} quiet />
                 <span>
                   <span className={c.status === "pass" ? "" : "font-semibold"}>{title}</span>
                   {c.status !== "pass" && <span className="block text-ink-2">{detail}</span>}
@@ -136,7 +135,7 @@ export function Report({ s, title, preparedBy, onClose }: { s: Site; title: stri
           <H>The money</H>
           {viability && (
             <p className="mb-4 flex gap-2">
-              <VerdictMark verdict={viability.verdict} />
+              {viability.verdict !== "pass" && <VerdictMark verdict={viability.verdict} />}
               <span>
                 <strong className="font-semibold">{viability.says}</strong> {viability.why}
               </span>
@@ -169,25 +168,25 @@ function Limits({ s }: { s: Site }) {
       <H>What this doesn’t tell you</H>
       <ul className="list-disc space-y-1 pl-4">
         <li>Whether you’d get planning permission.</li>
-        <li>What the land would fetch. This is an estimate, not a valuation.</li>
-        <li>What’s in the ground. Trees, sewers, soil and ecology need surveys, and can cost homes.</li>
+        <li>What the land would fetch. An estimate, not a valuation.</li>
+        <li>Trees, sewers, soil and ecology. Surveys can cost homes.</li>
         <li>Cash flow or land tax. Finance is one year’s interest on the costs.</li>
-        {s.homes < 10 && s.nation === "W" && <li>The payment small sites usually make towards affordable homes elsewhere.</li>}
-        {s.elsewhere && <li>{s.councilName}’s own rules on parking, gardens and roads. These are the usual ones.</li>}
+        {s.homes < 10 && s.nation === "W" && <li>The payment small sites usually make for affordable homes.</li>}
+        {s.elsewhere && <li>{s.councilName}’s own rules on parking, gardens and roads.</li>}
         {s.levyMissing && <li>The Community Infrastructure Levy, if the council charges one.</li>}
       </ul>
     </>
   );
 }
 
-/** What the land could be worth at the ends of what's likely, and why it's that wide. */
+/** What the land could be worth at the ends of what's likely, and what each figure does to it by itself. */
 function Range({ s }: { s: Site }) {
   const { low, high, movers } = s.range!;
   const mid = s.metrics!.residualLandValue;
   return (
     <div className="border-y border-ink py-3">
       <p className="wide text-[13pt] font-bold">{high <= 0 ? "Not likely to be worth anything as drawn" : low <= 0 ? `Anything from nothing to ${gbpShort(high)}` : `Likely to be between ${gbpShort(low)} and ${gbpShort(high)}`}</p>
-      <p className="mt-1 mb-2 text-ink-2">Middle estimate {gbpShort(mid)}. What each figure could do to it by itself:</p>
+      <p className="mt-1 mb-2 text-ink-2">Middle estimate {gbpShort(mid)}</p>
       <table className="w-full text-[9pt]">
         <tbody>
           {movers.map((v) => (

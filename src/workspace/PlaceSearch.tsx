@@ -28,7 +28,7 @@ export function PlaceSearch({ onFound }: { onFound: (v: { center: BNGPoint; reso
       if (goStraightThere && places.length > 0) go(places[0]);
       else setFound(places);
     } catch {
-      if (!stop.signal.aborted) setProblem("Search isn’t working right now. You can still move the map by hand.");
+      if (!stop.signal.aborted) setProblem("Search isn’t working right now.");
     }
   };
   const go = (p: FoundPlace) => {

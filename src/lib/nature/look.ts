@@ -173,7 +173,7 @@ export function wildlifeFindings(w: Wildlife, nation: Nation): { found: Finding[
       means: `There are trees over ${w.woodPct > 95 ? "nearly all" : `about ${Math.round(w.woodPct / 5) * 5}%`} of the site, and the design and the land value assume they’re gone. ${
         nation === "W" ? "Wales only lets trees go for a clear public benefit, with three planted for every one lost." : "The council will want them kept wherever possible."
       }`,
-      needs: "A tree survey: which stay, and how far to keep from the roots.",
+      needs: "A tree survey.",
       source: WOODS[nation],
     });
   else clear.push("trees");
@@ -191,8 +191,8 @@ export function wildlifeFindings(w: Wildlife, nation: Nation): { found: Finding[
       id: "bats",
       title: "Bats",
       couldStop: false,
-      means: `${said[0].toUpperCase()}${said.slice(1)} on or beside the site, where bats may feed or roost.`,
-      needs: "An ecologist’s visit, any time of year. If that finds signs, dusk surveys from May to September: miss them and you wait a year.",
+      means: `${said[0].toUpperCase()}${said.slice(1)} on or beside the site.`,
+      needs: "An ecologist’s visit. If it finds signs, dusk surveys from May to September: miss them and you wait a year.",
       source: ADVICE,
     });
   } else clear.push("bats");
@@ -202,8 +202,8 @@ export function wildlifeFindings(w: Wildlife, nation: Nation): { found: Finding[
       id: "newts",
       title: "Newts",
       couldStop: false,
-      means: `${w.ponds.length === 1 ? "There’s a pond" : `There are ${w.ponds.length} ponds`} within ${PONDS_WITHIN_M} m${nearest.m < 1 ? `, ${w.ponds.length === 1 ? "and it’s" : "one of them"} on the site` : `, the nearest about ${tens(Math.max(10, nearest.m))} m away`}. Great crested newts live near ponds, though not everywhere.`,
-      needs: "A word with the council’s ecologist. If they’re known round here, a survey in spring.",
+      means: `${w.ponds.length === 1 ? "There’s a pond" : `There are ${w.ponds.length} ponds`} within ${PONDS_WITHIN_M} m${nearest.m < 1 ? `, ${w.ponds.length === 1 ? "and it’s" : "one of them"} on the site` : `, the nearest about ${tens(Math.max(10, nearest.m))} m away`}.`,
+      needs: "A word with the council’s ecologist. Maybe a survey in spring.",
       source: ADVICE,
     });
   } else clear.push("newts");

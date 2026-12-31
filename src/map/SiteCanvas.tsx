@@ -11,11 +11,10 @@ import { PAST_JUNCTION_M } from "@/engine/rules";
 import type { BNGPoint, BNGPolygon, LayoutResult, RestrictionBars } from "@/engine/types";
 import { holdRoad, type Dragged } from "@/lib/dragRoad";
 import { handRoadPaths, JOIN_WITHIN_M, type HandRoads, type RoadHandle } from "@/lib/handRoads";
-import { sameLand } from "@/lib/land";
 import type { Pipe } from "@/lib/pipes";
 import { lessMotion } from "@/ui/motion";
 import { createAnswerLayer, type Answer, type AnswerLayer } from "./answerLayer";
-import { arrivalOf, changeOf } from "./drawing/arrival";
+import { arrivalOf } from "./drawing/arrival";
 import { drawSite } from "./drawing/siteDrawing";
 import { styleFor, type Look } from "./drawing/styles";
 import { OsMapBasemap } from "./OsMapBasemap";
@@ -520,10 +519,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
       /** The design drawing itself just now. Handles and warnings wait for it. */
       let arriving: LayoutResult | null = null;
-      /** One design settling into another. Everything stays usable while it does. */
-      let settling: LayoutResult | null = null;
-      /** The last design drawn, and the land it was for. */
-      let seen: { layout: LayoutResult; boundary: BNGPolygon } | null = null;
       let answering: Answer | null = null;
 
       function redraw() {
@@ -575,21 +570,10 @@ export function SiteCanvas(props: SiteCanvasProps) {
           }
         }
         const site = { boundary: l ? b : [], layout: l, zones, roadLines: roads ? handRoadPaths(roads) : null, lit: isLit, broken };
-        if (l && !rough && !arriving && seen && seen.layout !== l && sameLand(seen.boundary, b) && !isDraggingRef.current && broken < 0 && !lessMotion()) {
-          const change = changeOf(seen.layout, { ...site, layout: l }, e);
-          if (change) {
-            settling = l;
-            plan?.arrive(change, style, origin, () => {
-              settling = null;
-              if (!cancelled) redraw();
-            });
-          }
-        }
-        seen = l && !rough ? { layout: l, boundary: b } : null;
         // Anything the user does ends it: the finished design is there at once.
-        const onItsWay = l !== null && (arriving === l || settling === l);
+        const onItsWay = l !== null && arriving === l;
         if (!onItsWay || isDraggingRef.current) {
-          arriving = settling = null;
+          arriving = null;
           plan?.show(drawSite({ ...site, quick: isDraggingRef.current || rough }), style, origin, rough);
         }
         if (tight.size > 0 && !arriving) {

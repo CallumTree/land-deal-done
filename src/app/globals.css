@@ -140,26 +140,6 @@ html:has(.night) body {
   }
 }
 
-@keyframes working {
-  50% {
-    opacity: 0.25;
-  }
-}
-@utility working {
-  animation: working 1.2s ease-in-out infinite;
-}
-
-/* Something that has just turned up beside a figure. */
-@keyframes arrives {
-  from {
-    opacity: 0;
-    transform: translateY(0.35em);
-  }
-}
-@utility arrives {
-  animation: arrives 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
 /* The report and the planning pack are the only things that print. Each
    sheet says which size of paper it's on: see report/paper.tsx. */
 @page {

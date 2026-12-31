@@ -21,17 +21,18 @@ const OLD_LINKS = `if(location.hash.length>20)location.replace("/design"+locatio
  * 2026 with scripts/own-mix.ts. Run it again after any change to the engine.
  */
 const CHECKED = [
-  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 127, note: "10 flats also stand on the real one" },
+  { site: "Slade Lane, Haverfordwest", approved: 105, arnor: 127, note: "Plus 10 flats on the real one" },
   { site: "Beaconing Fields, Milford Haven", approved: 81, arnor: 82 },
-  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 55, note: "Recommended for approval. 8 flats also stand on the real one" },
+  { site: "Nant y Dderwen, Saundersfoot", approved: 39, arnor: 55, note: "Recommended for approval. Plus 8 flats on the real one" },
   { site: "Fern Rise, Neyland", approved: 9, arnor: 8 },
 ];
 
 const LIMITS = [
-  { what: "Places", now: `England and Wales. The share of affordable homes is in for ${Object.keys(COUNCIL_ASKS).length + 1} councils so far. Elsewhere you put it in.` },
-  { what: "What’s on the land", now: "It can’t see sewers, or save trees by itself. Mark them and it works round them." },
+  { what: "Places", now: `England and Wales. The share of affordable homes is in for ${Object.keys(COUNCIL_ASKS).length + 1} councils. Elsewhere you put it in.` },
+  { what: "What’s on the land", now: "It can’t see sewers or save trees. Mark them yourself." },
   { what: "What it builds", now: "Houses and bungalows. No flats." },
   { what: "What it’s for", now: "A first look, not a survey or a valuation." },
+  { what: "How many homes", now: "The most to expect. Things no map shows take some away." },
 ];
 
 export default function FrontPage() {
@@ -61,7 +62,6 @@ export default function FrontPage() {
           <h1 className="wide text-[clamp(1.75rem,8.4vw,2.75rem)] md:text-[clamp(2.75rem,4.8vw,4.5rem)] short:text-4xl leading-none font-bold tracking-[-0.025em]">
             <span className="block">Draw round a field.</span> <span className="block">See what it’s worth.</span>
           </h1>
-          <p className="mt-5 short:mt-3 max-w-lg text-lg leading-snug text-white/80">Arnor designs the streets and homes, checks the rules and costs that exact layout.</p>
           <div className="mt-7 short:mt-4">
             <Start>Design a site</Start>
           </div>
@@ -69,9 +69,9 @@ export default function FrontPage() {
 
         <Scrolled
           scenes={[
-            { picture: PICTURES.field, words: <Words title="Find the snags before the council does">Flooding, wildlife, old woodland, nitrogen. It designs round what it can, costs what it can’t and tells you who to ring about the rest.</Words> },
-            { picture: PICTURES.lines, words: <Words title="You never draw a road">It tries thousands of street patterns and keeps the best. Drag anything afterwards and the rest follows.</Words> },
-            { picture: PICTURES.above, words: <Words title="Every home gets checked">Gardens, privacy, parking and road widths, every time you change it.</Words> },
+            { picture: PICTURES.field, words: <Words title="Find the snags before the council does" /> },
+            { picture: PICTURES.lines, words: <Words title="You never draw a road" /> },
+            { picture: PICTURES.above, words: <Words title="Every garden, road and parking space checked" /> },
           ]}
         />
 
@@ -79,19 +79,18 @@ export default function FrontPage() {
           <Photo of={PICTURES.street} />
           <Shade side />
           <div className="relative mx-auto w-full max-w-[100rem] px-5 pt-[50svh] pb-10 md:px-12 md:pb-14">
-            <Words title="Know what the land is worth">Homes and roads measured off the design and costed. Swap any figure for your own.</Words>
+            <Words title="Know what the land is worth" />
             <dl className="mt-8 grid grid-cols-2 gap-x-6 md:mt-12 md:grid-cols-4">
               <Figure label="Homes">{plan.homes}</Figure>
               <Figure label="Site">{plan.areaHa.toFixed(2)} ha</Figure>
               <Figure label="New road">{plan.roadM} m</Figure>
-              <Figure label="Land value">{gbpShort(plan.landValue)}</Figure>
+              <Figure label="Land value, Pembrokeshire">{gbpShort(plan.landValue)}</Figure>
             </dl>
-            <p className="mt-2 text-sm text-white/70">The field in these pictures, at Pembrokeshire prices.</p>
           </div>
         </section>
 
         <section className="mx-auto max-w-[100rem] px-5 py-24 md:px-12 md:py-40">
-          <Words title="Tested against real schemes">Same land, same mix of homes. Real schemes give way to things no map shows, so read a high count as the most to expect.</Words>
+          <Words title="Same land, same mix of homes" />
           <table className="mt-12 w-full md:mt-16">
             <thead className="text-left text-sm text-white/70">
               <tr className="border-b border-white/40 [&>th]:pb-3 [&>th]:font-normal">
@@ -135,16 +134,13 @@ export default function FrontPage() {
           <Photo of={PICTURES.plan} />
           <Shade />
           <div className="relative mx-auto w-full max-w-[100rem] px-5 pb-16 md:px-12 md:pb-24">
-            <Words title="Got a field in mind?" />
-            <div className="mt-7">
-              <Start>Design a site</Start>
-            </div>
+            <Start>Design a site</Start>
           </div>
         </section>
       </main>
 
       <footer className="mx-auto max-w-[100rem] px-5 pt-6 pb-10 text-sm text-white/70 md:px-12">
-        <p className="max-w-2xl">None of these pictures is a photo. They’re one made-up field, designed by Arnor and drawn by a computer.</p>
+        <p className="max-w-2xl">None of these pictures is a photo. They’re one made-up field, designed by Arnor.</p>
       </footer>
     </div>
   );
@@ -152,18 +148,15 @@ export default function FrontPage() {
 
 function Start({ children }: { children: ReactNode }) {
   return (
-    <Link href="/design" className="inline-flex h-13 items-center rounded-md bg-white px-7 text-base font-semibold text-black transition-colors hover:bg-white/85">
+    <Link href="/design" className="inline-flex h-13 items-center rounded-md bg-white px-7 text-base font-semibold text-black hover:bg-white/85">
       {children}
     </Link>
   );
 }
 
-function Words({ title, children }: { title: string; children?: ReactNode }) {
+function Words({ title }: { title: string }) {
   return (
-    <div>
-      <h2 className="wide max-w-3xl text-[clamp(2.25rem,4.6vw,4.25rem)] leading-none font-bold tracking-[-0.025em] text-balance">{title}</h2>
-      {children && <p className="mt-5 max-w-xl text-lg leading-snug text-white/80">{children}</p>}
-    </div>
+    <h2 className="wide max-w-3xl text-[clamp(2.25rem,4.6vw,4.25rem)] leading-none font-bold tracking-[-0.025em] text-balance">{title}</h2>
   );
 }
 

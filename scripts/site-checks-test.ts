@@ -66,7 +66,7 @@ test("buildings on the land are counted, homes apart from barns, and a neighbour
 
 /** The most words anything found on the land gets (Callum, 30 Dec 2026: "there's just so much nonsense to read through"). If one won't fit, make it plainer, not the limit bigger. */
 function assertShort(f: Finding) {
-  for (const [said, most] of [[f.means, 36], [f.needs ?? "", 30], [f.cost ?? "", 20]] as const) assert.ok(said.split(/\s+/).length <= most, `${f.id} takes ${said.split(/\s+/).length} words, and the most is ${most}: ${said}`);
+  for (const [said, most] of [[f.means, 34], [f.needs ?? "", 24], [f.cost ?? "", 16]] as const) assert.ok(said.split(/\s+/).length <= most, `${f.id} takes ${said.split(/\s+/).length} words, and the most is ${most}: ${said}`);
 }
 
 test("everything the maps can find is explained, in every nation, on the site and near it", () => {

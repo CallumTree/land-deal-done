@@ -20,7 +20,7 @@ const ON_THE_PLAN: Record<string, CostShown> = { Sales: "sales", Building: "buil
 
 export function CostsPanel({ s, showing }: { s: Site; showing: Showing }) {
   const [full, setFull] = useState(false);
-  if (!s.metrics || !s.moneyDefaults) return <Block><p className="working text-ink-2">Costs appear once homes are placed</p></Block>;
+  if (!s.metrics || !s.moneyDefaults) return <Block><p className="text-ink-2">Costs appear once homes are placed</p></Block>;
   if (s.homes === 0) return <Block><Note kind="warn">{s.noHomesReason}</Note></Block>;
   const d = s.moneyDefaults;
   const { money } = s.site;
@@ -83,7 +83,7 @@ function Sums({ s, showing }: { s: Site; showing: Showing }) {
           <div className="mt-2.5 flex items-center justify-between gap-4">
             <dt>Council’s viability test</dt>
             <dd className="flex items-center gap-1.5 font-medium">
-              <VerdictMark verdict={viability.verdict} /> {viability.result}
+              {viability.verdict !== "pass" && <VerdictMark verdict={viability.verdict} />} {viability.result}
             </dd>
           </div>
         )}

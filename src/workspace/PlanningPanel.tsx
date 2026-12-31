@@ -18,7 +18,7 @@ import { notChecked, TITLES, type Finding } from "@/lib/siteChecks/what";
 import { isNoHomes } from "@/lib/siteLayers/floodPolicy";
 import { isLand, landProof } from "@/map/landShow";
 import { measured, type RuleShown } from "@/map/proof";
-import { Block, FigureRow, IconButton, VerdictMark, type Verdict } from "@/ui/controls";
+import { Block, FigureRow, VerdictMark, type Verdict } from "@/ui/controls";
 import { gbpShort, plural } from "@/ui/format";
 import { Icon } from "@/ui/icons";
 import type { Showing } from "./useShowing";
@@ -59,10 +59,10 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
         </Block>
       )}
 
-      <Block title="Every council checks">{!s.output ? <p className="working text-ink-2">Measuring the design</p> : s.homes === 0 ? <p className="text-ink-2">{s.noHomesReason}</p> : <Rules s={s} showing={showing} />}</Block>
+      <Block title="Every council checks">{!s.output ? <p className="text-ink-2">Measuring the design</p> : s.homes === 0 ? <p className="text-ink-2">{s.noHomesReason}</p> : <Rules s={s} showing={showing} />}</Block>
 
       <Block title="Depends on the site">
-        {checks.status === "waiting" && s.place !== null && <p className="working text-ink-2">Checking the open maps</p>}
+        {checks.status === "waiting" && s.place !== null && <p className="text-ink-2">Checking the open maps</p>}
         {(checks.status === "unavailable" || (checks.status === "waiting" && s.place === null)) && <p className="mb-2 text-ink-2">The open maps didn’t answer, so nothing here is checked. Reload to try again.</p>}
         {calls.length > 0 && (
           <Group id="to-do" title="To do">
@@ -89,7 +89,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
             ))}
             {clear.length > 0 && (
               <Item verdict="pass" title="Unlikely here" figure={clear.length}>
-                <p>{clear.map((id) => TITLES[id]).join(", ")}.{checks.status === "ok" && checks.copied && ` Going by maps from ${onDay(checks.copied)}.`}</p>
+                <p>{clear.map((id) => TITLES[id]).join(", ")}.{checks.status === "ok" && checks.copied && ` Maps from ${onDay(checks.copied)}.`}</p>
               </Item>
             )}
           </Group>
@@ -97,7 +97,7 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
         <div className="divide-y divide-rule border-t border-rule">
           {hasRoads && (
             <div className="py-1">
-              <FigureRow title="Bin lorry" icon="lorry" verdict={showing.lorry?.verdict} figure={showing.lorry?.figure ?? <span className="text-blue">Send one round</span>} looking={showing.on === "lorry"} onLook={() => showing.ask("lorry")} />
+              <FigureRow title="Bin lorry" verdict={showing.lorry?.verdict} figure={showing.lorry?.figure ?? "Send one round"} looking={showing.on === "lorry"} onLook={() => showing.ask("lorry")} />
             </div>
           )}
           {checks.status === "ok" && (
@@ -132,12 +132,12 @@ export function PlanningPanel({ s, showing }: { s: Site; showing: Showing }) {
   );
 }
 
-const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+const go = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
 
 /** One of the three figures at the top. Pressing it goes to its list. */
 function Tally({ label, of, children }: { label: string; of: string; children: ReactNode }) {
   return (
-    <button type="button" onClick={() => go(of)} className="rounded-md px-2 py-3 text-left transition-colors hover:bg-well">
+    <button type="button" onClick={() => go(of)} className="rounded-md px-2 py-3 text-left hover:bg-well">
       <span className="block text-ink-2">{label}</span>
       <span className="wide block text-[min(1.25rem,7.5cqi)] font-bold">{children}</span>
     </button>
@@ -244,21 +244,30 @@ function Found({ f, s, showing, when }: { f: Finding; s: Site; showing: Showing;
   );
 }
 
-/** Opens to say more. The eye beside it shows it on the plan, without having to open it. */
-function Item({ verdict, title, figure, looking = false, onLook, children }: { verdict: Verdict; title: string; figure?: ReactNode; looking?: boolean; onLook?: () => void; children: ReactNode }) {
+/** Opens to say more. A figure in blue shows it on the plan, without having to open it. */
+function Item({ verdict, title, figure, looking = false, onLook, children }: { verdict: Verdict; title: string; figure?: string | number; looking?: boolean; onLook?: () => void; children: ReactNode }) {
+  const shown = figure ?? "Show";
   return (
     <div className="relative">
       <details className="group">
-        <summary className={`flex min-h-11 list-none items-center gap-2 [&::-webkit-details-marker]:hidden ${onLook ? "pr-0" : ""}`}>
-          <VerdictMark verdict={verdict} />
+        <summary className="flex min-h-11 list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <VerdictMark verdict={verdict} quiet />
           <span className="flex-1 font-medium">{title}</span>
-          {figure !== undefined && <span className="whitespace-nowrap">{figure}</span>}
-          {onLook && <span className="w-9" />}
-          <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
+          {/* The button lies over this: a summary can't have one inside it. */}
+          {(onLook || figure !== undefined) && (
+            <span aria-hidden={onLook ? true : undefined} className={`whitespace-nowrap ${onLook ? "invisible font-medium" : ""}`}>
+              {shown}
+            </span>
+          )}
+          <Icon name="chevron" className="text-ink-2 group-open:rotate-180" />
         </summary>
-        <div className="pb-3 pl-6 text-ink-2">{children}</div>
+        <div className={`pb-3 text-ink-2 ${verdict === "pass" ? "" : "pl-6"}`}>{children}</div>
       </details>
-      {onLook && <IconButton icon="look" label={`Show it on the plan: ${title}`} aria-pressed={looking} className={`absolute! top-1 right-5 text-blue! pointer-coarse:top-0 pointer-coarse:right-4 ${looking ? "bg-blue-soft" : ""}`} onClick={onLook} />}
+      {onLook && (
+        <button type="button" aria-label={`Show it on the plan: ${title}${figure === undefined ? "" : `, ${figure}`}`} title="Show it on the plan" aria-pressed={looking} onClick={onLook} className={`absolute top-0 right-6 min-h-11 rounded-md font-medium whitespace-nowrap text-blue ${looking ? "bg-blue-soft" : "hover:bg-well"}`}>
+          {shown}
+        </button>
+      )}
     </div>
   );
 }
@@ -298,9 +307,8 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
       {met.length > 0 && (
         <details className="group">
           <summary className="flex min-h-9 list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden">
-            <VerdictMark verdict="pass" />
             <span className="flex-1 font-normal">{plural(met.length, rows.length > 0 ? "more rule" : "rule")} met</span>
-            <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
+            <Icon name="chevron" className="text-ink-2 group-open:rotate-180" />
           </summary>
           <div className="border-t border-rule pt-1">
             {met.map((c) => (
@@ -310,7 +318,7 @@ function Rules({ s, showing }: { s: Site; showing: Showing }) {
         </details>
       )}
       <EveryScheme s={s} />
-      {s.elsewhere && <p className="mt-2 text-xs text-ink-2">The usual rules. We don’t hold {s.councilName}’s own yet.</p>}
+      {s.elsewhere && <p className="mt-2 text-xs text-ink-2">The usual rules, not {s.councilName}’s own.</p>}
     </>
   );
 }
@@ -321,11 +329,11 @@ function EveryScheme({ s }: { s: Site }) {
   return (
     <details className="group">
       <summary className="flex min-h-9 list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
-        <span className="flex-1 pl-6">Goes in with every application</span>
+        <span className="flex-1">Goes in with every application</span>
         <span className="font-medium">{list.length}</span>
-        <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
+        <Icon name="chevron" className="text-ink-2 group-open:rotate-180" />
       </summary>
-      <ul className="divide-y divide-rule border-t border-rule pl-6">
+      <ul className="divide-y divide-rule border-t border-rule">
         {list.map((n) => (
           <li key={n.what} className="py-2">
             <p className="flex justify-between gap-4">
@@ -335,7 +343,7 @@ function EveryScheme({ s }: { s: Site }) {
             <p className="text-ink-2">{n.who}</p>
           </li>
         ))}
-        <li className="py-2 text-xs text-ink-2">Rough prices, not quotes. The council’s fee is exact.</li>
+        <li className="py-2 text-xs text-ink-2">Rough prices, except the council’s fee.</li>
       </ul>
     </details>
   );
@@ -345,8 +353,8 @@ function Rule({ check }: { check: Site["checks"][number] }) {
   const { title, detail } = getComplianceCopy(check);
   return (
     <div className="flex gap-2 py-1.5">
-      <span className="mt-0.5">
-        <VerdictMark verdict={check.status} />
+      <span className={check.status === "pass" ? "sr-only" : "mt-0.5"}>
+        <VerdictMark verdict={check.status} quiet />
       </span>
       <div>
         <p>{title}</p>

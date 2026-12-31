@@ -1,9 +1,8 @@
 // The first time a piece of land gets a design, it draws itself: the roads
 // run out from the entrance and the homes land along them as they pass.
-// Once for each piece of land, and never on a drag. The last frame is the
-// same drawing the map shows from then on.
-//
-// After that, going from one design to another only moves what changed.
+// Once for each piece of land, never on a drag and never for a better design:
+// after that the drawing just changes. The last frame is the same drawing the
+// map shows from then on.
 
 import * as rules from "@/engine/rules";
 import { nearestOnPath, pathAt, pathLength } from "@/engine/roadPath";
@@ -11,7 +10,7 @@ import type { BNGPoint, LayoutResult, PlacedPlot } from "@/engine/types";
 import { drawPlot, drawTree } from "./homes";
 import { drawGreens, drawRoads, treesOn, type RoadLines } from "./land";
 import { newDrawing, put, type Drawing } from "./shapes";
-import { drawSite, spacesEach, type DrawingInputs } from "./siteDrawing";
+import { spacesEach, type DrawingInputs } from "./siteDrawing";
 
 /** How long the roads take to reach their ends. */
 const ROADS_MS = 900;
@@ -136,37 +135,5 @@ export function arrivalOf({ boundary, layout, zones }: DrawingInputs & { layout:
       }
       return { drawing: d, landing };
     },
-  };
-}
-
-/** How long the homes that changed take, first to last. */
-const SPREAD_MS = 240;
-export const CHANGE_MS = SPREAD_MS + LAND_MS;
-/** The same home in the same place. */
-const homeKeyOf = (p: PlacedPlot) => `${p.houseType} ${p.plotBng.slice(0, 3).map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" ")}`;
-
-/**
- * From one design to the next on the same land. Homes that haven't moved
- * stay exactly where they are; the new ones land, nearest the entrance
- * first. Null when it's all the same, or there's nothing to compare.
- */
-export function changeOf(was: LayoutResult, inputs: DrawingInputs & { layout: LayoutResult }, entrance: BNGPoint | null): Arrival | null {
-  const { layout } = inputs;
-  const had = new Set(was.plots.map(homeKeyOf));
-  const fresh = layout.plots.filter((p) => !had.has(homeKeyOf(p)));
-  if (fresh.length === 0 || was.plots.length === 0) return null;
-  const { to, furthest } = travelTo(layout, entrance);
-  const spaces = spacesEach(layout);
-  const isNew = new Set(fresh.map((p) => p.id));
-  // Everything else, drawn once. The new homes go over the gaps left for them.
-  const drawing = drawSite({ ...inputs, leaveOut: (id) => isNew.has(id) });
-  const things = fresh.map((p) => {
-    const own: Drawing = { ...newDrawing(), coarse: true };
-    drawPlot(own, p, spaces);
-    return { id: p.id, middle: middleOf(p.plotBng), drawing: own, starts: SPREAD_MS * Math.min(1, to(frontOf(p)) / furthest) };
-  });
-  return {
-    ms: CHANGE_MS,
-    at: (t) => ({ drawing, landing: things.filter((x) => t >= x.starts).map(({ starts, ...x }) => ({ ...x, done: Math.min(1, (t - starts) / LAND_MS) })) }),
   };
 }

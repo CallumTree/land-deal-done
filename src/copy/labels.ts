@@ -31,7 +31,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     title: "Clear of the boundary",
     copy: {
       pass: "Buildings sit clear of the boundary and any no-build areas.",
-      fail: "The site is too narrow or oddly shaped to keep any buildings clear of the boundary.",
+      fail: "Too narrow to keep any buildings clear of the boundary.",
     },
   },
   "open-space": {
@@ -169,7 +169,7 @@ export const COMPLIANCE_COPY: Record<string, ComplianceCopyEntry> = {
     title: "Minimum density",
     copy: {
       pass: "Meets (or is exempt from) this council's minimum-density policy.",
-      warn: "Fewer homes per hectare than the council’s plan asks for. Expect to be asked why.",
+      warn: "Fewer homes per hectare than the council’s plan asks for.",
     },
   },
   restrictions: {

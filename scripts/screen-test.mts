@@ -95,22 +95,17 @@ async function test(name: string, run: (page: Page) => Promise<void>, options: P
   }
 }
 
-/** Figures count to a new value. Read them once they're there. */
-const still = (page: Page) => page.waitForFunction(() => !document.querySelector("dl dd [data-rolling]"));
-const homes = async (page: Page) => {
-  await still(page);
-  return Number(await page.locator("dl dd").first().innerText());
-};
+const homes = async (page: Page) => Number(await page.locator("dl dd").first().innerText());
 const designed = (page: Page) => page.getByText("Homes per hectare", { exact: true }).waitFor({ timeout: DESIGNED });
 const settled = async (page: Page) => {
   await page.waitForTimeout(400);
-  await page.waitForFunction(() => !document.querySelector("dl dd.working, dl dd [data-rolling]"), null, { timeout: DESIGNED });
+  await page.waitForFunction(() => !document.querySelector("dl dd[data-working]"), null, { timeout: DESIGNED });
 };
 
 /** The search is over, so no better design will turn up and change the figures. */
 const finished = async (page: Page) => {
   await designed(page);
-  await page.waitForFunction(() => !/Trying for (a )?better/.test(document.body.innerText), null, { timeout: DESIGNED });
+  await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
   await settled(page);
 };
 
@@ -200,7 +195,7 @@ await test("the map is in our own colours, pays for detail only close in, and ne
 
 await test("search, draw a site, close it on the first point, get a design", async (page) => {
   const { corner } = await drawSite(page);
-  await page.getByText(/ha\. Click the first point/).waitFor();
+  await page.getByText(/^[\d.]+ ha$/).waitFor();
   await page.mouse.click(...corner(0));
   await designed(page);
   assert.ok((await homes(page)) > 5);
@@ -211,7 +206,7 @@ await test("while drawing: Backspace takes back a point, Enter finishes, Escape 
   await drawSite(page);
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
-  await page.getByText("Keep clicking round the edge").waitFor();
+  await page.getByText("Keep clicking").waitFor();
   await page.keyboard.press("Escape");
   await page.getByText("Tap any land to see its edge").waitFor();
   await page.getByRole("button", { name: "Draw it myself" }).click();
@@ -370,7 +365,7 @@ await test(
     await tapAt(page, "189480, 205815");
     await card(page).getByRole("heading", { name: "Former Hakin Junior School, Milford Haven" }).waitFor();
     await card(page).getByText("1.46 ha set aside for about 43 homes. Publicly owned.").waitFor();
-    await card(page).getByText("still a draft").waitFor();
+    await card(page).getByText("draft").waitFor();
     await card(page).getByText("We placed this pin ourselves").waitFor();
     await card(page).getByRole("button", { name: "Design this land" }).click();
     await finished(page);
@@ -383,7 +378,7 @@ await test(
   "a pin on a much bigger title is only part of it, so there's nothing to take whole",
   async (page) => {
     await tapAt(page, "189480, 205815");
-    await card(page).getByText("The registered land there is 9.00 ha, so draw the part you want.").waitFor();
+    await card(page).getByText("The registered land there is 9.00 ha.").waitFor();
     assert.equal(await card(page).getByRole("button", { name: "Design this land" }).count(), 0);
   },
   { titles: [schoolOf(150)] }
@@ -393,7 +388,7 @@ await test(
   "where we don't have the council's plan, the card says so instead of guessing",
   async (page) => {
     await tapAt(page, "318000, 180000");
-    await card(page).getByText("3.16 ha in one title. We don’t have the plan for Cardiff, so check it.").waitFor();
+    await card(page).getByText("3.16 ha in one title. We don’t have the plan for Cardiff.").waitFor();
   },
   { titles: [FIELD], council: "Cardiff" }
 );
@@ -402,7 +397,7 @@ await test(
   "a farm isn't one site: its edge is there to draw along, and a point near a corner lands on it",
   async (page) => {
     await tapAt(page, "193540, 210950");
-    await card(page).getByText("48 ha in one title. Draw the part you want.").waitFor();
+    await card(page).getByText("48 ha in one title, too big for one design.").waitFor();
     assert.equal(await card(page).getByRole("button", { name: "Design this land" }).count(), 0);
     await page.waitForTimeout(700);
     await card(page).getByRole("button", { name: "Draw part of it" }).click();
@@ -430,7 +425,7 @@ await test(
   "when the Land Registry's map doesn't answer it says so, and drawing still works",
   async (page) => {
     await tapAt(page, "193540, 210950");
-    await card(page).getByText("The Land Registry’s map didn’t answer. Try again, or draw round it.").waitFor();
+    await card(page).getByText("The Land Registry’s map didn’t answer.").waitFor();
     await card(page).getByRole("button", { name: "Draw round it" }).click();
     await page.getByText("Click round your land").waitFor();
   },
@@ -446,11 +441,9 @@ await test("money changes reprice the same layout, and can be put back", async (
   const was = await land.innerText();
   await page.getByLabel("Sale price").fill("3500");
   await page.keyboard.press("Enter");
-  await still(page);
   assert.notEqual(await land.innerText(), was);
   assert.equal(await homes(page), before);
   await page.getByRole("button", { name: /^Back to £2,\d{3}/ }).click();
-  await still(page);
   assert.equal(await land.innerText(), was);
 });
 
@@ -543,7 +536,7 @@ await test("the bin lorry goes round, comes back and says how many moves; a bett
   await page.getByRole("button", { name: /Bin lorry/ }).click();
   await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
   assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
-  await page.getByText(/A bin lorry gets in, round and out|A bin lorry never has to turn round/).waitFor({ timeout: 40_000 });
+  await page.getByText(/A bin lorry turns round in|A bin lorry never has to turn round/).waitFor({ timeout: 40_000 });
   assert.equal(await homes(page), fit);
   assert.match(await page.getByRole("button", { name: /Met Bin lorry/ }).innerText(), /moves|No turning/);
   await page.getByRole("button", { name: "Again" }).click();
@@ -635,7 +628,7 @@ await test("a first sketch is never passed off as a design, even when the maps a
   const seen = new Set<number>();
   const first = Date.now();
   for (let done = false; !done && Date.now() - first < DESIGNED; ) {
-    const [figure, looking] = await page.evaluate(() => [document.querySelector("dl dd [data-rolling]") ? "" : (document.querySelector("dl dd")?.textContent ?? ""), document.body.innerText.includes("Trying for a better design")] as const);
+    const [figure, looking] = await page.evaluate(() => [document.querySelector("dl dd")?.textContent ?? "", document.body.innerText.includes("Trying for a better design")] as const);
     if (/^\d+$/.test(figure)) seen.add(Number(figure));
     done = seen.size > 0 && !looking;
     await page.waitForTimeout(60);
@@ -650,7 +643,7 @@ await test("a road on both sides: one design runs through and one doesn't, and e
   await page.mouse.click(...corner(0));
   await finished(page);
   const waysIn = async () => Number((await page.locator("dl", { hasText: "Ways in" }).innerText()).match(/Ways in\s+(\d)/)![1]);
-  const agreed = page.getByText("The council has to agree the second");
+  const agreed = page.getByText("The council must agree the second");
   const first = await waysIn();
   assert.equal(await agreed.count(), first - 1);
   await page.getByRole("button", { name: first === 2 ? /^One way in/ : /^Through road/ }).click();
@@ -876,7 +869,6 @@ await test("the design stands on the real ground: slope, walls and earth, a leve
   const was = await land.innerText();
   await page.getByLabel(/^Earth (taken away|brought in)$/).fill("400");
   await page.keyboard.press("Enter");
-  await still(page);
   assert.notEqual(await land.innerText(), was);
 });
 
@@ -896,7 +888,7 @@ await test("a sewer drawn across the site keeps homes off it, and can be removed
   await page.getByRole("button", { name: /^Sewer/ }).click();
   const box = (await page.locator("main").boundingBox())!;
   await page.mouse.click(box.x + 300, box.y + 300);
-  await page.getByText("Keep clicking along it").waitFor();
+  await page.getByText("Keep clicking").waitFor();
   await page.mouse.click(box.x + 700, box.y + 560);
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByText("homes 3.5 m away").waitFor();
@@ -1011,17 +1003,18 @@ await test("the report opens with every page, and 3D opens", async (page) => {
   await designed(page);
   await page.getByRole("tab", { name: "Report" }).click();
   await page.getByRole("button", { name: "Open the report" }).last().click();
-  for (const heading of ["The homes", "The land", "What could hold it up", "Rules checked", "The money", "From sales to land", "Where the figures come from"]) await page.getByRole("heading", { name: heading }).waitFor();
+  for (const heading of ["The homes", "The land", "What could hold it up", "The money", "From sales to land", "Where the figures come from"]) await page.getByRole("heading", { name: heading }).waitFor();
+  await page.getByRole("heading", { name: /^(Every rule met|Rules checked)$/ }).waitFor();
   const pages = await page.pdf({ preferCSSPageSize: true }).then((b) => b.toString("latin1").match(/\/Type\s*\/Page[^s]/g)?.length);
   assert.equal(pages, 6);
   await page.keyboard.press("Escape");
   // Changing roads belongs to the plan: nothing about it is left on screen in 3D. The map is, so its credit stays.
   await page.getByRole("tab", { name: "Design" }).click();
   await page.getByRole("button", { name: "Add a road" }).click();
-  await page.getByText("Drag from one road to another, or into empty land").waitFor();
+  await page.getByText("Drag from a road").waitFor();
   await page.getByRole("radio", { name: "3D" }).click();
   await page.getByRole("img", { name: "The site in 3D" }).waitFor();
-  assert.equal(await page.getByText("Drag from one road to another, or into empty land").count(), 0);
+  assert.equal(await page.getByText("Drag from a road").count(), 0);
   await page.getByText("Contains OS data © Crown copyright").first().waitFor();
   // The plan stays under it until the first picture is up, and is there again the moment you go back.
   // (3D draws its floor from maps of its own, out of sight.)
@@ -1047,7 +1040,7 @@ await test("the planning pack: every sheet on its own paper, drawn to the scale 
   for (const heading of ["Homes and parking", "Rules, and what this does", "Found on the land", "Still to get before you apply"]) await page.getByRole("heading", { name: heading, exact: true }).waitFor();
   const said = await page.locator("[data-report]").innerText();
   assert.doesNotMatch(said.replace(/£2,500 to £7,000|£4,750/g, ""), /£/, "a price in the council's pack");
-  await page.getByText("A bin lorry gets in, round and out, turning in 3 moves", { exact: false }).first().waitFor({ timeout: 30_000 });
+  await page.getByText("A bin lorry turns round in 3 moves", { exact: false }).first().waitFor({ timeout: 30_000 });
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
   const sheets = pdf.match(/\/Type\s*\/Page[^s]/g)!.length;
   assert.equal(sheets, Number(/1 of (\d+)/.exec(said)![1]), "a sheet runs over");
@@ -1103,26 +1096,39 @@ await test("the site is drawn on the map, in colour and in outline, and lines up
   assert.ok(Math.abs(red[0] - outline.left) < 25 && Math.abs(red[1] - outline.right) < 25, `red line ${red}, drawing ${outline.left} to ${outline.right}`);
 });
 
+/** How many different drawings of the site there are in the half second after its figures are up. */
+const frames = (page: Page) =>
+  page.evaluate(async () => {
+    const seen = new Set<string>();
+    // Small copies: a full-size one takes so long that the design is over before the third.
+    const small = new OffscreenCanvas(200, 200).getContext("2d", { willReadFrequently: true })!;
+    while (!/^\d+$/.test(document.querySelector("dl dd")?.textContent ?? "")) await new Promise(requestAnimationFrame);
+    for (const until = performance.now() + 500; performance.now() < until; await new Promise(requestAnimationFrame)) {
+      small.clearRect(0, 0, 200, 200);
+      small.drawImage(document.querySelector<HTMLCanvasElement>(".site-drawing canvas")!, 0, 0, 200, 200);
+      seen.add(small.getImageData(0, 0, 200, 200).data.join());
+    }
+    return seen.size;
+  });
+
 await test("a design draws itself once, and only when it is new", async (page) => {
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  const counting = () => page.evaluate(() => document.querySelector("dl dd [data-rolling]") !== null);
-  assert.ok(await counting(), "the first figures count up");
-  // A better design turning up counts too, so wait until none can.
+  assert.ok((await frames(page)) > 3, "the first design draws itself");
+  // A better design turning up changes the drawing too, so wait until none can.
   await finished(page);
   assert.equal(await page.locator("dl dd").first().innerText(), await page.getByRole("row", { name: /^Total/ }).getByRole("cell").nth(1).innerText());
   // Back from another view it's simply there.
   await page.getByRole("radio", { name: "Outline" }).click();
   await page.getByRole("radio", { name: "Plan" }).click();
   await page.waitForTimeout(100);
-  assert.equal(await counting(), false);
+  assert.equal(await frames(page), 1);
 });
 
 await test("somebody who has asked for less movement gets the design straight away", async (page) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  assert.equal(await page.evaluate(() => document.querySelector("[data-rolling]") !== null), false);
+  // One more only if a better design lands while we look.
+  assert.ok((await frames(page)) < 3);
   assert.ok((await homes(page)) > 0);
 });
 
@@ -1139,15 +1145,15 @@ await test("a browser that can't draw 3D says so and carries on", async (page) =
  * The most words each tab gets on a phone, headline and everything on show
  * included (Callum, 30 Dec 2026: "a full scale ruthless waffle eradication
  * audit"). To put something in, take something out. Before this the six
- * came to 738 words on a real site, and now they come to about half.
+ * came to 738 words on a real site, and now they come to under half.
  */
-const MOST_WORDS = { Site: 60, Design: 130, Planning: 130, Costs: 55, Report: 45 };
+const MOST_WORDS = { Site: 40, Design: 118, Planning: 108, Costs: 43, Report: 29 };
 const wordsIn = (text: string) => text.split(/\s+/).filter((w) => /[a-z]/i.test(w)).length;
 
 await test("phone: no tab has more to read than it needs", async (page) => {
   const start = page.locator("#panel");
   const found = wordsIn(await start.innerText());
-  assert.ok(found <= 45, `finding land takes ${found} words, and the most is 45`);
+  assert.ok(found <= 34, `finding land takes ${found} words, and the most is 34`);
   await page.getByRole("button", { name: /Fern Rise/ }).tap();
   await page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
   await settled(page);

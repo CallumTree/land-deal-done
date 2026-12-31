@@ -13,7 +13,6 @@ import { gbp, gbpShort, plural } from "@/ui/format";
 import { Icon } from "@/ui/icons";
 import { costGroups, quantityOf, RATES, signed, type RateKey } from "./costs";
 import { LikelyRange } from "./LikelyRange";
-import { SiteFigure } from "./SiteFigure";
 import { sourceKey, useSources } from "./sources";
 import type { Site } from "./useSite";
 
@@ -28,15 +27,10 @@ export function Appraisal({ s, onClose }: { s: Site; onClose: () => void }) {
     <dialog ref={ref} aria-label="Full appraisal" onClose={(e) => !e.currentTarget.open && onClose()} className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto overscroll-contain bg-sheet p-0 text-ink">
       <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-2 border-b border-rule bg-sheet pr-5 pl-2 md:pr-8 md:pl-4">
         <IconButton icon="close" label="Close" onClick={() => ref.current?.close()} />
-        <div className="min-w-0 flex-1 basis-28">
-          <h2 className="wide text-base leading-tight font-bold md:text-lg">Full appraisal</h2>
-          <p className="truncate text-ink-2">{s.name.trim() || s.defaultName}</p>
-        </div>
+        <h2 className="wide min-w-0 flex-1 basis-28 text-base leading-tight font-bold md:text-lg">Full appraisal</h2>
         <dl className="ml-auto text-right">
           <dt className="text-xs text-ink-2">Land value</dt>
-          <dd className="wide text-xl leading-tight font-bold">
-            <SiteFigure s={s} value={s.metrics!.residualLandValue} format={gbpShort} />
-          </dd>
+          <dd className="wide text-xl leading-tight font-bold">{gbpShort(s.metrics!.residualLandValue)}</dd>
         </dl>
       </header>
       <div className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 px-5 py-6 md:px-8 md:py-8 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -170,7 +164,7 @@ function Beside({ s }: { s: Site }) {
           <Lines>
             <Line label="Result">
               <span className="flex items-baseline gap-1.5">
-                <span className="self-center"><VerdictMark verdict={viability.verdict} /></span>
+                {viability.verdict !== "pass" && <span className="self-center"><VerdictMark verdict={viability.verdict} /></span>}
                 {viability.result}
               </span>
             </Line>
@@ -235,7 +229,7 @@ function Sources({ s }: { s: Site }) {
     <details className="group">
       <summary className="flex min-h-9 list-none items-center gap-2.5 text-[0.9375rem] font-semibold [&::-webkit-details-marker]:hidden">
         <span className="flex-1">Where every figure comes from</span>
-        <Icon name="chevron" className="text-ink-2 transition-transform group-open:rotate-180" />
+        <Icon name="chevron" className="text-ink-2 group-open:rotate-180" />
       </summary>
       <p className="py-2 text-ink-2">{sourceKey(s)}</p>
       <dl className="divide-y divide-rule border-t border-rule">

@@ -6,7 +6,7 @@ import { aboutLand, homesSaid } from "@/lib/find/land";
 import { floodZoneLabel, isNoHomes, openZoneWarning } from "@/lib/siteLayers/floodPolicy";
 import { mapPalette } from "@/map/palette";
 import { RoadsSvg } from "@/map/PlanSvg";
-import { Block, Button, IconButton, Line, Note, Switch } from "@/ui/controls";
+import { Block, Button, Line, Note, Switch } from "@/ui/controls";
 import { acres, hectares } from "@/ui/format";
 import { useTheme } from "@/ui/theme";
 import { oneIn } from "@/lib/ground/slope";
@@ -164,12 +164,11 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
             </>
           )}
           {layers.status === "ok" && <Line label="In a flood zone">{layers.flood.anyPct < 0.5 ? "None" : `${Math.round(layers.flood.anyPct)}%`}</Line>}
-          <Line label="Way in">Drag the blue dot</Line>
         </dl>
-        {s.heights.status === "waiting" && s.nation !== null && <p className="working mt-1 text-ink-2">Measuring the ground</p>}
+        {s.heights.status === "waiting" && s.nation !== null && <p className="mt-1 text-ink-2">Measuring the ground</p>}
         {s.heights.status === "unavailable" && (
           <p className="mt-1 text-ink-2">
-            {s.heights.reason === "too-large" ? "Too big for us to measure its ground" : s.heights.reason === "outside-coverage" ? "No ground heights here" : "The ground heights didn’t load"}, so it’s drawn as if flat.{s.heights.reason === "upstream-failed" && " Reload to try again."}
+            {s.heights.reason === "too-large" ? "Too big to measure the ground" : s.heights.reason === "outside-coverage" ? "No ground heights here" : "The ground heights didn’t load"}, so it’s drawn as if flat.{s.heights.reason === "upstream-failed" && " Reload to try again."}
           </p>
         )}
         {(layers.status === "unavailable" || s.nation === "S") && (
@@ -184,7 +183,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
         )}
         {s.tooBigToTrust && (
           <div className="mt-2">
-            <Note kind="warn">Over 5 ha, so treat this as a first look.</Note>
+            <Note kind="warn">Over 5 ha: treat this as a first look.</Note>
           </div>
         )}
       </Block>
@@ -215,7 +214,7 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
                   <span className="font-medium">{z.label}</span>
                   <span className="text-ink-2">, {Math.round(polygonArea(z.polygon)).toLocaleString("en-GB")} m²</span>
                 </span>
-                <IconButton icon="bin" label={`Remove: ${z.label}`} className="-mr-2" onClick={() => s.removeZone(i)} />
+                <Button kind="quiet" aria-label={`Remove: ${z.label}`} className="-mr-3" onClick={() => s.removeZone(i)}>Remove</Button>
               </li>
             ))}
             {pipes.map((p, i) => (
@@ -224,16 +223,16 @@ function TheLand({ s, onLeave }: { s: Site; onLeave: () => void }) {
                   <span className="font-medium">{PIPE_NAME[p.kind]}</span>
                   <span className="text-ink-2">, {Math.round(pipeLengthM(p))} m, homes {CLEAR_M[p.kind]} m away</span>
                 </span>
-                <IconButton icon="bin" label={`Remove: ${PIPE_NAME[p.kind]}`} className="-mr-2" onClick={() => s.removePipe(i)} />
+                <Button kind="quiet" aria-label={`Remove: ${PIPE_NAME[p.kind]}`} className="-mr-3" onClick={() => s.removePipe(i)}>Remove</Button>
               </li>
             ))}
           </ul>
         )}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8.25rem,100%),1fr))] gap-2">
-          <Button icon="plus" onClick={() => { s.draw.startPipe("sewer"); onLeave(); }}>Sewer</Button>
-          <Button icon="plus" onClick={() => { s.draw.startPipe("main"); onLeave(); }}>Water main</Button>
-          <Button icon="plus" onClick={() => { s.draw.startZone("buildings"); onLeave(); }}>No homes here</Button>
-          <Button icon="plus" onClick={() => { s.draw.startZone("everything"); onLeave(); }}>Nothing here</Button>
+          <Button onClick={() => { s.draw.startPipe("sewer"); onLeave(); }}>Sewer</Button>
+          <Button onClick={() => { s.draw.startPipe("main"); onLeave(); }}>Water main</Button>
+          <Button onClick={() => { s.draw.startZone("buildings"); onLeave(); }}>No homes here</Button>
+          <Button onClick={() => { s.draw.startZone("everything"); onLeave(); }}>Nothing here</Button>
         </div>
       </Block>
 

@@ -97,7 +97,7 @@ export function OsMapBasemap({ opening, openingPadding, dark, keys, onMapChange 
       )}
       {problem && (
         <p role="status" className="pointer-events-none absolute top-15 right-16 left-3 z-10 w-fit rounded-md bg-warn-soft min-[80rem]:top-10 min-[80rem]:right-auto min-[80rem]:left-1/2 min-[80rem]:-translate-x-1/2 px-3 py-2 text-warn shadow-lift">
-          {problem === "refused" ? "The background map isn’t set up here. You can still draw." : "Some of the map didn’t load. Check your connection."}
+          {problem === "refused" ? "The background map isn’t set up here." : "Some of the map didn’t load. Check your connection."}
         </p>
       )}
     </>

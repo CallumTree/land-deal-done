@@ -166,7 +166,7 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
       take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, name || ""), closeCard()) : null,
       /** Draw on it instead, with its edge there to follow. */
       draw: s.draw.startBoundary,
-      says: [...saysOf({ ...picked, ha, farm, notIt }), ...(muddled ? ["Its outline crosses itself, so draw round it."] : [])],
+      says: [...saysOf({ ...picked, ha, farm, notIt }), ...(muddled ? ["Its outline crosses itself."] : [])],
     },
   };
 }
@@ -188,7 +188,7 @@ async function whatPlansSay([e, n]: BNGPoint, signal: AbortSignal): Promise<Pick
 function unlisted({ whose, partOf }: Pick<Picked, "whose" | "partOf">): string {
   if (partOf) return `It could be part of ${partOf.name}, set aside for ${homesSaid(partOf.homes)}.`;
   if (!whose) return "Not set aside for homes on any map we hold.";
-  return whose.plan ? `Not set aside for homes in the council’s ${whose.plan.draft ? "draft plan" : "plan"}.` : `We don’t have the plan for ${whose.who}, so check it.`;
+  return whose.plan ? `Not set aside for homes in the council’s ${whose.plan.draft ? "draft plan" : "plan"}.` : `We don’t have the plan for ${whose.who}.`;
 }
 
 /** What's known about it, a line at a time. */
@@ -196,7 +196,7 @@ function saysOf({ set, brown, listed, whose, partOf, ha, edge, farm, notIt }: Pi
   if (set) {
     const homes = homesSaid(set.homes);
     const what = set.plan.unknown ? "set aside by the borough. Its map doesn’t say what for" : `set aside for ${homes ? `about ${homes}` : "homes"}${set.mixed ? " and other uses" : ""}${homes && set.pieces > 1 ? ` in ${set.pieces} pieces` : ""}`;
-    return [`${size(ha!)}, ${what}.`, ...(farm ? ["Too big for one design, so draw the part you want."] : [])];
+    return [`${size(ha!)}, ${what}.`, ...(farm ? ["Too big for one design."] : [])];
   }
   const out: string[] = [];
   if (listed) {
@@ -208,11 +208,11 @@ function saysOf({ set, brown, listed, whose, partOf, ha, edge, farm, notIt }: Pi
     out.push(`${size(brown.hectares)} on the council’s brownfield register${homes ? `, for ${homes}` : ""}.`);
     if (brown.year) out.push(`${brown.asked ? "Permission asked for" : "No permission"} when listed in ${brown.year}.`);
   }
-  if (edge === "failed") out.push("The Land Registry’s map didn’t answer. Try again, or draw round it.");
-  else if (edge === "none") out.push(brown || listed ? "We can’t find its edge, so draw round it." : "Not registered, so there’s no edge to show. Draw round it.");
+  if (edge === "failed") out.push("The Land Registry’s map didn’t answer.");
+  else if (edge === "none") out.push(brown || listed ? "We can’t find its edge." : "Not registered, so there’s no edge to show.");
   else if (ha !== null) {
-    if (notIt) out.push(`The registered land there is ${size(ha)}, so draw the part you want.`);
-    else if (farm) out.push(`${size(ha)} in one title. Draw the part you want.`);
+    if (notIt) out.push(`The registered land there is ${size(ha)}.`);
+    else if (farm) out.push(`${size(ha)} in one title, too big for one design.`);
     else if (listed && ha > listed.hectares * 1.25) out.push(`The registered land there is ${size(ha)}, so not all of it is set aside.`);
     else if (listed && ha < listed.hectares * 0.8) out.push(`The registered land there is ${size(ha)}, so this is only some of it.`);
     else if (!brown && !listed) out.push(`${size(ha)} in one title. ${unlisted({ whose, partOf })}`);

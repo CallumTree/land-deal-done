@@ -14,17 +14,16 @@ import { SiteCanvas } from "@/map/SiteCanvas";
 import { CLEAR_M, PIPE_NAME } from "@/lib/pipes";
 import { chooseByArrows } from "@/ui/arrowKeys";
 import { asks, BESIDE, SHORT } from "@/ui/beside";
-import { Button, IconButton, Segments, VerdictMark } from "@/ui/controls";
+import { Button, IconButton, Segments, Themes, VerdictMark } from "@/ui/controls";
 import { gbpShort, hectares, plural } from "@/ui/format";
-import { Icon, Mark, type IconName } from "@/ui/icons";
-import { setTheme, useTheme } from "@/ui/theme";
+import { Mark } from "@/ui/icons";
+import { useTheme } from "@/ui/theme";
 import { CostsPanel } from "./CostsPanel";
 import { DesignPanel } from "./DesignPanel";
 import { FindCard } from "./FindCard";
 import { PlanningPanel } from "./PlanningPanel";
 import { ReportPanel } from "./ReportPanel";
 import { SaveButton, SaveDialogs } from "./SaveControls";
-import { SiteFigure } from "./SiteFigure";
 import { SitePanel } from "./SitePanel";
 import { signed } from "./costs";
 import { useChange } from "./useChange";
@@ -41,7 +40,7 @@ const TABS = [
   { id: "planning", label: "Planning" },
   { id: "costs", label: "Costs" },
   { id: "report", label: "Report" },
-] as const satisfies { id: IconName; label: string }[];
+] as const;
 type Tab = (typeof TABS)[number]["id"];
 
 /** The flood map’s own hatching makes way while the water comes up over it. */
@@ -233,7 +232,6 @@ function Tool() {
             {/* On a phone the panel is in the way of the map, so the one thing that starts on the map is on it. */}
             {flat && tab === "design" && editable && s.canAddRoad && !s.addingSideRoad && (
               <Button
-                icon="plus"
                 className="shadow-lift beside:hidden"
                 onClick={() => {
                   s.selectRoad(null);
@@ -354,7 +352,6 @@ function useKeys(s: Site, putAway: (() => void) | null) {
 }
 
 function TopBar({ s, saving }: { s: Site; saving: Saving }) {
-  const theme = useTheme();
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const share = async () => {
     const url = s.share();
@@ -402,7 +399,7 @@ function TopBar({ s, saving }: { s: Site; saving: Saving }) {
             {saving.account.status === "out" ? "Sign in" : "My sites"}
           </Link>
         )}
-        <IconButton className={saving.state === "off" ? "" : "max-sm:hidden"} icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Use light colours" : "Use dark colours"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
+        <Themes className={saving.state === "off" ? "" : "max-sm:hidden"} />
       </div>
     </header>
   );
@@ -416,7 +413,7 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
   let buttons: React.ReactNode = null;
   if (!s.ready && s.savedId) {
     if (saving.asking) return null;
-    text = saving.state === "waiting" ? "We can’t reach your account. Trying again" : <span className="working">Opening your site</span>;
+    text = saving.state === "waiting" ? "We can’t reach your account. Trying again" : "Opening your site";
   } else if (draw.kind) {
     text =
       n === 0
@@ -427,11 +424,11 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
             : `Click round the land to keep ${draw.bars === "buildings" ? "homes" : "everything"} off`
         : draw.pipe
           ? n < 2
-            ? "Keep clicking along it"
+            ? "Keep clicking"
             : `Homes keep ${CLEAR_M[draw.pipe]} m away`
           : n < 3
-          ? "Keep clicking round the edge"
-          : `${hectares(draw.areaM2)} ha. Click the first point to finish`;
+          ? "Keep clicking"
+          : `${hectares(draw.areaM2)} ha`;
     buttons = (
       <>
         {n > 0 && <Button onClick={draw.undo}>Undo point</Button>}
@@ -458,13 +455,13 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
   } else if (s.isDragging && s.roadStop) {
     text = `It can’t go there. ${s.roadStop}`;
   } else if (s.addingSideRoad) {
-    text = s.roadStop ?? "Drag from one road to another, or into empty land";
+    text = s.roadStop ?? "Drag from a road";
     buttons = <IconButton icon="close" label="Cancel" onClick={() => s.setAddingSideRoad(false)} />;
   } else if (s.roadProblem) {
     text = <span className="font-medium text-red">{s.roadProblem}</span>;
     buttons = s.undo && <Button onClick={() => s.undo?.()}>Undo</Button>;
   } else if (showing.on) {
-    text = <span className={showing.isWorking ? "working" : ""}>{showing.say}</span>;
+    text = showing.say;
     buttons = (
       <>
         {showing.again && <Button onClick={showing.again}>Again</Button>}
@@ -474,25 +471,21 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
   } else if (designing && s.finishing?.offer && !s.isDragging && (s.finishing.canStart || s.finishing.isWorking || s.finishing.note)) {
     const { joined, isWorking, canStart, note, start } = s.finishing;
     const stops = s.streets?.deadEnds ?? 0;
-    text = isWorking ? <span className="working">Finishing your roads</span> : (note ?? (!joined ? "The roads don’t meet" : stops > 0 ? `${stops} dead ${stops === 1 ? "end" : "ends"}` : "Your roads"));
+    text = isWorking ? "Finishing your roads" : (note ?? (!joined ? "The roads don’t meet" : stops > 0 ? `${stops} dead ${stops === 1 ? "end" : "ends"}` : "Your roads"));
     buttons = !isWorking && (
       <>
-        {s.selectedRoad && <IconButton icon="bin" label="Remove this road" onClick={s.removeSelectedRoad} />}
+        {s.selectedRoad && <Button aria-label="Remove this road" onClick={s.removeSelectedRoad}>Remove</Button>}
         {canStart && <Button onClick={start}>Finish it for me</Button>}
       </>
     );
   } else if (s.selectedRoad) {
-    text = "Side road selected";
-    buttons = (
-      <Button icon="bin" onClick={s.removeSelectedRoad}>
-        Remove it
-      </Button>
-    );
+    text = "Side road";
+    buttons = <Button aria-label="Remove this road" onClick={s.removeSelectedRoad}>Remove</Button>;
   }
   if (!text || (!s.ready && !s.savedId)) return null;
   return (
     <div role={s.roadProblem ? "alert" : undefined} className="absolute inset-x-3 bottom-[calc(var(--sheet-low)+7.75rem)] z-10 mx-auto flex w-fit max-w-lg flex-wrap items-center gap-2 rounded-lg border border-rule bg-sheet py-1.5 pr-1.5 pl-4 shadow-lift beside:bottom-8 beside:max-lg:bottom-14">
-      <p className="min-h-9 flex-auto basis-24 content-center pr-1 font-medium">{text}</p>
+      <p className="min-h-9 flex-auto basis-14 content-center pr-1 font-medium">{text}</p>
       {buttons && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
     </div>
   );
@@ -535,7 +528,7 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
     <aside
       ref={ref}
       style={{ "--sheet-h": pulledTo !== null ? `${pulledTo}px` : SHEET[sheet] } as React.CSSProperties}
-      className={`@container z-20 flex flex-col bg-sheet below:absolute below:inset-x-0 below:bottom-0 below:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] below:rounded-t-xl below:shadow-lift beside:w-[calc(clamp(min(22.5rem,50vw),39vw,25rem)+env(safe-area-inset-right))] beside:shrink-0 beside:border-l beside:border-rule beside:pr-[env(safe-area-inset-right)] ${pulledTo === null ? "below:transition-[height] below:duration-300 below:ease-out" : ""}`}
+      className={`@container z-20 flex flex-col bg-sheet below:absolute below:inset-x-0 below:bottom-0 below:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] below:rounded-t-xl below:shadow-lift beside:w-[calc(clamp(min(22.5rem,50vw),39vw,25rem)+env(safe-area-inset-right))] beside:shrink-0 beside:border-l beside:border-rule beside:pr-[env(safe-area-inset-right)]`}
     >
       <div
         ref={title}
@@ -559,7 +552,7 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
         </button>
         <TitleBlock s={s} low={sheet === "low"} />
       </div>
-      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain beside:border-t beside:border-rule below:transition-[visibility] below:duration-300 ${sheet === "low" && pulledTo === null ? "below:invisible" : ""}`}>
+      <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain beside:border-t beside:border-rule ${sheet === "low" && pulledTo === null ? "below:invisible" : ""}`}>
         {children}
       </div>
       <div role="tablist" aria-label="Steps" onKeyDown={chooseByArrows} className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet below:pb-[env(safe-area-inset-bottom)] beside:order-first beside:border-t-0">
@@ -579,9 +572,8 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
                 setSheet(on && sheet !== "low" ? "low" : sheet === "low" ? "half" : sheet);
                 setTab(t.id);
               }}
-              className={`relative flex h-13 short:h-11 items-center justify-center gap-1.5 font-medium transition-colors disabled:text-ink-2 disabled:opacity-60 below:flex-col below:gap-0.5 below:text-[min(0.75rem,4.6vw)] ${on ? "text-ink" : "text-ink-2 hover:text-ink"}`}
+              className={`relative flex h-13 short:h-11 items-center justify-center font-medium disabled:text-ink-2 disabled:opacity-60 below:text-[min(0.875rem,4.6vw)] ${on ? "text-ink" : "text-ink-2 hover:text-ink"}`}
             >
-              <Icon name={t.id} className={`beside:hidden ${on ? "text-blue" : ""}`} />
               {t.label}
               {on && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue below:top-0 below:bottom-auto" />}
             </button>
@@ -603,11 +595,11 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
       </div>
     );
   }
-  const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? <SiteFigure s={s} value={s.metrics.residualLandValue} format={gbpShort} /> : "None";
+  const land = !s.metrics ? null : s.needs ? (s.needs === "price" ? "Needs a sale price" : "Needs one figure") : s.homes > 0 ? gbpShort(s.metrics.residualLandValue) : "None";
   return (
     <div className="select-none">
       <dl className="grid grid-cols-2 divide-x divide-rule border-rule below:border-b beside:border-t">
-        <Figure label="Homes" change={change && change.homes !== 0 ? signed(change.homes, String) : null} value={s.metrics ? <SiteFigure s={s} value={s.homes} /> : null} working={s.isWorking} />
+        <Figure label="Homes" change={change && change.homes !== 0 ? signed(change.homes, String) : null} value={s.metrics ? s.homes : null} working={s.isWorking} />
         <Figure label="Land value" change={change && Math.abs(change.land) >= 500 ? signed(change.land) : null} value={land} words={s.needs !== null} working={s.isWorking} />
       </dl>
       <dl className="flex min-h-9 items-center gap-2 border-rule px-5 py-1.5 short:px-3 short:py-1 below:border-b beside:border-t">
@@ -615,7 +607,7 @@ function TitleBlock({ s, low }: { s: Site; low: boolean }) {
         <dd className="flex items-center gap-2">
           {/* A verdict on a design that's about to be beaten is only alarming. */}
           {s.isImproving && s.rules?.verdict !== "fail" ? (
-            <span className="working font-medium">Trying for a better design</span>
+            <span className="font-medium">Trying for a better design</span>
           ) : (
             <>
               {s.rules && <VerdictMark verdict={s.rules.verdict} />}
@@ -635,12 +627,12 @@ function Figure({ label, change, value, words = false, working }: { label: strin
       <dt className="flex items-baseline justify-between gap-2 text-xs text-ink-2 beside:text-sm">
         {label}
         {change && (
-          <span title="From your last change" className="arrives font-semibold text-ink">
+          <span title="From your last change" className="font-semibold text-ink">
             {change}
           </span>
         )}
       </dt>
-      <dd className={`truncate ${words ? "text-base/6 font-semibold beside:text-base/7 short:text-sm" : "wide text-[min(1.25rem,8cqi)] leading-tight font-bold beside:text-[min(1.5rem,8cqi)] short:text-lg"} ${working ? "working" : ""} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
+      <dd data-working={working || undefined} className={`truncate ${words ? "text-base/6 font-semibold beside:text-base/7 short:text-sm" : "wide text-[min(1.25rem,8cqi)] leading-tight font-bold beside:text-[min(1.5rem,8cqi)] short:text-lg"} ${value === null ? "text-edge" : ""}`}>{value ?? "…"}</dd>
     </div>
   );
 }

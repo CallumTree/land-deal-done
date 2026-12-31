@@ -81,10 +81,10 @@ export const UNDEFENDED_EXTENT_NOTE =
 
 /** Shown while a zone is OPEN to homes — plain English, one line, with where the rule is. */
 export function openZoneWarning(zone: Pick<FloodZoneLayer, "source" | "zone">, nation: Nation | null): string {
-  if (nation === "E") return zone.zone === 3 ? "Homes here only when nowhere safer will do, and they’d have to be shown to be safe (NPPF F6)." : "Homes can go here if there’s nowhere safer nearby, with a flood assessment (NPPF F5).";
-  if (zone.source === "surface") return "Homes here need a flood consequences assessment (TAN 15 §6.1).";
+  if (nation === "E") return zone.zone === 3 ? "Homes only when nowhere safer will do (NPPF F6)." : "Homes only if there’s nowhere safer nearby (NPPF F5).";
+  if (zone.source === "surface") return "Needs a flood consequences assessment (TAN 15 §6.1).";
   if (zone.zone === 3) return "Wales doesn't allow new homes here on greenfield land (TAN 15 §10.22).";
-  return "Homes here only if the local plan allocates the site, with a flood assessment (TAN 15 §10.19).";
+  return "Homes only if the local plan allocates the site (TAN 15 §10.19).";
 }
 
 export type FloodOverrides = Partial<Record<FloodZoneId, boolean>>;

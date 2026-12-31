@@ -144,14 +144,14 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
           </div>
         </div>
         <p className="mt-auto pt-3 text-[8pt] text-ink-2">
-          Drawn by computer from open maps. Not a survey, or a design to build from. Planting, sheds, cars and roof shapes only show how it could look.
+          Not a survey, or a design to build from. Planting, sheds, cars and roof shapes are only for show.
         </p>
       </Sheet>
 
       <Sheet foot={foot(firstOf("Location plan"))}>
         <Drawn width={location.width} height={location.height} scale={locationScale}>
           <PlanSvg boundary={boundary} layout={null} mPerPx={1} lineM={(0.8 * locationScale) / 1000} frameM={{ width: (location.width * locationScale) / 1000, height: (location.height * locationScale) / 1000 }} ground={roundMap} className="size-full" label="Location plan" />
-          {!roundMap && <p className="absolute top-3 right-3 max-w-[60mm] bg-sheet text-right text-[8pt] text-ink-2">The Ordnance Survey map hasn’t loaded, so only the red line is shown.</p>}
+          {!roundMap && <p className="absolute top-3 right-3 max-w-[60mm] bg-sheet text-right text-[8pt] text-ink-2">The Ordnance Survey map hasn’t loaded.</p>}
         </Drawn>
         <TitleBlock {...block} n={firstOf("Location plan")} name="Location plan" scale={locationScale} size="a4" extra={["Grid reference", `${Math.round(e.centre[0])}, ${Math.round(e.centre[1])}`]} />
         <p className="mt-2 text-[8pt] text-ink-2">
@@ -181,7 +181,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
             <PlanSvg boundary={boundary} layout={layout} look="bare" mPerPx={(scale * 25.4) / 1000 / PRINT_DPI} lineM={(0.5 * scale) / 1000} frameM={{ width: (drawing.width * scale) / 1000, height: (drawing.height * scale) / 1000 }} unlabelled className="size-full" label="Bin lorry">
               {(xy) => <LorryNotes s={s} rounds={rounds ?? []} xy={xy} mm={scale / 1000} />}
             </PlanSvg>
-            {!rounds && <p className="working absolute top-3 right-3 bg-sheet text-[8pt]">Working out every turn</p>}
+            {!rounds && <p className="absolute top-3 right-3 bg-sheet text-[8pt]">Working out every turn</p>}
             <Key>
               <KeyLine colour="#c9cdd0" wide>Ground the lorry covers</KeyLine>
               <KeyLine colour={CUT_INK}>Its wheels</KeyLine>
@@ -192,7 +192,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
           </Drawn>
           <TitleBlock {...block} n={firstOf("Bin lorry")} name="Bin lorry" scale={scale} size={size} extra={["Lorry", "Phoenix 2 Duo, 3 axles"]} />
           <p className="mt-2 text-[8pt] text-ink-2">
-            {lorry && `${lorry.say}. `}Every wheel stays on the road, and the body goes no more than {SWING_M} m over the pavement. It doesn’t allow for how long the steering takes to turn, so a highways engineer’s own drawing is still needed.
+            {lorry && `${lorry.say}. `}The body goes no more than {SWING_M} m over the pavement. Time to turn the steering isn’t allowed for, so a highways engineer’s own drawing is still needed.
           </p>
         </Sheet>
       )}
@@ -235,7 +235,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
       <Sheet foot={foot(firstOf("Rules, and what this does"))}>
         <H>Rules, and what this does</H>
         <Standards rules={rules} />
-        {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.councilName}’s own standards may differ: these are the usual ones.</p>}
+        {s.elsewhere && <p className="mt-3 text-[8.5pt] text-ink-2">{s.councilName}’s own standards may differ.</p>}
       </Sheet>
 
       {foundOn.map((found, i) => (
@@ -248,7 +248,7 @@ export function PlanningPack({ s, title, preparedBy, onClose }: { s: Site; title
       <Sheet foot={foot(firstOf("Still to get"))}>
         <H>Still to get before you apply</H>
         <Needs list={needs} />
-        {s.found.some((f) => f.needs) && <p className="mt-3 text-[8.5pt] text-ink-2">This land also needs what’s on sheet {firstOf("Found on the land")}, and every council adds its own.</p>}
+        {s.found.some((f) => f.needs) && <p className="mt-3 text-[8.5pt] text-ink-2">Plus what’s on sheet {firstOf("Found on the land")}, and what the council adds.</p>}
       </Sheet>
     </PaperView>
   );
@@ -586,7 +586,7 @@ function Slice({ c, scale, wideMm }: { c: Section; scale: number; wideMm: number
       <figcaption className="mt-1 ml-[12mm] text-[8.5pt]">
         <strong className="font-semibold">Section {c.name}.</strong>{" "}
         <span className="text-ink-2">
-          {c.name === "A" ? "Down the slope" : "Across the slope"}, same scale both ways. Dashed is the ground now, solid is the ground as built, red is the site boundary. Homes are outlines at a usual height, not a design.
+          {c.name === "A" ? "Down the slope" : "Across the slope"}, same scale both ways. Dashed is the ground now, solid as built, red the site boundary. Homes are outlines, not a design.
         </span>
       </figcaption>
     </figure>
@@ -622,7 +622,7 @@ function RoadSlice({ road, scale, wideMm }: { road: NonNullable<Site["levels"]>[
       <figcaption className="mt-1 ml-[12mm] text-[8.5pt]">
         <strong className="font-semibold">Along the longest road, from its start.</strong>{" "}
         <span className="text-ink-2">
-          Heights are {TALLER} times bigger than life so the slope shows. Steepest is {oneIn(road.steepest)}. Dashed is the ground now.
+          Heights are {TALLER} times life size. Steepest is {oneIn(road.steepest)}. Dashed is the ground now.
         </span>
       </figcaption>
     </figure>
@@ -682,7 +682,7 @@ function Standards({ rules }: { rules: Standard[] }) {
         {rules.map((r) => (
           <tr key={r.what} className="border-b border-rule align-top [&>td]:py-1.5 [&>td]:pr-3">
             <td>
-              <VerdictMark verdict={r.met === null ? "warn" : r.met ? "pass" : "fail"} />
+              <VerdictMark verdict={r.met === null ? "warn" : r.met ? "pass" : "fail"} quiet />
             </td>
             <td className="font-semibold">{r.what}</td>
             <td>
@@ -720,7 +720,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
           <ul>
             {found.map((f) => (
               <li key={f.id} className="flex gap-2.5 border-b border-rule py-2 text-[9pt] leading-snug">
-                <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} />
+                <VerdictMark verdict={f.couldStop ? "fail" : f.needs ? "warn" : "pass"} quiet />
                 <span>
                   <strong className="font-semibold">{f.title}.</strong> {f.means}
                   {f.needs && (
@@ -733,7 +733,7 @@ function OnTheLand({ s, found, last }: { s: Site; found: Finding[]; last: boolea
               </li>
             ))}
           </ul>
-          {last && c.failed.length > 0 && <p className="mt-3">Still to check, because the maps didn’t answer: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
+          {last && c.failed.length > 0 && <p className="mt-3">These maps didn’t answer: {c.failed.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           {last && c.clear.length > 0 && <p className="mt-3 text-[9pt] text-ink-2">Checked and clear: {c.clear.map((id) => TITLES[id].toLowerCase()).join(", ")}.</p>}
           {last && c.copied && <p className="mt-2 text-[9pt] text-ink-2">England’s planning maps from {onDay(c.copied)}.</p>}
         </>
@@ -760,7 +760,7 @@ function Needs({ list }: { list: Need[] }) {
       <thead className="text-left text-ink-2">
         <tr className="border-b border-ink [&>th]:pb-1 [&>th]:font-normal">
           <th className="w-[46mm]">What</th>
-          <th>Why</th>
+          <th>Note</th>
           <th className="w-[42mm]">Who from</th>
         </tr>
       </thead>

@@ -42,7 +42,6 @@ import type { Hit, Nation } from "@/lib/siteChecks/types";
 import { BESIDE_M, metresToRoad, roadsBeside, waysInBesides } from "@/lib/roads/besideRoad";
 import { buildShareUrl, DEFAULT_MONEY, encodeSiteStateToHash, quantizePoint, readHashSiteState, type Money, type SiteState } from "@/lib/siteState";
 import { groundPicture as drawGround } from "@/map/groundPicture";
-import { ARRIVAL_MS } from "@/map/drawing/arrival";
 import type { Land } from "@/map/landShow";
 import type { Drawing, MapView } from "@/map/SiteCanvas";
 import { COUNCIL_ASKS, shareAskedFor, theAsk } from "@/rules/councilAsks";
@@ -398,14 +397,6 @@ export function useSite() {
   // The map shows the first rough idea. Figures wait for a design worth reading.
   const output = live.isRough ? null : live.output;
 
-  /** The first design for this land has only just come up. It's drawing itself, and its figures are counting up with it. */
-  const [isArriving, setIsArriving] = useState(true);
-  const hasDesign = output !== null;
-  useEffect(() => {
-    const t = setTimeout(() => setIsArriving(!hasDesign), hasDesign ? ARRIVAL_MS : 0);
-    return () => clearTimeout(t);
-  }, [hasDesign]);
-
   // Floors, gradients, walls and earth on the real ground. A layout that's only a first idea doesn't get any.
   // While something is held they stay as they were: working them out for every frame would make a phone stutter.
   const [levelled, setLevelled] = useState<{ output: typeof output; boundary: BNGPolygon }>({ output, boundary });
@@ -543,8 +534,8 @@ export function useSite() {
       ? null
       : floodBlocks && !roadProblem
         ? nation === "E"
-          ? "Nearly all of this is in flood zone 3, where homes are a last resort. Turn that off under Site to see a layout anyway."
-          : "Wales doesn’t allow homes in this flood zone on greenfield land. Turn that off under Site to see a layout anyway."
+          ? "Nearly all of this is in flood zone 3, where homes are a last resort. You can turn that off under Site."
+          : "Wales doesn’t allow homes in this flood zone on greenfield land. You can turn that off under Site."
         : metrics.zeroHomesReason;
   const crossed = useMemo(() => hasSite && !geo.isSimplePolygon(boundary), [boundary, hasSite]);
   const rules = ((): { verdict: Verdict; text: string } | null => {
@@ -691,7 +682,6 @@ export function useSite() {
     output,
     layout: live.output?.layout ?? null,
     isRough: live.isRough,
-    isArriving,
     metrics,
     moneyDefaults: defaults,
     /** Land value at the ends of what’s likely, and what moves it. */

@@ -11,11 +11,11 @@ import { decodeHashToSiteState, type SiteState } from "@/lib/siteState";
 import { handRoadPaths } from "@/lib/handRoads";
 import { RoadsSvg } from "@/map/PlanSvg";
 import { mapPalette } from "@/map/palette";
-import { Button, IconButton, Note } from "@/ui/controls";
+import { Button, Note, Themes } from "@/ui/controls";
 import { Dialog } from "@/ui/Dialog";
 import { hectares, plural } from "@/ui/format";
 import { Mark } from "@/ui/icons";
-import { setTheme, useTheme } from "@/ui/theme";
+import { useTheme } from "@/ui/theme";
 import { when } from "@/ui/when";
 import { useAccount } from "./client";
 import { FREE_SITES, MONTHLY_PRICE } from "./plan";
@@ -23,11 +23,10 @@ import { SignIn } from "./SignIn";
 import { deleteAccount, deleteSite, isPaid, listSites, signOut, type SavedSite } from "./sites";
 import { clearSaved, readUnsaved } from "./thisBrowser";
 
-const PRIMARY = "inline-flex h-10 items-center rounded-md bg-go px-4 font-medium text-on-go transition-colors hover:bg-go-deep pointer-coarse:h-11";
+const PRIMARY = "inline-flex h-10 items-center rounded-md bg-go px-4 font-medium text-on-go hover:bg-go-deep pointer-coarse:h-11";
 
 export function MySites() {
   const account = useAccount();
-  const theme = useTheme();
   return (
     <>
       <header className="border-b border-rule bg-sheet">
@@ -36,21 +35,21 @@ export function MySites() {
             <Mark className="size-7" />
             <span className="wide text-lg font-bold">Arnor</span>
           </Link>
-          <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Use light colours" : "Use dark colours"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} />
+          <Themes className="-mr-3" />
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-5 py-10 md:py-14">
         {account.status === "in" ? (
           <Register key={account.id} email={account.email} />
         ) : account.status === "loading" ? (
-          <p className="working text-base text-ink-2">Opening your account</p>
+          <p className="text-base text-ink-2">Opening your account</p>
         ) : (
           <div className="mx-auto max-w-md rounded-lg border border-ink/80 bg-sheet p-6 md:p-8">
             <h1 className="wide mb-2 text-3xl leading-tight font-bold tracking-[-0.01em]">Sign in</h1>
             {account.status === "off" ? (
-              <p className="text-base text-ink-2">Accounts aren’t set up on this copy of Arnor. Sites are kept in this browser.</p>
+              <p className="text-base text-ink-2">Accounts are off here. Sites are kept in this browser.</p>
             ) : (
-              <SignIn why="Save a site here and open it again on any computer or phone." />
+              <SignIn />
             )}
           </div>
         )}
@@ -118,12 +117,12 @@ function Register({ email }: { email: string }) {
           <Button onClick={() => void look()}>Try again</Button>
         </div>
       )}
-      {sites === null && !trouble && <p className="working mt-8 text-base text-ink-2">Getting your sites</p>}
+      {sites === null && !trouble && <p className="mt-8 text-base text-ink-2">Getting your sites</p>}
 
       {sites !== null && (
         <ul className="mt-8 border-t border-ink">
           {unsavedHere && (
-            <Row href="/design?unsaved" name={readUnsaved()?.name || "Untitled site"} site={readUnsaved()?.site ?? null} detail="Not saved. It’s only in this browser" />
+            <Row href="/design?unsaved" name={readUnsaved()?.name || "Untitled site"} site={readUnsaved()?.site ?? null} detail="Not saved. Only in this browser" />
           )}
           {sites.map((s) => (
             <Row
@@ -133,15 +132,15 @@ function Register({ email }: { email: string }) {
               site={decodeHashToSiteState(s.state)}
               detail={`${plural(s.homes, "home")}, ${hectares(s.areaM2)} ha`}
               changed={when(s.updatedAt)}
-              action={<IconButton icon="bin" label={`Delete ${s.name || "Untitled site"}`} onClick={() => setAsking({ remove: s })} />}
+              action={<Button kind="quiet" aria-label={`Delete ${s.name || "Untitled site"}`} className="-mr-3" onClick={() => setAsking({ remove: s })}>Delete</Button>}
             />
           ))}
-          {sites.length === 0 && !unsavedHere && <li className="border-b border-rule py-8 text-base text-ink-2">Nothing saved yet. Start a new site, then press Save.</li>}
+          {sites.length === 0 && !unsavedHere && <li className="border-b border-rule py-8 text-base text-ink-2">Nothing saved yet</li>}
         </ul>
       )}
       {sites !== null && !paid && (
         <p className="mt-4 max-w-xl text-ink-2">
-          Free accounts keep {plural(FREE_SITES, "site")}. Keeping more will be £{MONTHLY_PRICE} a month, and that isn’t open yet.
+          Free accounts keep {plural(FREE_SITES, "site")}. More will be £{MONTHLY_PRICE} a month, not open yet.
         </p>
       )}
 
@@ -162,7 +161,7 @@ function Register({ email }: { email: string }) {
 
       {asking === "new" && (
         <Dialog title="Start a new site?" onClose={close}>
-          <p className="mb-5 text-base text-ink-2">The site you were last drawing isn’t saved. Starting a new one replaces it.</p>
+          <p className="mb-5 text-base text-ink-2">Your last site isn’t saved. A new one replaces it.</p>
           <div className="flex flex-wrap gap-2">
             <Button kind="primary" onClick={() => router.push("/design?unsaved")}>
               Go back to it
@@ -173,7 +172,7 @@ function Register({ email }: { email: string }) {
       )}
       {asking !== null && typeof asking === "object" && (
         <Dialog title={`Delete ${asking.remove.name || "this site"}?`} onClose={close}>
-          <p className="mb-5 text-base text-ink-2">It goes for good. There’s no way to get it back.</p>
+          <p className="mb-5 text-base text-ink-2">There’s no way to get it back.</p>
           <Sure
             busy={busy}
             problem={problem}
@@ -197,7 +196,7 @@ function Register({ email }: { email: string }) {
       {asking === "leave" && (
         <Dialog title="Delete your account?" onClose={close}>
           <p className="mb-5 text-base text-ink-2">
-            Your account and {sites && sites.length > 0 ? `the ${plural(sites.length, "site")} saved in it` : "everything saved in it"} go for good. There’s no way to get them back.
+            Your account and {sites && sites.length > 0 ? `the ${plural(sites.length, "site")} saved in it` : "everything saved in it"} go for good.
           </p>
           <Sure
             busy={busy}
@@ -226,7 +225,7 @@ function Row({ href, name, site, detail, changed, action }: { href: string; name
     <li className="relative flex items-center gap-4 border-b border-rule py-4 md:gap-6">
       <span className="grid h-20 w-24 shrink-0 place-items-center rounded-md bg-sheet p-2 md:w-28">{site && site.boundary.length >= 3 && <RoadsSvg boundary={site.boundary} roads={roads} palette={palette} className="h-full w-full" />}</span>
       <span className="min-w-0 flex-1">
-        {/* The whole row opens it; the bin sits above. */}
+        {/* The whole row opens it; the delete button sits above. */}
         <Link href={href} className="wide block text-lg leading-snug font-bold break-words after:absolute after:inset-0 hover:text-blue">
           {name}
         </Link>

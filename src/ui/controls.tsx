@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { chooseByArrows } from "./arrowKeys";
 import { Icon, type IconName } from "./icons";
+import { setTheme, useTheme } from "./theme";
 
 const BUTTON = {
   primary: "bg-go text-on-go hover:bg-go-deep",
@@ -10,14 +11,13 @@ const BUTTON = {
   quiet: "text-blue hover:bg-blue-soft",
 } as const;
 
-export function Button({ kind = "plain", icon, className = "", children, ...rest }: { kind?: keyof typeof BUTTON; icon?: IconName } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+export function Button({ kind = "plain", className = "", children, ...rest }: { kind?: keyof typeof BUTTON } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
-      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40 pointer-coarse:min-h-11 ${BUTTON[kind]} ${className}`}
+      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-40 pointer-coarse:min-h-11 ${BUTTON[kind]} ${className}`}
       {...rest}
     >
-      {icon && <Icon name={icon} />}
       {children}
     </button>
   );
@@ -29,11 +29,21 @@ export function IconButton({ icon, label, className = "", ...rest }: { icon: Ico
       type="button"
       aria-label={label}
       title={label}
-      className={`grid size-9 shrink-0 place-items-center text-ink transition-colors hover:text-blue disabled:pointer-events-none disabled:opacity-35 pointer-coarse:size-11 ${className}`}
+      className={`grid size-9 shrink-0 place-items-center text-ink hover:text-blue disabled:pointer-events-none disabled:opacity-35 pointer-coarse:size-11 ${className}`}
       {...rest}
     >
       <Icon name={icon} />
     </button>
+  );
+}
+
+/** Light or dark: the word is the one it changes to. */
+export function Themes({ className = "" }: { className?: string }) {
+  const other = useTheme() === "dark" ? "light" : "dark";
+  return (
+    <Button kind="quiet" aria-label={`Use ${other} colours`} className={className} onClick={() => setTheme(other)}>
+      {other === "light" ? "Light" : "Dark"}
+    </Button>
   );
 }
 
@@ -50,7 +60,7 @@ export function Segments<T extends string>({ label, value, options, onChange }: 
           aria-checked={o.value === value}
           tabIndex={o.value === value || (!isOne && i === 0) ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className={`min-h-8 flex-1 rounded-[5px] px-2 font-medium transition-colors pointer-coarse:min-h-10 ${o.value === value ? "bg-sheet text-ink shadow-[0_0_0_1px_var(--edge)]" : "text-ink-2 hover:text-ink"}`}
+          className={`min-h-8 flex-1 rounded-[5px] px-2 font-medium pointer-coarse:min-h-10 ${o.value === value ? "bg-sheet text-ink shadow-[0_0_0_1px_var(--edge)]" : "text-ink-2 hover:text-ink"}`}
         >
           {o.label}
         </button>
@@ -66,8 +76,8 @@ export function Switch({ checked, onChange, label, note }: { checked: boolean; o
         <span className="block font-medium">{label}</span>
         {note && <span className="block text-ink-2">{note}</span>}
       </span>
-      <span className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-blue" : "bg-edge"}`}>
-        <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-sheet transition-transform ${checked ? "translate-x-4" : ""}`} />
+      <span className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full ${checked ? "bg-blue" : "bg-edge"}`}>
+        <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-sheet ${checked ? "translate-x-4" : ""}`} />
       </span>
     </button>
   );
@@ -186,16 +196,15 @@ export function Line({ label, children, note }: { label: ReactNode; children: Re
   );
 }
 
-/** A title and a figure. With `onLook` it's a button, and the plan shows where the figure comes from. */
-export function FigureRow({ title, figure, verdict, looking = false, icon = "look", onLook }: { title: string; figure: ReactNode; verdict?: Verdict; looking?: boolean; icon?: IconName; onLook?: () => void }) {
+/** A title and a figure. With `onLook` the figure is blue and the plan shows where it comes from. */
+export function FigureRow({ title, figure, verdict, looking = false, onLook }: { title: string; figure: ReactNode; verdict?: Verdict; looking?: boolean; onLook?: () => void }) {
   const inside = (
     <>
       <span className="flex min-w-0 items-center gap-2">
-        {verdict && <VerdictMark verdict={verdict} />}
+        {verdict && <VerdictMark verdict={verdict} quiet />}
         <span>{title}</span>
-        {onLook && <Icon name={icon} className="text-blue" />}
       </span>
-      <span data-figure className="ml-auto font-medium whitespace-nowrap">
+      <span data-figure className={`ml-auto font-medium whitespace-nowrap ${onLook ? "text-blue" : ""}`}>
         {figure}
       </span>
     </>
@@ -204,7 +213,7 @@ export function FigureRow({ title, figure, verdict, looking = false, icon = "loo
   const look = "flex flex-wrap items-center gap-x-3";
   if (!onLook) return <div className={`${look} py-1 pointer-coarse:min-h-9`}>{inside}</div>;
   return (
-    <button type="button" aria-pressed={looking} title="Show it on the plan" onClick={onLook} className={`${look} -mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left transition-colors pointer-coarse:min-h-9 ${looking ? "bg-blue-soft" : "hover:bg-well"}`}>
+    <button type="button" aria-pressed={looking} title="Show it on the plan" onClick={onLook} className={`${look} -mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left pointer-coarse:min-h-9 ${looking ? "bg-blue-soft" : "hover:bg-well"}`}>
       {inside}
     </button>
   );
@@ -226,9 +235,10 @@ const VERDICT: Record<Verdict, { color: string; d: string; word: string }> = {
   fail: { color: "text-red", d: "M5.5 5.5l5 5M10.5 5.5l-5 5", word: "Not met" },
 };
 
-/** Pass, check or fail: always a shape as well as a colour. */
-export function VerdictMark({ verdict }: { verdict: Verdict }) {
+/** Pass, check or fail: always a shape as well as a colour. In a list, `quiet` only marks what needs a look: a rule that's met is said, not drawn. */
+export function VerdictMark({ verdict, quiet = false }: { verdict: Verdict; quiet?: boolean }) {
   const { color, d, word } = VERDICT[verdict];
+  if (quiet && verdict === "pass") return <span className="sr-only">{word} </span>;
   return (
     <svg viewBox="0 0 16 16" fill="none" className={`size-4 shrink-0 ${color}`} role="img" aria-label={word}>
       <circle cx={8} cy={8} r={7.25} fill="currentColor" fillOpacity={0.14} stroke="currentColor" strokeWidth={1.3} />

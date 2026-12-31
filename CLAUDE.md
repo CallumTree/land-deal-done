@@ -62,7 +62,8 @@ New ideas go on the parked list. This section changes only when Callum agrees an
 
 ## The look
 A planning drawing lit up at night: black, hairlines, one white button for the main thing to do. The red line round the site, the ruled title block and the National Grid ticks come from UK planning drawings. Tokens are in `src/app/globals.css`, map colours in `src/map/palette.ts`. The report is always light: it's a sheet of paper.
-- **Blue is only for things you can press or drag.** Green, amber and red only mean met, check and not met, always with a shape as well as a colour.
+- **Blue is only for things you can press or drag.** A blue figure in a row means tap it to see it on the plan; with no figure the word is "Show". Green, amber and red only mean met, check and not met, always with a shape as well as a colour. One tick, in the headline line: a row only gets a mark when it needs checking or isn't met, and screen readers still hear "Met" (`quiet` on `VerdictMark`).
+- **An icon only where there's no room for a word (Callum, 31 Dec):** zoom, fit to screen, close, undo, redo, search, less and more, and the arrow that opens a row. Never one beside words that already say it.
 - In the dark look, 3D is the same evening as the front page: lit windows and street lamps (`buildScene.ts`). For show: the layout places neither.
 - Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
 - One typeface: Mona Sans, with its wide cut for headlines and headline figures. Never its fixed-width digits (`tabular-nums`): they have a slashed nought and look typed. No capitals for labels, no arrows on buttons, no floating rounded cards.
@@ -74,20 +75,20 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - `npm run build && npm run test:screens` drives the real app in Chrome, printed pages included. Run it after any change to a screen.
 
 ## Words on screen
-Audited 30 Dec 2026 at phone size on Llangwm: finding land and the five tabs went from 738 words to about 400, and Planning with everything opened from 1,543 to about 700.
-- **A line stays only if it's a figure, a control, or something to act on right there.** What turns up later in the flow goes from the earlier screen. If a title needs a sentence under it, change the title.
+Audited 30 Dec 2026 at phone size on Llangwm, and cut again on 31 Dec on Fern Rise with three things found on the land: finding land is now 32 words, Site 38, Design 113, Planning 105, Costs 41 and Report 27.
+- **A line stays only if it's a figure, a control, or something to act on right there.** What turns up later in the flow goes from the earlier screen. **No sentence under a heading, the front page and the report included (Callum, 31 Dec):** if a heading needs one, change the heading.
 - Said once. The headline has the count, so Design doesn't repeat it. Credits the licences ask for are folded under "Map credits".
 - **Never cut to save words:** a warning that stops somebody losing money, or "couldn't check". Make them shorter instead.
 - Our own checks that a layout hangs together (`isWorthSaying`) are only mentioned when one fails. No council asks for them.
-- What goes in with every application is a title, who does it and a price on screen. Why it's needed is in the planning pack.
+- What goes in with every application is a title, who does it and a price on screen. The planning pack adds a note only where there's something to act on.
 - **The tests hold the limits:** the most words each tab gets on a phone (`test:screens`) and the most anything found on the land gets (`test:site-checks`). To put something in, take something out. Never raise a limit to make room.
 
 ## Movement
-Agreed with Callum 26 Dec. Two big moments, and nothing else moves for show. Everything after that moves only because somebody asked it something or changed something.
+Agreed with Callum 26 Dec, and cut back on 31 Dec: "things just change". Two big moments, and nothing else moves for show: no fades on hover, no arrows spinning, no words sliding or pulsing, no figures counting up, and the phone's sheet jumps to its new height. Everything after that moves only because somebody asked it something. The front page pictures still fade into each other, and the map still glides when it's sent somewhere, so nobody loses their place.
 - **The first design for a piece of land draws itself:** roads out from the entrance, homes landing as they pass, 1.1 seconds (`drawing/arrival.ts`). Once, never on a drag or a better design turning up. Until it's ready the first idea is a faint pencil sketch. The last frame has to be exactly what the map shows from then on: `npm run test:drawing` checks it.
 - **3D starts as the plan you were looking at,** same place and same size, then tilts back while the homes grow and the lights come on, outwards from the entrance (`scene3d/rise.ts`: one clock on the graphics card, nothing rebuilt). It's quicker the second time. The plan stays underneath, so going back is instant.
-- Homes and land value roll to a new figure when something is let go. Mid-drag they jump: the figure has to be the one for where it is now.
-- **Between two designs, only what changed moves** (`changeOf`): homes that haven't moved stay exactly where they are and the new ones land, in under half a second. Never slide one layout into another: homes passing through each other tells nobody anything.
+- Homes and land value change to the new figure at once.
+- **A better design just replaces the last one.** Nothing lands or slides between them.
 - **What a change was worth** stays beside the headline figures for 7 seconds, "+£84k" (`useChange.ts`). Only for what the user did, never for a better design turning up. No green or red: fewer homes can be the better scheme.
 - Anything the user does ends it there and then. Nothing makes them wait. A device set to less movement gets the result straight away.
 - To look at it, stop the page's clock (`performance.now`) and step it. Don't judge it at full speed on a machine with no graphics card.

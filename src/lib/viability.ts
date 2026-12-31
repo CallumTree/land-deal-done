@@ -8,11 +8,11 @@ export function viabilityOf(m: Metrics): { verdict: "pass" | "warn" | "fail"; re
   if (m.viable === null || m.landValueNeeded === null) return null;
   const [left, needed] = [gbpShort(m.residualLandValue), gbpShort(m.landValueNeeded)];
   const profit = `${m.assumptions.profitPercent}%`;
-  if (left === needed) return { verdict: "warn", result: "On the line", says: "Right on the line for the council’s viability test.", why: `After ${profit} profit it leaves ${left} for the land, about what the council reckons the owner needs to sell.` };
+  if (left === needed) return { verdict: "warn", result: "On the line", says: "Right on the line for the council’s viability test.", why: `It leaves ${left} for the land after ${profit} profit, about what the council reckons an owner needs.` };
   return {
     verdict: m.viable ? "pass" : "fail",
     result: m.viable ? "Passes" : "Doesn’t pass",
     says: `${m.viable ? "Passes" : "Doesn’t pass"} the council’s viability test.`,
-    why: `After ${profit} profit it leaves ${left} for the land. The council reckons the owner needs about ${needed} to sell.`,
+    why: `It leaves ${left} for the land after ${profit} profit. The council reckons an owner needs about ${needed}.`,
   };
 }

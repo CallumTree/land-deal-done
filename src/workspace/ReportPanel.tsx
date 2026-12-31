@@ -50,7 +50,7 @@ export function ReportPanel({ s }: { s: Site }) {
           Open the report
         </Button>
       </Block>
-      <Block title="For the council" aside={<span className="text-ink-2">No prices in it</span>}>
+      <Block title="For the council">
         <div className="grid gap-2">
           <Button className="w-full whitespace-normal!" onClick={() => setOpen("pack")}>
             Open the planning pack

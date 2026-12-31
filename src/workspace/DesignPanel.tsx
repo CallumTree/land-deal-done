@@ -38,9 +38,9 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
       </Block>
 
       {s.homes > 0 && (
-        <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"} aside={s.isImproving && <span className="working text-ink-2">Trying for better</span>}>
+        <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"}>
           {s.options.length > 1 && (
-            <div className={`mb-3 grid ${s.options.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 transition-opacity ${s.optionsAreOld ? "opacity-40" : ""}`}>
+            <div className={`mb-3 grid ${s.options.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 ${s.optionsAreOld ? "opacity-40" : ""}`}>
               {s.options.map((d) => (
                 <button
                   key={d.label}
@@ -48,7 +48,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
                   aria-pressed={d.showing}
                   disabled={s.optionsAreOld}
                   onClick={() => s.chooseDesign(d)}
-                  className={`rounded-md border p-2 text-left transition-colors ${d.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
+                  className={`rounded-md border p-2 text-left ${d.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
                 >
                   <RoadsSvg boundary={d.boundary} roads={d.plan ? handRoadPaths(fromPlan(d.entrance, d.plan)) : []} palette={palette} className="mb-2 h-16 w-full" />
                   <span className="block leading-tight font-medium">{d.label}</span>
@@ -61,7 +61,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           {s.streets && (
             <dl className="mb-2">
               {s.options.length < 2 && <Line label="New road">{s.streets.lengthM.toLocaleString("en-GB")} m</Line>}
-              <Line label="Ways in" note={s.streets.waysIn === 2 && "The council has to agree the second"}>{s.streets.waysIn}</Line>
+              <Line label="Ways in" note={s.streets.waysIn === 2 && "The council must agree the second"}>{s.streets.waysIn}</Line>
               <Line label="Dead ends">{s.streets.deadEnds || "None"}</Line>
             </dl>
           )}
@@ -69,7 +69,6 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
             {/* On a phone it's on the map instead, where the road goes. */}
             {s.canAddRoad && (
               <Button
-                icon="plus"
                 className="below:hidden"
                 onClick={() => {
                   s.selectRoad(null);
@@ -82,7 +81,7 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
             )}
             {(s.finishing?.canStart || s.finishing?.isWorking) && (
               <Button onClick={s.finishing.start} disabled={s.finishing.isWorking}>
-                {s.finishing.isWorking ? <span className="working">Finishing</span> : "Finish it for me"}
+                {s.finishing.isWorking ? "Finishing" : "Finish it for me"}
               </Button>
             )}
             {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
@@ -145,7 +144,7 @@ function FaceRoad({ s }: { s: Site }) {
   const { known, streets } = s.roadsOutside;
   const { faceRoad } = s.site;
   // Only worth a word when it isn't off the map.
-  const note = faceRoad === true && streets === 0 ? "Taking your word that there is one" : streets > 0 ? undefined : known ? "None runs along the red line" : "We can’t see one";
+  const note = streets > 0 ? undefined : known ? "None runs along the red line" : "We can’t see one";
   return <Switch checked={faceRoad ?? streets > 0} onChange={(v) => s.edit({ faceRoad: v ? (streets > 0 ? null : true) : streets > 0 ? false : null })} label="Homes can face the road outside" note={note} />;
 }
 
@@ -173,7 +172,7 @@ function OnTheGround({ levels, onLook }: { levels: Levels; onLook: () => void })
 
 /** What the count in the headline is worth, set against what councils here have actually approved. */
 function HowMany({ s }: { s: Site }) {
-  if (!s.output && !s.error) return <p className="working text-ink-2">Designing roads and homes</p>;
+  if (!s.output && !s.error) return <p className="text-ink-2">Designing roads and homes</p>;
   if (s.error)
     return (
       <>
@@ -196,7 +195,7 @@ function HowMany({ s }: { s: Site }) {
   const worthLess = most > s.homes * 1.25;
   // The figures beside each other already say when it's about right. Only what to expect from it is worth a sentence.
   const [low, high] = planned !== null ? [least * 0.9, mostPlanned * 1.1] : usual ? [usual.homesLow, usual.homesHigh * 1.05] : [0, Infinity];
-  const compared = worthLess ? `${most} would fit, but the extra ones cost more than they’d make.` : s.homes > high ? "Expect to lose some in planning." : s.homes < low ? "There may be room for more." : null;
+  const compared = worthLess ? `${most} would fit, but the extra ones lose money.` : s.homes > high ? "Expect to lose some in planning." : s.homes < low ? "There may be room for more." : null;
   return (
     <>
       <dl>

@@ -87,10 +87,10 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       const [all, homes = 0] = (h.grade ?? "").split(",").map(Number);
       const one = all === 1;
       const source = { name: "Ordnance Survey, National Geographic Database", url: "https://www.ordnancesurvey.co.uk" };
-      if (h.names[0] === BUILT_SINCE) return { couldStop: false, means: `Already built: today’s map shows ${homes === 1 ? "a home" : `${homes} homes`} on it. The layout is what we’d have drawn on the bare land.`, source };
+      if (h.names[0] === BUILT_SINCE) return { couldStop: false, means: `Already built: today’s map shows ${homes === 1 ? "a home" : `${homes} homes`} on it.`, source };
       return {
         couldStop: homes > 0,
-        means: `${one ? "A building already stands" : `${all} buildings already stand`} on this land${homes === 0 ? "" : homes === all ? (one ? ", and it’s a home" : ", all homes") : `, ${homes} of them ${homes === 1 ? "a home" : "homes"}`}. The layout is drawn over ${one ? "it" : "them"}, and knocking ${one ? "it" : "them"} down isn’t in the costs.`,
+        means: `${one ? "A building already stands" : `${all} buildings already stand`} on this land${homes === 0 ? "" : homes === all ? (one ? ", and it’s a home" : ", all homes") : `, ${homes} of them ${homes === 1 ? "a home" : "homes"}`}. The layout is drawn over ${one ? "it" : "them"}. Knocking ${one ? "it" : "them"} down isn’t in the costs.`,
         needs: `The right to clear ${one ? "it" : "them"}, and a bat survey first.`,
         source,
       };
@@ -103,10 +103,10 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       return {
         // It holds homes up until it's paid for or cancelled out. It doesn't rule the land out, so it's a job to do and not a stop sign (Callum, 29 Dec 2026).
         couldStop: false,
-        means: `Water from here drains to ${named ?? "a protected river or estuary"}, which has too much ${what} already. No homes get approved unless they add none overall.`,
-        needs: `A nutrient budget, and credits to cancel out what the homes add. ${pembrokeshire ? "The council hopes to start taking names for them in January 2027, so get yours down." : "Ask the council which it accepts before you buy."}`,
+        means: `Drains to ${named ?? "a protected river or estuary"}, which has too much ${what}. No homes get approved unless they add none overall.`,
+        needs: `A nutrient budget, and credits for what the homes add. ${pembrokeshire ? "The council hopes to start taking names for them in January 2027." : "Ask the council which it accepts before you buy."}`,
         wait: pembrokeshire ? "No date yet" : undefined,
-        cost: n === "W" ? "£4,750 a home allowed. Wales has no price yet; England’s run from about £2,500 to £7,000." : "£4,750 a home allowed. Credits run from about £2,500 to £7,000.",
+        cost: n === "W" ? "£4,750 a home allowed. No price in Wales yet. England’s are about £2,500 to £7,000." : "£4,750 a home allowed. Credits are about £2,500 to £7,000.",
         source: n === "W" ? { name: h.id === "nitrogen" ? "Natural Resources Wales, marine catchments needing nitrogen neutrality" : "Natural Resources Wales, phosphorus sensitive catchments", url: WALES_MAPS } : PLANNING_DATA,
       };
     }
@@ -115,8 +115,8 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       return {
         couldStop: false,
         means: inner
-          ? "In the inner zone round a public water supply, so soakaways, deep piling and septic tanks may be refused."
-          : "The ground here feeds a public water supply, so where rain drains to gets a close look.",
+          ? "In the inner zone round a public water supply. Soakaways, deep piling and septic tanks may be refused."
+          : "The ground here feeds a public water supply.",
         needs: "A drainage design that cleans the water before it soaks away.",
         source: n === "W" ? { name: "Natural Resources Wales, source protection zones", url: WALES_MAPS } : { name: "Environment Agency, source protection zones", url: "https://environment.data.gov.uk" },
       };
@@ -132,7 +132,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
           }
         : {
             couldStop: false,
-            means: `${named ?? "A protected wildlife site"} is ${near}, and ${nature(n)} will be asked.`,
+            means: `${named ?? "A protected wildlife site"} is ${near}.`,
             needs: `An ecologist’s report on the effect, drainage included.`,
             source: welshOr(n, "Natural Resources Wales, protected sites"),
           };
@@ -141,7 +141,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         couldStop: false,
         means: h.onSite
           ? "Some of the site is ancient woodland, where building is nearly always refused. The design keeps 15 m away."
-          : `There’s ancient woodland ${near}. Everything has to stay at least 15 m from it.`,
+          : `There’s ancient woodland ${near}. Everything has to stay 15 m from it.`,
         needs: "A tree survey showing the roots and the gap.",
         source: welshOr(n, "Natural Resources Wales, ancient woodland inventory 2021"),
       };
@@ -173,7 +173,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "conservation-area":
       return {
         couldStop: false,
-        means: h.onSite ? `In the ${named ?? "local"} conservation area, so design and materials get far more attention.` : `The ${named ?? "local"} conservation area is ${near}, so looks matter more than usual.`,
+        means: h.onSite ? `In the ${named ?? "local"} conservation area.` : `The ${named ?? "local"} conservation area is ${near}.`,
         needs: h.onSite ? "A heritage statement, and drawings of the homes from the street." : undefined,
         source: welshOr(n, "Welsh councils, conservation areas"),
       };
@@ -187,7 +187,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "national-park":
       return {
         couldStop: false,
-        means: `In ${named ?? "a national park"}. The park decides, not the council, by its own rules. Big schemes are normally refused.`,
+        means: `In ${named ?? "a national park"}. The park decides, not the council. Big schemes are normally refused.`,
         needs: "A talk with the park’s planners first, then a landscape report.",
         source: welshOr(n, "Natural Resources Wales, national parks"),
       };
@@ -208,7 +208,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "best-farmland":
       return {
         couldStop: false,
-        means: `Probably some of Wales’s best farmland (grade ${h.grade}). Councils build on poorer land first, unless this is in the local plan.`,
+        means: `Probably grade ${h.grade} farmland. Councils build on poorer land first, unless it’s in the local plan.`,
         needs: "A soil survey to find the true grade.",
         source: { name: "Welsh Government, predictive farmland map", url: WALES_MAPS },
       };
@@ -222,7 +222,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
     case "old-landfill":
       return {
         couldStop: false,
-        means: `${named ? `An old tip (${named})` : "An old tip"} is ${h.onSite ? "on the site" : near}. Buried waste gives off gas.`,
+        means: `${named ? `An old tip (${named})` : "An old tip"} is ${h.onSite ? "on the site" : near}.`,
         needs: "A ground and gas investigation. It may mean gas-proof floors.",
         source: { name: "Natural Resources Wales, historic landfill sites", url: WALES_MAPS },
       };
@@ -240,11 +240,11 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
         couldStop: false,
         means:
           titles === 0
-            ? "Not registered, so the seller may have to prove it’s theirs from old deeds."
+            ? "Not registered. The seller may have to prove it’s theirs."
             : titles === 1
               ? `One title, but ${gap}.`
               : `${titles} titles, so there may be more than one owner.${gap ? ` And ${gap}.` : ""}`,
-        needs: titles === 0 ? "The seller’s deeds, checked before you agree a price." : `The title register and plan${titles === 1 ? "" : " for each"}, £7 a copy. They name the owner, debts on it and limits on building.`,
+        needs: titles === 0 ? "The seller’s deeds, checked before you agree a price." : `The title register and plan${titles === 1 ? "" : " for each"}, £7 a copy.`,
         source: { name: "HM Land Registry, index polygons", url: "https://www.gov.uk/search-property-information-land-registry" },
       };
     }
@@ -253,7 +253,7 @@ function explain(h: Hit, n: Nation): Omit<Finding, "id" | "title"> {
       const basic = h.grade === "3 to 5%" || h.grade === "5 to 10%";
       return {
         couldStop: false,
-        means: `${h.grade === "over 30%" ? "More than 30%" : `Up to ${h.grade!.replace(/^.* to /, "")}`} of homes round here have too much of this gas. ${
+        means: `${h.grade === "over 30%" ? "More than 30%" : `Up to ${h.grade!.replace(/^.* to /, "")}`} of homes round here have too much. ${
           full ? "New ones need full protection: a sealed floor and a sump." : basic ? "New ones need basic protection: a sealed floor." : "New ones don’t normally need protection."
         }`,
         needs: full || basic ? "A radon report for the exact site." : undefined,
@@ -290,7 +290,7 @@ const FLOOD_STOPS_PCT = 10;
 /** Flood zones come with their shapes, so the design can keep off them. This is the same news in the same words as the rest. */
 export function flooding(nation: Nation, zones: { source: "rivers" | "sea" | "surface"; zone: 2 | 3; percent: number; keptOff: boolean }[]): Finding | null {
   if (zones.length === 0) return null;
-  const NAMES = { rivers: "rivers", sea: "the sea", surface: "rain running off the land" };
+  const NAMES = { rivers: "rivers", sea: "the sea", surface: "rain" };
   const from = (some: typeof zones) => listed([...new Set(some.map((z) => NAMES[z.source]))]);
   // Wales (TAN 15, March 2025) rules out homes on greenfield land in zone 3 from rivers or the sea. England (NPPF 2026, F5 and F6) wants everything else tried first.
   const barred = zones.filter((z) => z.zone === 3 && z.source !== "surface");

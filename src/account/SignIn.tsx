@@ -21,8 +21,8 @@ const PROBLEMS: Record<string, string> = {
 };
 const problem = (error: { code?: string } | null) => (error ? (PROBLEMS[error.code ?? ""] ?? "Sign-in didn’t go through. Check your connection and try again.") : null);
 
-/** `why` says what signing in gets them, until the email is on its way. */
-export function SignIn({ why }: { why: string }) {
+/** `why` is anything they should know first, until the email is on its way. */
+export function SignIn({ why }: { why?: string }) {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
@@ -67,13 +67,13 @@ export function SignIn({ why }: { why: string }) {
       {sent ? (
         <>
           <p className="mb-4 text-base text-ink-2">
-            We’ve emailed <strong className="font-semibold break-words text-ink">{email.trim()}</strong>. Press the link in it, or type the code from it here.
+            Press the link we’ve sent to <strong className="font-semibold break-words text-ink">{email.trim()}</strong>, or type its code.
           </p>
           <Field key="code" label="Code" value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" maxLength={12} autoFocus />
         </>
       ) : (
         <>
-          <p className="mb-5 text-base text-ink-2">{why}</p>
+          {why && <p className="mb-5 text-base text-ink-2">{why}</p>}
           <Field key="email" label="Email" value={email} onChange={setEmail} type="email" autoComplete="email" required maxLength={254} autoFocus />
         </>
       )}
@@ -105,7 +105,7 @@ export function SignIn({ why }: { why: string }) {
           </Button>
         </div>
       ) : (
-        <p className="mt-3 text-ink-2">No password needed. If you’re new, this makes your account.</p>
+        <p className="mt-3 text-ink-2">If you’re new, this makes your account.</p>
       )}
     </form>
   );

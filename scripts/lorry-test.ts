@@ -111,6 +111,6 @@ console.log("PASS  a way round needs no turning");
 
 const say = (...moves: (number | null)[]) => lorryResult([{ poses: [], stops: moves.map((m) => ({ at: [0, 0], moves: m, from: 0, to: 0 })) }]);
 assert.deepEqual([say(3, 3).verdict, say(3, 5).verdict, say(3, null).verdict, lorryResult([]).verdict], ["pass", "warn", "fail", "pass"]);
-assert.equal(say(3, 5).say, "It gets round, but takes 5 moves at 1 of 2 dead ends. Many councils want 3 or fewer");
+assert.equal(say(3, 5).say, "A bin lorry takes 5 moves at 1 of 2 dead ends. Many councils want 3 or fewer");
 assert.equal(say(null).say, "A bin lorry can’t turn round here");
 console.log(`PASS  what it says\n\nAll passed. Slowest ${Math.round(slowest)} ms.`);

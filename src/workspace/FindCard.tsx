@@ -18,17 +18,17 @@ export function FindCard({ find }: { find: Find }) {
         {says.map((t) => (
           <p key={t}>{t}</p>
         ))}
-        {edge === "looking" && <p className="working">Finding its edge</p>}
+        {edge === "looking" && <p>Finding its edge</p>}
         {plan && (
           <p>
             <a href={plan.url} target="_blank" rel="noreferrer" className="inline-block py-0.5 font-medium text-blue">
               {plan.plan}, {plan.year}
             </a>
-            {plan.draft && ", still a draft"}
+            {plan.draft && ", draft"}
           </p>
         )}
       </div>
-      {listed && <p className="mt-1 text-xs text-ink-2">We placed this pin ourselves, so check it’s the right field.</p>}
+      {listed && <p className="mt-1 text-xs text-ink-2">We placed this pin ourselves. Check it’s the right field.</p>}
       {picked.rings && !set && <p className="mt-1 text-xs text-ink-2">Rough edge, from HM Land Registry. © Crown copyright 2026.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {take && (

@@ -89,7 +89,7 @@ export function Opening({ moments, children }: { moments: Moment[]; children: Re
                 setPlaying(false);
                 setAt(i);
               }}
-              className={`min-h-11 flex-1 border-t-2 pt-2 text-left text-sm transition-colors ${i === at ? "border-white text-white" : "border-white/30 text-white/70 hover:border-white/60 hover:text-white"}`}
+              className={`min-h-11 flex-1 border-t-2 pt-2 text-left text-sm ${i === at ? "border-white text-white" : "border-white/30 text-white/70 hover:border-white/60 hover:text-white"}`}
             >
               {m.label}
             </button>
