@@ -158,6 +158,7 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
     // Types left out of a hand-picked mix are never placed, only tested, to say when one would have fitted.
     unchosenTypes: mixFrom === "picked" && !draft ? HOUSE_TYPES.filter((t) => !((mixPlan.weights[t] ?? 0) > 0)) : [],
     draft,
+    aim: inputs.aim,
     openSpace,
     clearance: clearanceMap(buildable),
     onSite: clearanceMap(site),
@@ -229,7 +230,7 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
 
   // No new road at all: every home on the one outside.
   const front = placeHomes([], [], placing);
-  const frontScore = front.homes.length - placing.offMix(front.homes) - (onGround?.cost([], front) ?? 0);
+  const frontScore = Math.min(front.homes.length - placing.offMix(front.homes), inputs.aim?.homes ?? Infinity) - (onGround?.cost([], front) ?? 0);
   const toOption = (d: Designed): DesignOption => ({ label: d.label, homes: d.homes, offMix: d.offMix, score: d.score, roadM: d.roadM, openPercent: d.openPercent, plan: toPlan(d.design) });
   if (!inputs.keep && front.homes.length > 0 && frontScore >= (designs[0]?.score ?? -Infinity)) {
     // A road would earn less than it costs, but say how many homes it would bring.
@@ -269,7 +270,7 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
     }
     // One arrangement is quick enough to try every position, even mid-drag.
     const placed = placeHomes(paths, headChoices, only ? { ...placing, probeStepM: rules.PROBE_STEP_M, draft: false } : placing, only);
-    return { ...finish(placed, roads, "roads"), plan, arrangement: placed.arrangement };
+    return { ...finish(placed, roads, "roads"), plan, arrangement: placed.arrangement, ...(placed.spare && { spare: placed.spare }) };
   }
 
   function finish(placed: Placement, roads: RoadSegment[], topology: "roads" | "frontage-ribbon"): EngineOutput {

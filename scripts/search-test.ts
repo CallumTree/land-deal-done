@@ -71,6 +71,33 @@ async function main() {
     console.log(`      homes: ${mine.metrics.totalUnits} to ${found.metrics.totalUnits}`);
   }
 
+  // --- A set number of homes, such as what a council has set land aside for ---
+  for (const [file, wanted] of [["pond-bridge-johnston", 60], ["nant-y-dderwen-saundersfoot", 20], ["slade-lane-haverfordwest", 8], ["fern-rise-neyland", 500]] as const) {
+    const site = JSON.parse(readFileSync(`test-sites/${file}.json`, "utf8"));
+    const [b, e]: [BNGPolygon, BNGPoint] = [site.boundaryBng, site.entranceBng];
+    const inputs: EngineInputs = { ...site.inputs, mix: undefined, scheme: "likely" };
+    const most = await findDesign(oneThread(b, e, inputs, { slow: 4 }), null, () => {});
+    const aim = { homes: wanted };
+    const found = await findDesign(oneThread(b, e, { ...inputs, aim }, { slow: 4 }), null, () => {});
+    const got = found.metrics.totalUnits;
+    const name = `${file}, ${wanted} wanted`;
+    if (wanted < most.metrics.totalUnits) {
+      check(`${name}: that many and no more`, got === wanted, `${got}`);
+      check(`${name}: with less road than the most that fits`, (found.options![0].roadM || 0) < most.options![0].roadM, `${found.options![0].roadM.toFixed(0)}m, ${most.options![0].roadM.toFixed(0)}m`);
+    } else check(`${name}: as many as fit`, got >= most.metrics.totalUnits * 0.9, `${got} of ${most.metrics.totalUnits}`);
+    const why = broken(found, b, e, { ...inputs, aim });
+    check(`${name}: and keeps every rule`, why === "", why);
+    if (found.plan && found.spare) {
+      // Once it's somebody's own: a nudge doesn't add homes, and the same roads still give the same design.
+      const mine = { ...inputs, aim: { homes: wanted, spare: found.spare } };
+      const same = generateLayout(b, e, onThese(mine, found.plan)).metrics.totalUnits;
+      check(`${name}: picked up, it's still ${wanted}`, same === wanted, `${same}`);
+      const free = generateLayout(b, e, onThese(inputs, found.plan)).metrics.totalUnits;
+      check(`${name}: with the number let go, the spare plots come back`, free === wanted + found.spare, `${free}, ${found.spare} spare`);
+    }
+    console.log(`      homes: ${got} of ${most.metrics.totalUnits} that fit, ${found.spare ?? 0} spare`);
+  }
+
   console.log(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
   process.exit(failed === 0 ? 0 : 1);
 }

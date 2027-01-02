@@ -201,7 +201,7 @@ function designer(input: DesignerInput) {
   const plot = averagePlot(rule);
   const lay = (d: RoadDesign) => layRoads(ORIGIN, d.end, d.bend, d.sideRoads, d.second);
   const score = (got: { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement }) =>
-    got.homes - got.offMix - COSTS.perM * got.roadM - COSTS.bay * got.placed.heads.length - COSTS.deadEnd * got.stops - got.ground;
+    Math.min(got.homes - got.offMix, rule.aim?.homes ?? Infinity) - COSTS.perM * got.roadM - COSTS.bay * got.placed.heads.length - COSTS.deadEnd * got.stops - got.ground;
 
   const attempt = (d: RoadDesign, how: PlacementRules): { homes: number; offMix: number; roadM: number; ground: number; stops: number; placed: Placement } | null => {
     const paths = lay(d);
@@ -315,11 +315,11 @@ function designer(input: DesignerInput) {
     looks += ROUGHLY;
     if (isSplit(d) || !keeps(d)) return -Infinity;
     const kind = kindOf(d);
-    const lists = [pool, fullest, ...(kind ? [kind] : [])];
-    const got = attempt(d, pool.length < POOL || fullest.length < 4 || (kind && kind.length < KIND) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
+    const lists = [pool, ...(rule.aim ? [] : [fullest]), ...(kind ? [kind] : [])];
+    const got = attempt(d, pool.length < POOL || (!rule.aim && fullest.length < 4) || (kind && kind.length < KIND) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
     const value = got ? score(got) : -Infinity;
     seen.set(key, value);
-    if (got && got.homes > 0 && !rule.draft) {
+    if (got && got.homes > 0 && !rule.draft && !rule.aim) {
       keep(fullest, { design: d, value: got.homes - got.offMix - got.roadM * 0.01 }, 4);
     }
     if (got && got.homes > 0) keep(pool, { design: d, value }, POOL);

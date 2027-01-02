@@ -10,7 +10,7 @@
     "test:fixtures": "tsx scripts/run-fixtures.ts",
     "test:scorecard": "tsx scripts/scorecard.ts --check",
     "test:fuzz-shapes": "tsx scripts/fuzz-shapes.ts --ci",
-    "test:fuzz-restrictions": "tsx scripts/fuzz-shapes.ts --ci --restrictions",
+    "test:fuzz-restrictions": "tsx scripts/fuzz-shapes.ts --ci --restrictions --aim",
     "report:fuzz-shapes": "tsx scripts/fuzz-shapes.ts",
     "test:appraisal": "tsx scripts/appraisal-test.ts",
     "test:places": "tsx scripts/places-test.ts",

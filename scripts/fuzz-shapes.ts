@@ -292,15 +292,16 @@ interface ShapeResult {
  * feature's effect on coverage. The solve-time measured in this mode
  * includes the whole candidate search, not just one generateLayout call.
  */
-function runShape(shape: GeneratedShape, useAutoEntrance: boolean): ShapeResult {
+function runShape(shape: GeneratedShape, useAutoEntrance: boolean, aim?: { homes: number }): ShapeResult {
   const t0 = performance.now();
   try {
     const entrance = useAutoEntrance ? suggestEntrance(shape.boundaryBng, { quality: "full" }).entrance : shape.entranceBng;
-    const inputs = { effort: QUICK, ...(shape.restrictions.length > 0 && { restrictions: shape.restrictions }) };
+    const inputs = { effort: QUICK, ...(aim && { aim }), ...(shape.restrictions.length > 0 && { restrictions: shape.restrictions }) };
     const output = generateLayout(shape.boundaryBng, entrance, inputs);
     const ms = performance.now() - t0;
     const invariants = checkInvariants(output, shape.boundaryBng, entrance, inputs);
     const failing = invariants.filter((inv) => !inv.pass);
+    if (aim && output.metrics.totalUnits > aim.homes) failing.push({ id: "aim", label: "No more homes than were asked for", pass: false, detail: `${output.metrics.totalUnits} where ${aim.homes} were wanted` });
     return {
       shape,
       output,
@@ -351,7 +352,8 @@ function main() {
   const count = countArg >= 0 ? Number(args[countArg + 1]) : 300;
 
   const shapes = generateShapes(seed, count, withRestrictions);
-  const results = shapes.map((s) => runShape(s, useAutoEntrance));
+  // --aim: every other shape asked for a set number of homes, 3 to 42, instead of what's worth most.
+  const results = shapes.map((s, i) => runShape(s, useAutoEntrance, args.includes("--aim") && i % 2 === 1 ? { homes: 3 + ((i * 7) % 40) } : undefined));
   const probeRand = mulberry32(seed + 1); // separate stream from shape generation
 
   const withHomes = results.filter((r) => (r.output?.metrics.totalUnits ?? 0) > 0);

@@ -10,7 +10,7 @@ import * as rules from "./rules";
 import { distanceToPath, nearestOnPath, offsetPath, pathAt, pathLength, roadOutline, SECOND_ENTRANCE, tightestRadius } from "./roadPath";
 import type { Clearance } from "./clearance";
 import type { MixShare } from "./mixPlan";
-import { leaveOpenSpace, type OpenSpaceRule } from "./openSpace";
+import { leaveOpenSpace, regroup, type OpenSpaceRule } from "./openSpace";
 import { BAY, BAY_WITH_PAVEMENT_M2, bayLine, baysOn, bayWithPavement, LEAST_DEAD_END_M } from "./turningBay";
 import type { BNGPoint, BNGPolygon, HouseTypeId, SideRoad } from "./types";
 
@@ -466,6 +466,8 @@ export interface PlacementRules {
   frontRoads: BNGPoint[][];
   /** Stop once a layout can't beat this many homes in the mix. */
   mustBeat?: number;
+  /** Aim for this many homes: any more that fit are left as open land. See EngineInputs.aim. */
+  aim?: { homes: number; spare?: number };
   /** How far inside the buildable land, and the site, any point is. Only ever saves an exact test. */
   clearance: Clearance;
   onSite: Clearance;
@@ -483,6 +485,8 @@ export interface Placement {
   bungalows?: number;
   /** Bungalows given up because the green left them on their own. */
   cutOff?: number;
+  /** Homes that would have fitted, left out because nobody asked for them. */
+  spare?: number;
   arrangement?: Arrangement;
 }
 
@@ -717,6 +721,40 @@ function alone(homes: PlacedHome[]): PlacedHome[] {
   return low.filter((h) => !low.some((o) => o !== h && geo.minDistanceBetweenPolygons(h.plot, o.plot) < NEIGHBOURS_M - 0.01));
 }
 
+/**
+ * Only as many homes as were asked for. The rest go where they do most good:
+ * the green grows, or with no green, the far end is left alone. Whole blocks
+ * where that works, and whichever kinds there are too many of.
+ */
+function justEnough(placed: Placement, { homes: wanted, spare = Infinity }: { homes: number; spare?: number }, offMix: (homes: PlacedHome[]) => number): Placement {
+  let homes = placed.homes;
+  const most = Math.max(wanted, homes.length - spare);
+  if (homes.length <= most) return { ...placed, spare: 0 };
+  const greens = [...placed.greens];
+  const heart = greens[0] ? middleOf(greens[0]) : homes.reduce((far, h) => (geo.length(middleOf(h.plot)) > geo.length(far) ? middleOf(h.plot) : far), [0, 0] as BNGPoint);
+  const lonely = alone(homes).length;
+  while (homes.length > most) {
+    const tooMany = homes.length - most;
+    let best: { rest: PlacedHome[]; gone: PlacedHome[]; cost: number } | null = null;
+    for (const first of homes.filter((h) => h.blockPosition === 0)) {
+      const block = homes.filter((h) => h.block === first.block);
+      // All of it, or as many off either end as it takes.
+      const cuts = block.length <= tooMany ? [block] : [block.slice(0, tooMany), block.slice(-tooMany)];
+      for (const gone of cuts) {
+        const rest = homes.filter((h) => !gone.includes(h));
+        const left = block.length - gone.length;
+        // To the nearest 10cm, so the same roads always give up the same homes.
+        const awayM = Math.round((gone.reduce((s, h) => s + geo.length(geo.sub(middleOf(h.plot), heart)), 0) / gone.length) * 10) / 10;
+        const cost = awayM + 40 * (offMix(rest) - offMix(homes)) + (left === 1 ? 60 : 0) + (alone(rest).length > lonely ? 1000 : 0);
+        if (!best || cost < best.cost) best = { rest, gone, cost };
+      }
+    }
+    homes = regroup(best!.rest);
+    greens.push(...best!.gone.map((h) => h.plot));
+  }
+  return { ...placed, homes, greens, spare: placed.homes.length - homes.length };
+}
+
 /** Fill both sides of every road, trying a few arrangements and keeping the one with most homes in the mix. `only` fills them one given way. */
 export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | null)[], rule: PlacementRules, only?: Arrangement): Placement {
   const mainFirst = paths.map((_, i) => i);
@@ -779,7 +817,7 @@ export function placeHomes(paths: BNGPoint[][], headChoices: (BNGPolygon[] | nul
     // Worth a home or two of the right kind to lose twice as many of the wrong one.
     if (rule.offMix(held.homes) < rule.offMix(best!.homes) && worth(held) >= worth(best!) - rule.offMix(best!.homes) / 2) best = { ...held, arrangement: best!.arrangement };
   }
-  return best!;
+  return rule.aim && !rule.countOnly ? justEnough(best!, rule.aim, rule.offMix) : best!;
 
   /**
    * Gives up early, with no homes, once it can't place more than `beat` homes.

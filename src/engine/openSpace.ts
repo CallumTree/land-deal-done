@@ -220,7 +220,7 @@ function cheapestGreen(
 }
 
 /** Number blocks again after losing homes: a terrace that loses its middle becomes two. */
-function regroup(homes: PlacedHome[]): PlacedHome[] {
+export function regroup(homes: PlacedHome[]): PlacedHome[] {
   const out: PlacedHome[] = [];
   let run: PlacedHome[] = [];
   let block = 0;

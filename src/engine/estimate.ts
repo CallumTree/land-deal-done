@@ -196,6 +196,8 @@ export function estimator(rule: PlacementRules, plot: AveragePlot, cost: RoadCos
     const openM2 = rule.openSpace.siteM2 - pavedM2 - homes * plotM2;
     const short = Math.max(rule.openSpace.leastOpenM2, green(homes)) - openM2;
     if (short > 0) homes -= short / plotM2;
+    // More than were asked for are worth nothing. A few over, because this is only a guess.
+    if (rule.aim) homes = Math.min(homes, rule.aim.homes * 1.05 + 1);
     return homes - cost.perM * roadM - cost.bay * heads.length - cost.deadEnd * deadEndsPaidFor(sideRoads, paths);
   };
 

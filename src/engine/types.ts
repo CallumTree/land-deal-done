@@ -129,6 +129,14 @@ export interface EngineInputs {
   sizeMix?: Partial<Record<SizeTier, number>>;
   /** Weight for bungalows beside the sizes in `sizeMix`, on the same scale. */
   bungalows?: number;
+  /**
+   * Aim for this many homes, such as the number a council has set land aside
+   * for: the least road that gets there, and the rest of the land left open.
+   * Where fewer fit, as many as do. `spare`: plots these roads had room for
+   * beyond that when they were designed. They stay spare as a road is moved
+   * about, so a nudge doesn't add homes, but a longer road does.
+   */
+  aim?: { homes: number; spare?: number };
   /** A single garage beside every detached house and bungalow. Off unless asked for: of two approved schemes measured, one has them and one had them all taken out. */
   garages?: boolean;
   /** Off-street parking spaces required per unit. Overrides rules.ts default. */
@@ -469,4 +477,6 @@ export interface EngineOutput {
   score?: number;
   /** How the roads were filled, so a preview can fill them the same way. */
   arrangement?: { sideRoadsFirst: boolean; heads: number[]; bungalowsAt?: number };
+  /** With `aim`: homes that would also fit on these roads. Hand it back as `aim.spare` once the roads are somebody's own. */
+  spare?: number;
 }
