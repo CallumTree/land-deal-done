@@ -60,8 +60,6 @@ test("buildings on the land are counted, homes apart from barns, and a neighbour
   const barn = say(house(1010, 1010, false));
   assert.ok(!barn.couldStop && /^A building already stands on this land\. /.test(barn.means));
   assert.ok(say(house(1010, 1010)).couldStop);
-  const [ours] = findings(checks([standingOn(SITE, [house(1010, 1010), house(1030, 1010)], true)!]));
-  assert.ok(!ours.couldStop && /today’s map shows 2 homes on it/.test(ours.means), "our own examples have been built since");
 });
 
 /** The most words anything found on the land gets (Callum, 30 Dec 2026: "there's just so much nonsense to read through"). If one won't fit, make it plainer, not the limit bigger. */

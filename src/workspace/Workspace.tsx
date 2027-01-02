@@ -35,7 +35,7 @@ import { useSite, type Site } from "./useSite";
 const Scene3D = dynamic(() => import("@/map/Scene3D").then((m) => m.Scene3D), { ssr: false });
 
 const TABS = [
-  { id: "site", label: "Site" },
+  { id: "site", label: "Land" },
   { id: "design", label: "Design" },
   { id: "planning", label: "Planning" },
   { id: "costs", label: "Costs" },
@@ -47,9 +47,9 @@ type Tab = (typeof TABS)[number]["id"];
 const NO_ZONES: Site["mapFloodZones"] = [];
 
 type SheetAt = "low" | "half" | "tall";
-/** Phone sheet heights. Low shows the title block and nothing else. */
+/** Phone sheet heights. Low shows the title block and nothing else. Neither of the others is taller than what's in it: the drawing needs the room more. */
 const LOW_PX = 118;
-const SHEET: Record<SheetAt, string> = { low: "var(--sheet-low)", half: "54dvh", tall: "calc(100dvh - 9rem)" };
+const SHEET: Record<SheetAt, string> = { low: "var(--sheet-low)", half: "min(54dvh, var(--sheet-fit, 54dvh))", tall: "min(calc(100dvh - 9rem), var(--sheet-fit, 100dvh))" };
 
 /**
  * A clean start each time it's opened. Next keeps the last page alive but
@@ -68,7 +68,7 @@ function Tool() {
   const [tab, setTab] = useState<Tab>("site");
   const [sheet, setSheet] = useState<SheetAt>("half");
   const [low, setLow] = useState(LOW_PX);
-  const [view, setView] = useState<"plan" | "outline" | "levels" | "3D">("plan");
+  const [view, setView] = useState<"plan" | "3D">("plan");
   const in3D = view === "3D";
   const [map, setMap] = useState<import("ol/Map").default | null>(null);
   /** What the plan was showing when 3D was opened, and whether 3D is up over it yet. */
@@ -104,10 +104,9 @@ function Tool() {
   const find = useFind(s, map, theme);
   const editable = hasSite && !draw.kind && !s.finding;
   const flat = !in3D || !hasSite;
-  const outlined = view === "outline" || view === "levels";
   /** Where the phone sheet was before the drawing was asked something, to go back to. */
   const sheetWas = useRef<SheetAt>("half");
-  const showing = useShowing(s, theme === "dark" && !outlined, editable && flat, () => {
+  const showing = useShowing(s, theme === "dark", editable && flat, () => {
     if (sheet !== "low") sheetWas.current = sheet;
     toMap();
   });
@@ -151,7 +150,6 @@ function Tool() {
               zones={s.mapZones}
               floodZones={showing.on === "flooding" ? NO_ZONES : s.mapFloodZones}
               pipes={s.site.pipes}
-              ground={view === "levels" ? s.groundPicture : null}
               onBoundaryChange={s.moveBoundary}
               onEntranceChange={s.moveEntrance}
               roads={s.roads}
@@ -171,9 +169,8 @@ function Tool() {
               openingPadding={openingPadding()}
               tightPlotIds={s.tightPlotIds}
               theme={theme}
-              look={outlined ? "lines" : "colour"}
               answer={showing.answer}
-              shape={tab === "site"}
+              grab={tab === "site" ? "land" : tab === "design" ? "roads" : null}
               finding={s.finding}
               onMap={setMap}
               onTap={() => {
@@ -215,8 +212,6 @@ function Tool() {
                   }}
                   options={[
                     { value: "plan", label: "Plan" },
-                    { value: "outline", label: "Outline" },
-                    ...(s.groundPicture ? [{ value: "levels" as const, label: "Levels" }] : []),
                     { value: "3D", label: "3D" },
                   ]}
                 />
@@ -229,10 +224,9 @@ function Tool() {
                 {hasSite && <IconButton icon="fit" label="Show the whole site" onClick={() => s.show({ fit: s.site.boundary })} />}
               </div>
             )}
-            {/* On a phone the panel is in the way of the map, so the one thing that starts on the map is on it. */}
             {flat && tab === "design" && editable && s.canAddRoad && !s.addingSideRoad && (
               <Button
-                className="shadow-lift beside:hidden"
+                className="shadow-lift"
                 onClick={() => {
                   s.selectRoad(null);
                   s.setAddingSideRoad(true);
@@ -256,16 +250,7 @@ function Tool() {
 
         <Panel tab={tab} setTab={(t) => { if (t !== tab) showing.stop(); setTab(t); }} sheet={sheet} setSheet={setSheet} low={low} setLow={setLow} s={s}>
           {tab === "site" && <SitePanel s={s} onLeave={toMap} onFound={() => map?.getTargetElement()?.focus({ preventScroll: true })} />}
-          {tab === "design" && (
-            <DesignPanel
-              s={s}
-              onLeave={toMap}
-              onLevels={() => {
-                setView("levels");
-                showMap();
-              }}
-            />
-          )}
+          {tab === "design" && <DesignPanel s={s} />}
           {tab === "planning" && <PlanningPanel s={s} showing={showing} />}
           {tab === "costs" && <CostsPanel s={s} showing={showing} />}
           {tab === "report" && <ReportPanel s={s} />}
@@ -301,10 +286,10 @@ function fitPadding(finding: boolean, low: number): [number, number, number, num
   return [60, 24, low + (finding ? 270 : 90), 24];
 }
 
-/** A phone opens with the panel half way up, so the country goes above it. */
+/** A phone opens with the search box up, so the country goes above it. */
 function openingPadding(): [number, number, number, number] {
   if (typeof window === "undefined" || asks(BESIDE)) return [50, 40, 90, 50];
-  return [12, 12, Math.round(window.innerHeight * 0.54) + 64, 12];
+  return [12, 12, 320, 12];
 }
 
 function zoom(map: import("ol/Map").default | null, by: number) {
@@ -470,7 +455,7 @@ function Hint({ s, saving, showing, onPutAway, designing, hasPicked }: { s: Site
     );
   } else if (designing && s.finishing?.offer && !s.isDragging && (s.finishing.canStart || s.finishing.isWorking || s.finishing.note)) {
     const { joined, isWorking, canStart, note, start } = s.finishing;
-    const stops = s.streets?.deadEnds ?? 0;
+    const { stops } = s;
     text = isWorking ? "Finishing your roads" : (note ?? (!joined ? "The roads don’t meet" : stops > 0 ? `${stops} dead ${stops === 1 ? "end" : "ends"}` : "Your roads"));
     buttons = !isWorking && (
       <>
@@ -509,6 +494,18 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
     return () => seen.disconnect();
   }, [setLow]);
 
+  /** How tall it would be to show everything. */
+  const inside = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<number | null>(null);
+  useEffect(() => {
+    const [el, head] = [inside.current, title.current];
+    if (!el || !head) return;
+    const seen = new ResizeObserver(() => setFit(el.offsetHeight + head.offsetHeight));
+    seen.observe(el);
+    seen.observe(head);
+    return () => seen.disconnect();
+  }, []);
+
   // Pull the sheet by its title block. The content keeps its own scrolling.
   const pull = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   const [pulledTo, setPulledTo] = useState<number | null>(null);
@@ -527,7 +524,7 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
   return (
     <aside
       ref={ref}
-      style={{ "--sheet-h": pulledTo !== null ? `${pulledTo}px` : SHEET[sheet] } as React.CSSProperties}
+      style={{ "--sheet-h": pulledTo !== null ? `${pulledTo}px` : SHEET[sheet], ...(fit !== null && { "--sheet-fit": `${fit}px` }) } as React.CSSProperties}
       className={`@container z-20 flex flex-col bg-sheet below:absolute below:inset-x-0 below:bottom-0 below:h-[calc(var(--sheet-h)+3.25rem+env(safe-area-inset-bottom))] below:rounded-t-xl below:shadow-lift beside:w-[calc(clamp(min(22.5rem,50vw),39vw,25rem)+env(safe-area-inset-right))] beside:shrink-0 beside:border-l beside:border-rule beside:pr-[env(safe-area-inset-right)]`}
     >
       <div
@@ -553,7 +550,7 @@ function Panel({ tab, setTab, sheet, setSheet, low, setLow, s, children }: { tab
         <TitleBlock s={s} low={sheet === "low"} />
       </div>
       <div ref={scroller} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain beside:border-t beside:border-rule ${sheet === "low" && pulledTo === null ? "below:invisible" : ""}`}>
-        {children}
+        <div ref={inside}>{children}</div>
       </div>
       <div role="tablist" aria-label="Steps" onKeyDown={chooseByArrows} className="grid shrink-0 grid-cols-5 divide-x divide-rule border-t border-rule bg-sheet below:pb-[env(safe-area-inset-bottom)] beside:order-first beside:border-t-0">
         {TABS.map((t) => {

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, RoadPlan } from "@/engine/types";
 import { runsThrough } from "@/engine/userRoads";
 import { sameLand } from "@/lib/land";
-import { ADDING, findDesign, onThese, orders, type Crew } from "@/lib/search";
+import { ADDING, findDesign, FULL_LOOK, onThese, orders, type Crew, type Effort } from "@/lib/search";
 import { EngineLane, searchLanes } from "./engineLane";
 
 export interface UseLiveLayoutOptions {
@@ -45,6 +45,8 @@ export interface UseLiveLayoutResult {
   retry: () => void;
   /** The best design that keeps `keep` as it is and adds to it. null when something else came first. */
   addTo: (keep: RoadPlan, inputs: UseLiveLayoutOptions["inputs"]) => Promise<EngineOutput | null>;
+  /** The designs for the same land with other settings, without touching what's on screen. null when something else came first. */
+  lookAside: (inputs: UseLiveLayoutOptions["inputs"]) => Promise<EngineOutput | null>;
 }
 
 export const questionKey = (boundary: BNGPolygon, entrance: BNGPoint | null, inputs: UseLiveLayoutOptions["inputs"]): string => JSON.stringify([boundary, entrance, { ...inputs, ground: inputs.ground?.key }]);
@@ -77,7 +79,7 @@ class Designer {
   private atRest = false;
   private known = new Map<string, { output: EngineOutput; finished: boolean }>();
 
-  constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry" | "addTo">>) => void) {
+  constructor(private tell: (s: Partial<Omit<UseLiveLayoutResult, "retry" | "addTo" | "lookAside">>) => void) {
     this.live.warm();
     for (const lane of this.search) lane.warm();
   }
@@ -166,11 +168,12 @@ class Designer {
   }
 
   /**
-   * The best that can be done by adding to these roads, or null when it's overtaken by something else.
-   * Only once the roads have settled: it borrows the searchers, who have nothing to do then.
+   * The answer to another question, without showing it: the best that can be done by adding to somebody's roads, or the
+   * designs for this land with no number to aim for. null when it's overtaken by something else. Only once what's on
+   * screen has settled: it borrows the searchers, who have nothing to do then.
    */
   private adding = 0;
-  async addTo(asked: Asked): Promise<EngineOutput | null> {
+  async aside(asked: Asked, how: Effort): Promise<EngineOutput | null> {
     const { current } = this;
     const turn = ++this.adding;
     const stale = () => this.current !== current || this.adding !== turn;
@@ -178,7 +181,7 @@ class Designer {
     const { keep } = asked.inputs;
     const joined = !keep?.secondEntrance || runsThrough(keep.sideRoads ?? []);
     // Nothing on screen changes until it's done, so there's nobody to tell about the ones on the way.
-    return Promise.race([over, findDesign(this.crew(asked, stale), joined ? (keep ?? null) : null, () => {}, ADDING)]);
+    return Promise.race([over, findDesign(this.crew(asked, stale), joined ? (keep ?? null) : null, () => {}, how)]);
   }
   private overtaken: (() => void) | null = null;
 
@@ -282,7 +285,7 @@ class Designer {
 }
 
 export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLooking }: UseLiveLayoutOptions): UseLiveLayoutResult {
-  const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry" | "addTo">>(NOTHING);
+  const [state, setState] = useState<Omit<UseLiveLayoutResult, "retry" | "addTo" | "lookAside">>(NOTHING);
   const designer = useRef<Designer | null>(null);
   useEffect(() => {
     const d = new Designer((s) => setState((was) => ({ ...was, ...s })));
@@ -302,7 +305,11 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLookin
 
   const addTo = useCallback(async (keep: RoadPlan, inputs: UseLiveLayoutOptions["inputs"]) => {
     const now = last.current;
-    return now && designer.current ? designer.current.addTo({ ...now, inputs: { ...inputs, keep } }) : null;
+    return now && designer.current ? designer.current.aside({ ...now, inputs: { ...inputs, keep } }, ADDING) : null;
+  }, []);
+  const lookAside = useCallback(async (inputs: UseLiveLayoutOptions["inputs"]) => {
+    const now = last.current;
+    return now && designer.current ? designer.current.aside({ ...now, inputs }, FULL_LOOK) : null;
   }, []);
 
   const isValid = boundary.length >= 3 && entrance !== null;
@@ -317,5 +324,5 @@ export function useLiveLayout({ boundary, entrance, inputs, isDragging, isLookin
     else void d.settle(asked);
   }, [isValid, boundary, entrance, inputs, isDragging]);
 
-  return isValid ? { ...state, retry, addTo } : { ...NOTHING, retry, addTo };
+  return { ...(isValid ? state : NOTHING), retry, addTo, lookAside };
 }

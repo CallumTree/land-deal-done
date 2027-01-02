@@ -13,9 +13,10 @@ import { spawn } from "node:child_process";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { packHeights } from "../src/lib/ground/types";
-import { decodeStoredSiteState, DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
+import { decodeHashToSiteState, decodeStoredSiteState, DEFAULT_MONEY, encodeSiteStateToHash, type SiteState } from "../src/lib/siteState";
 import { DARK_BASE, LIGHT_BASE } from "../src/map/baseMap/look";
 import { AccountServer } from "./account-stand-in";
+import { EXAMPLE_SITES } from "./example-sites";
 import { square } from "./map-stand-in";
 
 const fernRise = JSON.parse(readFileSync("test-sites/ground/fern-rise-neyland.json", "utf8"));
@@ -44,7 +45,7 @@ async function newBrowser({ phone = false, council = "Pembrokeshire", webgl = tr
   await accounts.standIn(context);
   await context.route("**/api.os.uk/**", (r) => r.abort());
   await context.route("**/api.postcodes.io/**", (r) => {
-    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035", Preston: "E07000123", Fylde: "E07000119", "West Lancashire": "E07000127" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
+    const row = { postcode: "SA62 3AA", eastings: 193540, northings: 210950, admin_district: council, codes: { admin_district: { Pembrokeshire: "W06000009", Leeds: "E08000035", Preston: "E07000123", "North Norfolk": "E07000147", Fylde: "E07000119", "West Lancashire": "E07000127" }[council] ?? "S12000017" }, country: "Wales", parish: "Johnston" };
     const result = r.request().url().includes("/places") ? [{ name_1: "Johnston", local_type: "Village", county_unitary: council, eastings: 193540, northings: 210950 }] : r.request().url().includes("lon=") ? [row] : row;
     return r.fulfill({ json: { result }, headers: { "access-control-allow-origin": "*" } });
   });
@@ -96,7 +97,7 @@ async function test(name: string, run: (page: Page) => Promise<void>, options: P
 }
 
 const homes = async (page: Page) => Number(await page.locator("dl dd").first().innerText());
-const designed = (page: Page) => page.getByText("Homes per hectare", { exact: true }).waitFor({ timeout: DESIGNED });
+const designed = (page: Page) => page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
 const settled = async (page: Page) => {
   await page.waitForTimeout(400);
   await page.waitForFunction(() => !document.querySelector("dl dd[data-working]"), null, { timeout: DESIGNED });
@@ -108,6 +109,20 @@ const finished = async (page: Page) => {
   await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
   await settled(page);
 };
+
+const EMPTY: Omit<SiteState, "boundary"> = {
+  ...{ entrance: null, mixMode: "nearby", sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 }, bungalows: 0, garages: false, faceRoad: null, money: DEFAULT_MONEY },
+  ...{ restrictions: [], pipes: [], floodOverrides: {}, roadEnd: null, roadBend: null, sideRoads: [], secondEntrance: null, aim: null },
+};
+/** A real site, opened from a link with nothing designed on it yet. */
+async function openSite(page: Page, name: string) {
+  const e = EXAMPLE_SITES.find((x) => x.name === name)!;
+  const restrictions = e.zones.map((z) => ({ ...z, label: z.bars === "buildings" ? "No homes here" : "Nothing here", hardness: "hard" as const, reason: "choice" as const }));
+  await page.goto(`${BASE}/design#${encodeSiteStateToHash({ ...EMPTY, boundary: e.boundary, entrance: e.entrance, restrictions })}`);
+  // Already on the page, a new address after the # doesn't open it again.
+  if (await page.evaluate(() => location.hash !== "")) await page.reload();
+  await page.getByLabel("Site name").fill(`${e.name}, ${e.place}`);
+}
 
 /** Search for the place, then click a 110 x 90 m rectangle round the middle of the map. */
 async function drawSite(page: Page) {
@@ -179,7 +194,7 @@ await test("the map is in our own colours, pays for detail only close in, and ne
   await page.getByRole("button", { name: "Use light colours" }).click();
   await mostly(LIGHT_BASE.land);
 
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.waitForTimeout(800);
   assert.ok(asked.includes(13), "the detailed map comes close in");
@@ -268,7 +283,7 @@ await test("with only a keyboard: search, pick land, draw a site and get a desig
 });
 
 await test("arrows go along the tabs and the pick-one lists, and each is one stop for Tab", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("tab", { name: "Design" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -277,7 +292,7 @@ await test("arrows go along the tabs and the pick-one lists, and each is one sto
   await page.keyboard.press("End");
   await page.getByRole("tab", { name: "Report", selected: true }).waitFor();
   await page.keyboard.press("ArrowRight");
-  await page.getByRole("tab", { name: "Site", selected: true }).waitFor();
+  await page.getByRole("tab", { name: "Land", selected: true }).waitFor();
   assert.equal(await page.locator("[role=tab][tabindex='0']").count(), 1);
   await page.getByRole("tab", { name: "Design" }).click();
   const lists = page.getByRole("radiogroup");
@@ -293,7 +308,7 @@ await test("arrows go along the tabs and the pick-one lists, and each is one sto
 
 for (const [paper, opens] of [["report", "Open the report"], ["planning pack", "Open the planning pack"]]) {
   await test(`the ${paper} keeps the keys while it's open, and gives them back`, async (page) => {
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     await finished(page);
     await page.getByRole("tab", { name: "Report" }).click();
     const opener = page.getByRole("button", { name: opens }).last();
@@ -323,7 +338,10 @@ await test("a search nobody answers says so, rather than nothing", async (page) 
   await page.getByText(/Search isn’t working right now/).waitFor({ timeout: 12_000 });
 });
 
-await test("land a council has set aside is on the map: a tap says what for, and one press designs it", async (page) => {
+/** The designs on offer: what each is called, and its homes. */
+const choices = (page: Page) => page.getByRole("radiogroup", { name: "How many homes" });
+
+await test("land a council has set aside: a tap says what for, and one press designs it for the council's number", async (page) => {
   await page.getByText("Tap any land to see its edge").waitFor();
   await tapAt(page, "212644, 205395");
   await card(page).getByText("1.13 ha, set aside for about 36 homes.").waitFor();
@@ -331,15 +349,50 @@ await test("land a council has set aside is on the map: a tap says what for, and
   await card(page).getByRole("button", { name: "Design this land" }).click();
   await finished(page);
   assert.equal(await page.getByLabel("Site name").inputValue(), "Penny Farm, Saundersfoot");
-  await page.locator("dl", { hasText: "The council’s plan" }).getByText("36 homes").waitFor();
-  await page.getByRole("tab", { name: "Site" }).click();
+  await choices(page).getByRole("radio", { name: "Allocated 36", checked: true }).waitFor();
+  const was = await homes(page);
+  assert.ok(was <= 36 && was > 28, `${was} homes where the council wants 36`);
+  await page.getByRole("tab", { name: "Land" }).click();
   await page.locator("#panel").getByText("36 homes").waitFor();
   // Other land can be looked at without losing this, and the way back is one press.
-  const was = await homes(page);
   await page.getByRole("button", { name: "Find other land" }).click();
   await page.getByRole("button", { name: "Back to my site" }).click();
   await settled(page);
   assert.equal(await homes(page), was);
+});
+
+await test("the council's number, what's worth most, and back: each is one press, and a link keeps the one on screen", async (page) => {
+  // Blakeney, where the council wants 30 and far more fit.
+  await tapAt(page, "602545, 343386");
+  await card(page).getByRole("button", { name: "Design this land" }).click();
+  await finished(page);
+  assert.equal(await homes(page), 30);
+  const best = choices(page).getByRole("radio", { name: /^Best value \d+$/ });
+  await best.waitFor({ timeout: DESIGNED });
+  assert.equal(await page.getByText("Expect to lose some in planning").count(), 0);
+  const more = Number((await best.innerText()).match(/\d+/)![0]);
+  assert.ok(more > 33, `${more} should be well over 30`);
+  await best.click();
+  await settled(page);
+  assert.equal(await homes(page), more);
+  await page.getByText("Expect to lose some in planning").waitFor();
+  await choices(page).getByRole("radio", { name: "Allocated 30" }).click();
+  await settled(page);
+  assert.equal(await homes(page), 30);
+  await page.getByRole("button", { name: "Share" }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("about:blank");
+  await page.goto(url);
+  await designed(page);
+  await settled(page);
+  assert.equal(await homes(page), 30);
+}, { council: "North Norfolk", checks: { status: "ok", nation: "E", hits: [], clear: [], failed: [] } });
+
+await test("land that's already built says so, and isn't offered", async (page) => {
+  await tapAt(page, "351000, 464823");
+  await card(page).getByText("Homes already stand here.").waitFor();
+  assert.equal(await card(page).getByRole("button", { name: /Design|Draw/ }).count(), 0);
 });
 
 const FIELD = [[[193440, 210870], [193640, 210870], [193640, 211030], [193440, 211030]], [[193460, 210890], [193480, 210890], [193480, 210910], [193460, 210910]]];
@@ -350,7 +403,7 @@ await test(
     await card(page).getByText("3.16 ha in one title. Not set aside for homes in the council’s draft plan.").waitFor();
     await card(page).getByRole("button", { name: "Design this land" }).click();
     await finished(page);
-    await page.getByRole("tab", { name: "Site" }).click();
+    await page.getByRole("tab", { name: "Land" }).click();
     await page.locator("#panel").getByText("Not part of this land").waitFor();
   },
   { titles: [FIELD] }
@@ -361,7 +414,6 @@ const schoolOf = (size: number) => [[[189480 - size, 205815 - size], [189480 + s
 await test(
   "a site the council lists without its edge is a pin: a tap says how many homes, and the design knows it too",
   async (page) => {
-    await page.getByText("Set aside, no outline yet").waitFor();
     await tapAt(page, "189480, 205815");
     await card(page).getByRole("heading", { name: "Former Hakin Junior School, Milford Haven" }).waitFor();
     await card(page).getByText("1.46 ha set aside for about 43 homes. Publicly owned.").waitFor();
@@ -369,7 +421,7 @@ await test(
     await card(page).getByText("We placed this pin ourselves").waitFor();
     await card(page).getByRole("button", { name: "Design this land" }).click();
     await finished(page);
-    await page.locator("dl", { hasText: "The council’s draft plan" }).getByText("43 homes").waitFor();
+    await choices(page).getByRole("radio", { name: "Draft plan 43", checked: true }).waitFor();
   },
   { titles: [schoolOf(60)] }
 );
@@ -433,7 +485,7 @@ await test(
 );
 
 await test("money changes reprice the same layout, and can be put back", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await finished(page);
   const before = await homes(page);
   await page.getByRole("tab", { name: "Costs" }).click();
@@ -448,7 +500,7 @@ await test("money changes reprice the same layout, and can be put back", async (
 });
 
 await test("the full appraisal is the Costs tab with every line in it: it adds up, any rate can change, and Escape closes it", async (page) => {
-  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await openSite(page, "Beaconing Fields");
   await finished(page);
   await page.getByRole("tab", { name: "Costs" }).click();
   const pounds = (t: string) => Number(t.replace("−", "-").replace(/[£,]/g, ""));
@@ -482,7 +534,7 @@ const answering = (page: Page) =>
   });
 
 await test("tap a cost and the plan shows what it pays for; Escape, another tab or a change puts it away", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await finished(page);
   assert.equal(await answering(page), 0);
   await page.getByRole("tab", { name: "Costs" }).click();
@@ -507,7 +559,7 @@ await test("tap a cost and the plan shows what it pays for; Escape, another tab 
 });
 
 await test("a rule says its number, and the tape measure goes to the tightest spot and back", async (page) => {
-  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await openSite(page, "Beaconing Fields");
   await designed(page);
   await settled(page);
   const scale = () => page.evaluate(() => document.querySelector("main")!.innerText.match(/(\d+) m\b/)?.[1]);
@@ -527,7 +579,7 @@ await test("a rule says its number, and the tape measure goes to the tightest sp
 });
 
 await test("the bin lorry goes round, comes back and says how many moves; a better design waits until it's done", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await settled(page);
   assert.equal(await page.getByText("Bin lorry").count(), 0, "the lorry is out of the way of the design");
@@ -547,7 +599,7 @@ await test("the bin lorry goes round, comes back and says how many moves; a bett
 });
 
 await test("a change says what it was worth, and a better design turning up doesn't", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await settled(page);
   const worth = page.getByTitle("From your last change");
@@ -567,18 +619,24 @@ await test("a change says what it was worth, and a better design turning up does
 });
 
 await test("undo and redo", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
+  const which = (name: string) => page.getByRole("radio", { name, checked: true });
+  await page.getByRole("radio", { name: "My own" }).click();
+  // Garages are part of picking your own, and nowhere else.
   await page.getByRole("switch", { name: /Garages/ }).click();
   assert.equal(await page.getByRole("switch", { name: /Garages/ }).getAttribute("aria-checked"), "true");
   await page.getByRole("button", { name: "Undo" }).click();
   assert.equal(await page.getByRole("switch", { name: /Garages/ }).getAttribute("aria-checked"), "false");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await which("Built locally").waitFor();
+  assert.equal(await page.getByRole("switch", { name: /Garages/ }).count(), 0);
   await page.keyboard.press("Control+Shift+z");
-  assert.equal(await page.getByRole("switch", { name: /Garages/ }).getAttribute("aria-checked"), "true");
+  await which("My own").waitFor();
 });
 
 await test("dragging a corner: the homes keep up, and going back brings back the same design", async (page) => {
-  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await openSite(page, "Beaconing Fields");
   await finished(page);
   const before = await homes(page);
   await page.evaluate(() => {
@@ -607,16 +665,6 @@ await test("dragging a corner: the homes keep up, and going back brings back the
 /** A road right across the map, along or below the foot of the site `drawSite` draws round Johnston (193540, 210950). */
 const across = (topM: number): [number, number][][] => [[[193000, topM - 6], [194200, topM - 6], [194200, topM], [193000, topM]]];
 
-await test("homes face the road outside where there is one", async (page) => {
-  const { corner } = await drawSite(page);
-  await page.mouse.click(...corner(0));
-  await designed(page);
-  const facing = page.getByRole("switch", { name: /face the road outside/ });
-  assert.equal(await facing.getAttribute("aria-checked"), "true");
-  assert.equal(await facing.getAttribute("aria-checked"), "true");
-  assert.equal(await page.getByText(/short of a road/).count(), 0);
-}, { roads: [across(210904)] });
-
 await test("a first sketch is never passed off as a design, even when the maps answer halfway through", async (page) => {
   // Found on the live app, 29 Dec 2026: the flood map answered during the first look, and the sketch behind it, 41 homes on one road, was shown with its figures.
   const corner: [number, number][] = [[192060, 207515], [192095, 207515], [192095, 207540], [192060, 207540]];
@@ -624,7 +672,7 @@ await test("a first sketch is never passed off as a design, even when the maps a
     await new Promise((go) => setTimeout(go, 700));
     await r.fulfill({ json: { status: "ok", flood: { anyPct: 2, zones: [{ id: "rivers-3", source: "rivers", zone: 3, percent: 2, areaM2: 800, polygons: [[corner]], cover: [corner] }] }, sources: { flood: { name: "Flood map", date: "2026" } } } });
   });
-  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await openSite(page, "Beaconing Fields");
   const seen = new Set<number>();
   const first = Date.now();
   for (let done = false; !done && Date.now() - first < DESIGNED; ) {
@@ -638,29 +686,20 @@ await test("a first sketch is never passed off as a design, even when the maps a
   assert.ok([...seen].every((n) => n > last / 2), `showed ${[...seen].join(", ")} on the way to ${last}`);
 });
 
-await test("a road on both sides: one design runs through and one doesn't, and either can be picked", async (page) => {
+await test("a road on both sides: where the design runs through, it says the council must agree the second way in", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
   await finished(page);
-  const waysIn = async () => Number((await page.locator("dl", { hasText: "Ways in" }).innerText()).match(/Ways in\s+(\d)/)![1]);
-  const agreed = page.getByText("The council must agree the second");
-  const first = await waysIn();
-  assert.equal(await agreed.count(), first - 1);
-  await page.getByRole("button", { name: first === 2 ? /^One way in/ : /^Through road/ }).click();
-  await settled(page);
-  assert.equal(await waysIn(), 3 - first);
-  assert.equal(await agreed.count(), 2 - first);
-  assert.ok((await homes(page)) > 0);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await settled(page);
-  assert.equal(await waysIn(), first);
+  await page.getByRole("button", { name: "Share" }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  const isThrough = decodeHashToSiteState(url.split("#")[1])!.secondEntrance !== null;
+  assert.equal(await page.getByText("The council must agree the second way in").count(), isThrough ? 1 : 0);
 }, { roads: [across(210904), across(211002)] });
 
-await test("no road against the land: homes don't face out, and it says the way in stops short", async (page) => {
+await test("no road against the land: it says the way in stops short", async (page) => {
   const { corner } = await drawSite(page);
   await page.mouse.click(...corner(0));
   await designed(page);
-  assert.equal(await page.getByRole("switch", { name: /face the road outside/ }).getAttribute("aria-checked"), "false");
   await page.getByText(/The way in is \d+ m short of a road/).waitFor();
 }, { roads: [across(210880)] });
 
@@ -736,7 +775,7 @@ await test("the engine fails to load: says so, and Try again works", async (page
   // A worker's own script is the only one asked for by a worker.
   await page.context().route("**/_next/static/**", (r) => (blocked && r.request().resourceType() === "script" && /worker/i.test(r.request().url()) ? r.abort() : r.fallback()));
   await page.reload();
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await page.getByText("The design didn’t finish.").waitFor({ timeout: 20_000 });
   blocked = false;
   await page.getByRole("button", { name: "Try again" }).click();
@@ -745,9 +784,9 @@ await test("the engine fails to load: says so, and Try again works", async (page
 });
 
 await test("land marked as off limits is kept, listed and can be removed", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Land" }).click();
   const zones = page.getByRole("button", { name: /^Remove:/ });
   const had = await zones.count();
   await page.getByRole("button", { name: /^No homes here/ }).click();
@@ -760,7 +799,7 @@ await test("land marked as off limits is kept, listed and can be removed", async
 });
 
 await test("what the open maps find is said in plain words, and so is what they can't", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("tab", { name: "Planning" }).click();
   // A job to sort out in planning, not a stop sign over the design.
@@ -835,17 +874,8 @@ await test("homes already on the land are pointed out before anything else", asy
   await page.getByText("A building already stands on this land, and it’s a home.").waitFor();
 }, { roads: [across(210904)], buildings: [house(193536, 210950)], checks: JUST_RADON });
 
-await test("on one of our own examples, homes built since are no surprise", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
-  await designed(page);
-  await page.getByRole("tab", { name: "Planning" }).click();
-  await page.getByText("Buildings already here", { exact: true }).click();
-  await page.getByText("today’s map shows a home on it").waitFor();
-  assert.equal(await page.getByText("could hold this up").count(), 0);
-}, { roads: [], buildings: [house(196265, 205770)], checks: JUST_RADON });
-
 await test("maps that don't answer are never taken for good news", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("tab", { name: "Planning" }).click();
   await page.getByText("so nothing here is checked").waitFor();
@@ -853,15 +883,9 @@ await test("maps that don't answer are never taken for good news", async (page) 
   assert.equal(await page.getByText("Every rule we check is met").count(), 0);
 }, { checks: { status: "unavailable" } });
 
-await test("the design stands on the real ground: slope, walls and earth, a levels view, and what it costs", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+await test("the design stands on the real ground, and what the walls and earth cost can be changed", async (page) => {
+  await openSite(page, "Fern Rise");
   await finished(page);
-  await page.getByText("Steepest road").waitFor();
-  assert.match(await page.locator("dl", { hasText: "Steepest road" }).innerText(), /Floors step down by\s+\d\.\d m/);
-  await page.getByRole("button", { name: "See the levels" }).click();
-  await page.getByRole("radio", { name: "Levels", checked: true }).waitFor();
-  await page.waitForTimeout(500);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/levels.png` });
   await page.getByRole("tab", { name: "Costs" }).click();
   await page.getByRole("button", { name: "Full appraisal" }).click();
   await page.getByLabel("Retaining walls").waitFor();
@@ -872,18 +896,17 @@ await test("the design stands on the real ground: slope, walls and earth, a leve
   assert.notEqual(await land.innerText(), was);
 });
 
-await test("no ground heights: it says the layout is drawn as if flat, and offers no levels", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+await test("no ground heights: it says the layout is drawn as if flat", async (page) => {
+  await openSite(page, "Fern Rise");
   await designed(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Land" }).click();
   await page.getByText("drawn as if flat").waitFor();
-  assert.equal(await page.getByRole("radio", { name: "Levels" }).count(), 0);
 }, { ground: false });
 
 await test("a sewer drawn across the site keeps homes off it, and can be removed", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await finished(page);
-  await page.getByRole("tab", { name: "Site" }).click();
+  await page.getByRole("tab", { name: "Land" }).click();
   const before = await homes(page);
   await page.getByRole("button", { name: /^Sewer/ }).click();
   const box = (await page.locator("main").boundingBox())!;
@@ -899,7 +922,7 @@ await test("a sewer drawn across the site keeps homes off it, and can be removed
 });
 
 await test("a shared link opens the same homes for someone else", async (page) => {
-  await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+  await openSite(page, "Beaconing Fields");
   // While it's still looking, homes are filled in quickly and can be one or two short.
   await finished(page);
   await page.getByRole("button", { name: "Share" }).click();
@@ -917,7 +940,7 @@ await test("a shared link opens the same homes for someone else", async (page) =
 const noneOfPembrokeshires = async (page: Page) => assert.doesNotMatch(await page.locator("body").innerText(), /Pembrokeshire|FVR/);
 
 await test("in Leeds it asks which part, since that sets the share of affordable homes, and one tap gives the land value", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByText("Needs one figure").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
@@ -936,7 +959,7 @@ await test("in Leeds it asks which part, since that sets the share of affordable
 }, { council: "Leeds" });
 
 await test("in Lancashire, Preston goes by its own study", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("radio", { name: "Built locally" }).waitFor();
   await noneOfPembrokeshires(page);
@@ -964,7 +987,7 @@ await test("in Lancashire, Preston goes by its own study", async (page) => {
 }, { council: "Preston" });
 
 await test("...Fylde has one share for everywhere, so nothing is asked", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await settled(page);
   assert.equal(await page.getByText("Needs one figure").count(), 0);
@@ -975,7 +998,7 @@ await test("...Fylde has one share for everywhere, so nothing is asked", async (
 }, { council: "Fylde" });
 
 await test("...and where we don't hold the share yet, it says what's missing", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("tab", { name: "Costs" }).click();
   await page.getByText("Missing for West Lancashire").waitFor();
@@ -986,7 +1009,7 @@ await test("...and where we don't hold the share yet, it says what's missing", a
 }, { council: "West Lancashire" });
 
 await test("where we hold no prices, it asks for one too", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByText("Needs a sale price").waitFor();
   await page.getByRole("tab", { name: "Costs" }).click();
@@ -999,7 +1022,7 @@ await test("where we hold no prices, it asks for one too", async (page) => {
 }, { council: "Highland" });
 
 await test("the report opens with every page, and 3D opens", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("tab", { name: "Report" }).click();
   await page.getByRole("button", { name: "Open the report" }).last().click();
@@ -1025,7 +1048,7 @@ await test("the report opens with every page, and 3D opens", async (page) => {
 });
 
 await test("the planning pack: every sheet on its own paper, drawn to the scale it says, with no prices, and a CAD file", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await finished(page);
   const fit = await homes(page);
   await page.getByRole("tab", { name: "Report" }).click();
@@ -1057,8 +1080,8 @@ await test("the planning pack: every sheet on its own paper, drawn to the scale 
   }
 });
 
-await test("the site is drawn on the map, in colour and in outline, and lines up with the red line", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+await test("the site is drawn on the map in colour, and lines up with the red line", async (page) => {
+  await openSite(page, "Fern Rise");
   await finished(page);
   /** How much of the drawing is painted, how much of that is grey or white, and the box it fills, in screen pixels. */
   const look = () =>
@@ -1079,10 +1102,6 @@ await test("the site is drawn on the map, in colour and in outline, and lines up
   const colour = await look();
   assert.ok(colour.painted > 0.15, `only ${colour.painted} of the map is drawn on`);
   assert.ok(colour.plain < 0.5, "the plan should be in colour");
-  await page.getByRole("radio", { name: "Outline" }).click();
-  await page.waitForTimeout(300);
-  const outline = await look();
-  assert.ok(outline.plain > 0.95, "the outline should be black and white");
   // The red line (#ff6b6b in the dark look) is on its own canvas. If the two ever part company, the drawing is in the wrong place.
   const red = await page.evaluate(() => {
     const xs: number[] = [];
@@ -1093,7 +1112,7 @@ await test("the site is drawn on the map, in colour and in outline, and lines up
     }
     return [Math.min(...xs.slice(0, 50000)), xs.reduce((m, x) => Math.max(m, x), 0)];
   });
-  assert.ok(Math.abs(red[0] - outline.left) < 25 && Math.abs(red[1] - outline.right) < 25, `red line ${red}, drawing ${outline.left} to ${outline.right}`);
+  assert.ok(Math.abs(red[0] - colour.left) < 25 && Math.abs(red[1] - colour.right) < 25, `red line ${red}, drawing ${colour.left} to ${colour.right}`);
 });
 
 /** How many different drawings of the site there are in the half second after its figures are up. */
@@ -1112,13 +1131,13 @@ const frames = (page: Page) =>
   });
 
 await test("a design draws itself once, and only when it is new", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   assert.ok((await frames(page)) > 3, "the first design draws itself");
   // A better design turning up changes the drawing too, so wait until none can.
   await finished(page);
-  assert.equal(await page.locator("dl dd").first().innerText(), await page.getByRole("row", { name: /^Total/ }).getByRole("cell").nth(1).innerText());
   // Back from another view it's simply there.
-  await page.getByRole("radio", { name: "Outline" }).click();
+  await page.getByRole("radio", { name: "3D" }).click();
+  await page.waitForTimeout(500);
   await page.getByRole("radio", { name: "Plan" }).click();
   await page.waitForTimeout(100);
   assert.equal(await frames(page), 1);
@@ -1126,14 +1145,14 @@ await test("a design draws itself once, and only when it is new", async (page) =
 
 await test("somebody who has asked for less movement gets the design straight away", async (page) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   // One more only if a better design lands while we look.
   assert.ok((await frames(page)) < 3);
   assert.ok((await homes(page)) > 0);
 });
 
 await test("a browser that can't draw 3D says so and carries on", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await designed(page);
   await page.getByRole("radio", { name: "3D" }).click();
   await page.getByText("This browser can’t draw 3D").waitFor();
@@ -1147,14 +1166,14 @@ await test("a browser that can't draw 3D says so and carries on", async (page) =
  * audit"). To put something in, take something out. Before this the six
  * came to 738 words on a real site, and now they come to under half.
  */
-const MOST_WORDS = { Site: 40, Design: 118, Planning: 108, Costs: 43, Report: 29 };
+const MOST_WORDS = { Land: 40, Design: 30, Planning: 108, Costs: 43, Report: 29 };
 const wordsIn = (text: string) => text.split(/\s+/).filter((w) => /[a-z]/i.test(w)).length;
 
 await test("phone: no tab has more to read than it needs", async (page) => {
   const start = page.locator("#panel");
   const found = wordsIn(await start.innerText());
   assert.ok(found <= 34, `finding land takes ${found} words, and the most is 34`);
-  await page.getByRole("button", { name: /Fern Rise/ }).tap();
+  await openSite(page, "Fern Rise");
   await page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
   await settled(page);
   for (const [name, most] of Object.entries(MOST_WORDS)) {
@@ -1168,7 +1187,7 @@ await test("phone: no tab has more to read than it needs", async (page) => {
 });
 
 await test("phone: open a site, pull the panel up by its tabs, tap the map to put it away", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).tap();
+  await openSite(page, "Fern Rise");
   await page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
   await settled(page);
   const top = async () => (await page.locator("aside").boundingBox())!.y;
@@ -1196,8 +1215,7 @@ await test("phone: open a site, pull the panel up by its tabs, tap the map to pu
 await test("phone: two roads that don't meet are joined with a finger, then finished", async (page) => {
   const at = (x: number, y: number): [number, number] => [193500 + x, 210900 + y];
   const site: SiteState = {
-    ...{ mixMode: "nearby", sizeMix: { Small: 2, Medium: 5, Large: 3, XL: 0 }, bungalows: 0, garages: false, faceRoad: null, money: DEFAULT_MONEY },
-    ...{ restrictions: [], pipes: [], floodOverrides: {}, roadBend: null },
+    ...EMPTY,
     boundary: [at(0, 0), at(160, 0), at(160, 150), at(0, 150)],
     entrance: at(80, 0),
     roadEnd: at(80, 60),
@@ -1270,7 +1288,7 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
 }, { phone: true });
 
 await test("a phone on its side has the panel beside the map, and turning it fits the site again", async (page) => {
-  await page.getByRole("button", { name: /Fern Rise/ }).click();
+  await openSite(page, "Fern Rise");
   await settled(page);
   await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
   const box = (l: ReturnType<Page["locator"]>) => l.boundingBox().then((b) => b!);
@@ -1291,7 +1309,7 @@ for (const phone of [true, false]) {
   await test(`text twice the size${phone ? " on a phone" : ""}: nothing is cut short or off the side`, async (page) => {
     await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.style.setProperty("font-size", "32px")));
     await page.reload();
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     await settled(page);
     await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
     for (const name of ["Design", "Planning", "Costs", "Report", "Site"]) {
@@ -1326,7 +1344,7 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
 {
   const accounts = new AccountServer();
   await test("save: sign in on the spot, and it opens the same on another computer", async (page) => {
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     // A better design turning up here would be saved while the other computer is looking.
     await finished(page);
     await page.getByRole("button", { name: "Save" }).click();
@@ -1355,7 +1373,7 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
 {
   const accounts = new AccountServer();
   await test("a saved site saves its own changes, and keeps them while offline", async (page) => {
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     await designed(page);
     await page.getByRole("button", { name: "Save" }).click();
     await signIn(page);
@@ -1384,7 +1402,7 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
 {
   const accounts = new AccountServer();
   await test("changed on two computers: neither version is lost without asking", async (page) => {
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     await designed(page);
     await page.getByRole("button", { name: "Save" }).click();
     await signIn(page);
@@ -1409,14 +1427,14 @@ const saved = (page: Page) => page.getByText("Saved", { exact: true }).waitFor({
 {
   const accounts = new AccountServer();
   await test("one site is free: a second is refused, and opening new land never overwrites the first", async (page) => {
-    await page.getByRole("button", { name: /Fern Rise/ }).click();
+    await openSite(page, "Fern Rise");
     await designed(page);
     await page.getByRole("button", { name: "Save" }).click();
     await signIn(page);
     await saved(page);
     const first = accounts.sites[0].state;
     await page.goto(`${BASE}/design?new`);
-    await page.getByRole("button", { name: /Beaconing Fields/ }).click();
+    await openSite(page, "Beaconing Fields");
     await designed(page);
     await settled(page);
     await page.waitForTimeout(2000);

@@ -30,16 +30,20 @@ export function FindCard({ find }: { find: Find }) {
       </div>
       {listed && <p className="mt-1 text-xs text-ink-2">We placed this pin ourselves. Check it’s the right field.</p>}
       {picked.rings && !set && <p className="mt-1 text-xs text-ink-2">Rough edge, from HM Land Registry. © Crown copyright 2026.</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {take && (
-          <Button kind="primary" onClick={take}>
-            Design this land
-          </Button>
-        )}
-        <Button kind={take || edge === "looking" ? "plain" : "primary"} onClick={draw}>
-          {picked.rings ? "Draw part of it" : "Draw round it"}
-        </Button>
-      </div>
+      {(take || draw) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {take && (
+            <Button kind="primary" onClick={take}>
+              Design this land
+            </Button>
+          )}
+          {draw && (
+            <Button kind={take || edge === "looking" ? "plain" : "primary"} onClick={draw}>
+              {picked.rings ? "Draw part of it" : "Draw round it"}
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

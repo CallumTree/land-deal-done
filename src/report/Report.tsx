@@ -5,20 +5,20 @@
 // has none.
 
 import { homeName } from "@/copy/homes";
+import { HOUSE_TYPES } from "@/engine/mixPlan";
 import { homesSaid } from "@/lib/find/land";
 import { getComplianceCopy, isWorthSaying } from "@/copy/labels";
 import { LIGHT_MAP, homeColour } from "@/map/palette";
 import { OS_CREDIT } from "@/map/baseMap/layers";
 import { extentOf, PlanSvg } from "@/map/PlanSvg";
 import { useBaseMap } from "@/map/useBaseMap";
-import { VerdictMark } from "@/ui/controls";
+import { Swatch, VerdictMark } from "@/ui/controls";
 import { acres, gbp, gbpShort, hectares, plural } from "@/ui/format";
 import { workedOut } from "@/workspace/costs";
 import { sourceKey, useSources } from "@/workspace/sources";
 import { oneIn } from "@/lib/ground/slope";
 import { TITLES } from "@/lib/siteChecks/what";
 import { viabilityOf } from "@/lib/viability";
-import { scheduleOf, Swatch } from "@/workspace/DesignPanel";
 import type { Site } from "@/workspace/useSite";
 import { Cell, H, NorthAndScale, PaperView, Sheet } from "./paper";
 
@@ -241,7 +241,11 @@ function Row({ label, note, amount }: { label: string; note: string; amount: num
 }
 
 function Homes({ s }: { s: Site }) {
-  const rows = scheduleOf(s);
+  const plots = s.output?.layout.plots ?? [];
+  const rows = HOUSE_TYPES.map((type) => {
+    const of = plots.filter((p) => p.houseType === type);
+    return { type, count: of.length, size: of[0]?.giaM2 ?? 0, garages: of.filter((p) => p.garageBng).length };
+  }).filter((r) => r.count > 0);
   return (
     <table className="w-full">
       <thead className="text-left text-ink-2">

@@ -40,7 +40,12 @@ export interface SetAside {
   pieces: number;
   /** The outline, then any holes in it. */
   rings: BNGPolygon[];
+  /** Homes already stand all over it (scripts/land-seen.py), so it isn't offered. */
+  built: boolean;
 }
+
+/** What's drawn inside land set aside, close to: the buildings that are there, or the homes that could be. */
+export type Inside = { kind: "built"; buildings: BNGPolygon[] } | { kind: "village"; roads: BNGPoint[][]; homes: BNGPolygon[] };
 
 /** Land set aside in a council's plan, where all we have is a spot on it. */
 export interface Listed {
@@ -78,7 +83,7 @@ interface About {
   plans: Plan[];
 }
 interface Packed {
-  set: { i: number; p: number; n: string; h?: Homes; m?: 1; k?: number; r: number[][] }[];
+  set: { i: number; p: number; n: string; h?: Homes | [null, number]; m?: 1; k?: number; b?: 1; r: number[][] }[];
   brown: [number, number, string, number, Homes, string, string, 0 | 1][];
   spot?: [number, number, string, number, number, number, string, 0 | 1][];
 }
@@ -117,7 +122,7 @@ function square(key: string): Promise<Square> {
     ask = once(async () => {
       const [{ plans }, packed] = await Promise.all([aboutLand(), get<Packed>(key)]);
       return {
-        set: packed.set.map((s) => ({ id: s.i, plan: plans[s.p], name: s.n, homes: s.h ?? null, mixed: s.m === 1, pieces: s.k ?? 1, rings: s.r.map((steps) => unpacked(steps, e0, n0)) })),
+        set: packed.set.map((s) => ({ id: s.i, plan: plans[s.p], name: s.n, homes: known(s.h), mixed: s.m === 1, pieces: s.k ?? 1, rings: s.r.map((steps) => unpacked(steps, e0, n0)), built: s.b === 1 })),
         brown: packed.brown.map(([x, y, name, hectares, homes, year, council, asked]) => ({ at: [x, y] as BNGPoint, name, hectares, homes, year, council, asked: asked === 1 })),
         listed: (packed.spot ?? []).map(([x, y, name, hectares, homes, plan, note, isPublic]) => ({ at: [x, y] as BNGPoint, plan: plans[plan], name, hectares, homes, note, isPublic: isPublic === 1 })),
       };
@@ -126,6 +131,9 @@ function square(key: string): Promise<Square> {
   }
   return ask();
 }
+
+/** Some plans only give the most. */
+const known = (h: Homes | [number | null, number] | undefined): Homes => (Array.isArray(h) ? (h[0] === null ? h[1] : (h as [number, number])) : (h ?? null));
 
 /** Each corner is written as how far it is from the last, in tenths of a metre. */
 function unpacked(steps: number[], e0: number, n0: number): BNGPolygon {
@@ -145,6 +153,42 @@ export async function landIn([w, s, e, n]: number[]): Promise<Square> {
   // Land across a line between squares is in both.
   const set = new Map(found.flatMap((f) => f.set).map((a) => [a.id, a]));
   return { set: [...set.values()], brown: found.flatMap((f) => f.brown), listed: found.flatMap((f) => f.listed) };
+}
+
+const insides = new Map<string, () => Promise<[number, Inside][]>>();
+
+/**
+ * What to draw inside each piece in a box, by its id. The villages are our engine's own work for the council's number of
+ * homes, done beforehand (scripts/ghosts.mts). Files of their own, because they're only wanted close to.
+ */
+export async function insideOf([w, s, e, n]: number[]): Promise<Map<number, Inside>> {
+  const { squares: there } = await aboutLand();
+  const at = (v: number) => Math.floor(v / SQUARE_M);
+  const asked: Promise<[number, Inside][]>[] = [];
+  for (let x = at(w); x <= at(e); x++) for (let y = at(s); y <= at(n); y++) {
+    const key = `${x}-${y}`;
+    if (!there.includes(key)) continue;
+    let ask = insides.get(key);
+    if (!ask) insides.set(key, (ask = once(async () => {
+      // Where a map doesn't say what the land's for, there's nothing to draw.
+      if (!(await square(key)).set.some((a) => !a.plan.unknown)) return [];
+      const res = await fetch(`/ghosts/${key}.json`);
+      if (!res.ok) throw new Error(`ghosts ${key} ${res.status}`);
+      const packed = (await res.json()) as Record<string, { b: number[][] } | { r: number[][]; h: number[] }>;
+      return Object.entries(packed).map(([id, p]): [number, Inside] => {
+        const points = (steps: number[]) => unpacked(steps, x * SQUARE_M, y * SQUARE_M);
+        if ("b" in p) return [Number(id), { kind: "built", buildings: p.b.map(points) }];
+        const corners = points(p.h);
+        const homes = Array.from({ length: corners.length / 3 }, (_, i): BNGPolygon => {
+          const [a, b, c] = corners.slice(i * 3, i * 3 + 3);
+          return [a, b, c, [a[0] + c[0] - b[0], a[1] + c[1] - b[1]]];
+        });
+        return [Number(id), { kind: "village", roads: p.r.map(points), homes }];
+      });
+    })));
+    asked.push(ask());
+  }
+  return new Map((await Promise.all(asked)).flat());
 }
 
 export async function titlesAt(p: BNGPoint, signal: AbortSignal): Promise<TitlesResponse> {
@@ -239,5 +283,9 @@ function thinned(ring: BNGPolygon, slack: number): BNGPolygon {
   return [...line(ring.slice(0, far + 1)).slice(0, -1), ...line([...ring.slice(far), ring[0]]).slice(0, -1)];
 }
 
+/** "68", "45 to 55". */
+export const inFigures = (h: NonNullable<Homes>) => (Array.isArray(h) ? h : [h]).map((v) => v.toLocaleString("en-GB")).join(" to ");
 /** "68 homes", "45 to 55 homes". */
-export const homesSaid = (h: Homes) => (h === null ? null : `${(Array.isArray(h) ? h : [h]).map((v) => v.toLocaleString("en-GB")).join(" to ")} homes`);
+export const homesSaid = (h: Homes) => (h === null ? null : `${inFigures(h)} homes`);
+/** The council's word for it. A plan that hasn't been adopted hasn't allocated anything yet. */
+export const allocated = (plan: Plan) => (plan.draft ? "Draft plan" : "Allocated");

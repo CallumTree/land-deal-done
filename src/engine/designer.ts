@@ -38,6 +38,8 @@ export interface Designed extends WorkedOut {
 export interface Leader<Plan> {
   plan: Plan;
   value: number;
+  /** Homes in the mix. */
+  homes: number;
 }
 
 export interface DesignerInput {
@@ -195,7 +197,7 @@ function designer(input: DesignerInput) {
   };
 
   const rough: PlacementRules = { ...rule, probeStepM: 2, draft: true, countOnly: true, unchosenTypes: [] };
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { value: number; homes: number }>();
   let tried = 0;
 
   const plot = averagePlot(rule);
@@ -226,11 +228,6 @@ function designer(input: DesignerInput) {
   };
   const nameOf = (d: RoadDesign) => [d.end, d.bend ?? [], d.second ?? [], ...d.sideRoads.flatMap((s) => [[s.from, s.at], s.joins ? [s.joins.road, s.joins.at, 0] : s.end, s.bend ?? []])].map((p) => p.map((v) => v.toFixed(1)).join()).join("|");
 
-  // Where a second way in is possible, the best with it and the best without are both kept, so there's always the choice:
-  // the council may want a through road, or its highways officer may not agree to one.
-  const KIND = 4;
-  const kinds = input.otherWaysIn.length > 0 && !rule.draft ? { through: [] as Entry[], oneWay: [] as Entry[] } : null;
-  const kindOf = (d: RoadDesign): Entry[] | null => kinds && (d.second ? kinds.through : kinds.oneWay);
   const { keep: kept = null } = input;
   const samePlace = (a: BNGPoint | null | undefined, b: BNGPoint | null | undefined) => (a && b ? geo.length(geo.sub(a, b)) < 0.02 : !a === !b);
   /** Every road that was set is still there, in the same place and with the same number. */
@@ -276,9 +273,7 @@ function designer(input: DesignerInput) {
     reached.set(String(second), found);
     return found;
   }
-  /** The kind the best so far isn't. */
-  const otherKind = (): Entry[] | null => kinds && (pool[0]?.design.second ? kinds.oneWay : kinds.through);
-  const earns = (into: Entry[] | null, value: number, most: number) => into !== null && (into.length < most || value > into[into.length - 1].value);
+  const earns = (value: number) => pool.length < POOL || value > pool[pool.length - 1].value;
 
   // Two ways to judge a design. `guess` takes about a thirtieth of the time
   // of `consider`, and puts designs in very nearly the same order.
@@ -294,14 +289,13 @@ function designer(input: DesignerInput) {
     const paths = lay(d);
     let value = estimate.homes(paths, d.sideRoads);
     if (value <= 0) return;
-    const kind = kindOf(d);
-    const worthKeeping = () => earns(pool, value, POOL) || earns(kind, value, KIND);
-    if (input.onGround && worthKeeping()) value -= input.onGround.guess(paths);
-    if (!worthKeeping()) return;
-    // Checking the roads are legal takes longer than the guess, so it's left till last.
-    if (checkRoads(paths, d.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM }).fault !== null) return;
-    keep(pool, { design: d, value }, POOL);
-    if (kind) keep(kind, { design: d, value }, KIND);
+    if (input.onGround && earns(value)) value -= input.onGround.guess(paths);
+    if (!earns(value)) return;
+    // Checking the roads are legal takes longer than the guess, so it's left till last. On the grid it will be saved on: on one
+    // field every favourite only just fitted, failed once it was moved onto the grid, and there was nothing left (2 Jan 2027).
+    const design = input.snapped(d);
+    if (checkRoads(lay(design), design.sideRoads, boundary, barred, rule.onSite, { homeWidthM: plot.widthM }).fault !== null) return;
+    keep(pool, { design, value }, POOL);
   };
   /** The designs with most homes, however much road they take: kept to offer as another option. */
   const fullest: Entry[] = [];
@@ -310,20 +304,18 @@ function designer(input: DesignerInput) {
     const d = input.snapped(drawn);
     const key = nameOf(d);
     const known = seen.get(key);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known.value;
     tried++;
     looks += ROUGHLY;
     if (isSplit(d) || !keeps(d)) return -Infinity;
-    const kind = kindOf(d);
-    const lists = [pool, ...(rule.aim ? [] : [fullest]), ...(kind ? [kind] : [])];
-    const got = attempt(d, pool.length < POOL || (!rule.aim && fullest.length < 4) || (kind && kind.length < KIND) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
+    const lists = [pool, ...(rule.aim ? [] : [fullest])];
+    const got = attempt(d, pool.length < POOL || (!rule.aim && fullest.length < 4) ? rough : { ...rough, mustBeat: Math.floor(Math.min(...lists.map((l) => l[l.length - 1].value))) });
     const value = got ? score(got) : -Infinity;
-    seen.set(key, value);
+    seen.set(key, { value, homes: got ? got.homes - got.offMix : 0 });
     if (got && got.homes > 0 && !rule.draft && !rule.aim) {
       keep(fullest, { design: d, value: got.homes - got.offMix - got.roadM * 0.01 }, 4);
     }
     if (got && got.homes > 0) keep(pool, { design: d, value }, POOL);
-    if (got && got.homes > 0 && kind) keep(kind, { design: d, value }, KIND);
     return value;
   };
 
@@ -520,15 +512,11 @@ function designer(input: DesignerInput) {
     return swap(i, s.bend ? { from: s.from, at: s.at, end: s.end } : { ...s, bend: nudge(middle, step) });
   };
 
-  /** How much of that goes on the best with the other number of ways in. Polishing shares it out evenly, because by then it's behind. */
-  let onOther = 0.2;
   /** Small changes to the best so far, mostly the leaders, until told to stop. */
   function* improve(judge: (d: RoadDesign) => void, stop: () => boolean): Pausing {
     while (pool.length > 0 && !stop()) {
       yield* breath();
-      const other = otherKind();
-      const from = other && other.length > 0 && rand() < onOther ? other : pool;
-      let d: RoadDesign | null = from[Math.floor(rand() * rand() * from.length)].design;
+      let d: RoadDesign | null = pool[Math.floor(rand() * rand() * pool.length)].design;
       for (let k = 1 + Math.floor(rand() * 3); k > 0 && d; k--) d = change(d);
       if (d) judge(d);
       else tried++; // So a site where nothing can change still finishes.
@@ -616,7 +604,7 @@ function designer(input: DesignerInput) {
 
     // A second way in: its road tried on top of the best patterns so far.
     const patternsSoFar = [...pool];
-    for (const second of input.otherWaysIn) {
+    for (const [nth, second] of input.otherWaysIn.entries()) {
       const into = geo.entranceEdgeFrame(boundary, second, Infinity).normal;
       const straight = Math.atan2(into[0], into[1]);
       const ways = [straight];
@@ -637,6 +625,8 @@ function designer(input: DesignerInput) {
       }
       for (const { design } of patternsSoFar) {
         yield* breath();
+        // Each way in takes its turn, and leaves time to improve on what's found.
+        if (doneGuessing(0.5 + (0.2 * (nth + 1)) / input.otherWaysIn.length)) break;
         if (design.sideRoads.length >= MAX_SIDE_ROADS) continue;
         if (!canReach(second)) for (const s of secondRoads) if (s.second === second) guess(withSecond(design, second, s.road));
         // Straight to the end of the main road, or to the nearest place on any road.
@@ -671,8 +661,6 @@ function designer(input: DesignerInput) {
     const promising = [...pool.splice(0), ...found].sort((x, y) => y.value - x.value);
     tried = 0;
     if (start) consider(start);
-    // Their values so far are only guesses.
-    for (const list of kinds ? [kinds.through, kinds.oneWay] : []) for (const e of list.splice(0)) consider(e.design);
     for (const e of promising) {
       if ((outOfTime() && tried >= 8) || tried >= input.tries * 0.4) break;
       yield* breath();
@@ -687,17 +675,16 @@ function designer(input: DesignerInput) {
       yield* breath();
       if (!outOfTime()) consider(d);
     }
-    onOther = 0.5;
     yield* improve(consider, outOfTime);
   }
 
   /** The best so far, and what each of `asked` came to if it was legal. */
   const leaders = (asked: RoadDesign[]): Leader<RoadDesign>[] =>
-    [...pool.slice(0, 8).map((e) => e.design), ...(otherKind() ?? []).slice(0, 2).map((e) => e.design), ...fullest.slice(0, 1).map((e) => e.design), ...asked]
+    [...pool.slice(0, 8).map((e) => e.design), ...fullest.slice(0, 1).map((e) => e.design), ...asked]
       .map((d) => input.snapped(d))
       .flatMap((design) => {
-        const value = seen.get(nameOf(design)) ?? -Infinity;
-        return value > -Infinity ? [{ plan: design, value }] : [];
+        const was = seen.get(nameOf(design));
+        return was && was.value > -Infinity ? [{ plan: design, ...was }] : [];
       });
 
   // ------------------------------------------------ working one out in full
@@ -717,9 +704,9 @@ function designer(input: DesignerInput) {
   return {
     search: () => {
       toTheEnd(look());
-      const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2)), ...finish(otherKind() ?? [], 1)];
+      const done = [...finish(pool, input.finalists), ...finish(fullest, Math.ceil(input.finalists / 2))];
       const [stay] = input.start ? finish([{ design: input.start, value: 0 }], 1) : [];
-      return offered(done, stay, (d) => d.design.second !== undefined);
+      return offered(done, stay);
     },
     scout: {
       *look(most, start) {
@@ -733,6 +720,6 @@ function designer(input: DesignerInput) {
         return leaders(best);
       },
     } satisfies Scout<RoadDesign> as Scout<RoadDesign>,
-    finishAll: (designs: RoadDesign[]) => offered(finish(designs.map((design) => ({ design, value: 0 })), designs.length), undefined, (d) => d.design.second !== undefined),
+    finishAll: (designs: RoadDesign[]) => offered(finish(designs.map((design) => ({ design, value: 0 })), designs.length)),
   };
 }

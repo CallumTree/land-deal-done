@@ -13,7 +13,7 @@ export type EngineAsk =
   | { kind: "polish"; most: Enough; best: RoadPlan[] }
   /** Work these roads out in full. */
   | { kind: "finish"; boundary: BNGPolygon; entrance: BNGPoint; inputs: EngineInputs; plans: RoadPlan[] }
-  | { kind: "entrance"; boundary: BNGPolygon; inputs: EngineInputs; places?: BNGPoint[] };
+  | { kind: "entrance"; boundary: BNGPolygon; inputs: EngineInputs; places?: BNGPoint[]; nearly?: BNGPoint[] };
 
 /** Every message has a number and its answer has the same one, so an answer nobody wants any more is easy to spot. No `ask`: stop looking. */
 export interface EngineMessage {

@@ -36,9 +36,6 @@ export interface MapPalette {
   tight: string;
 }
 
-/** The Levels view is always ink on paper, like the outline under it: contours, floors, retaining walls. */
-export const LEVELS_INK = { paper: "#ffffff", line: "#a9814a", floor: "#13212a", wall: "#8a3b12" };
-
 export const LIGHT_MAP: MapPalette = {
   siteLine: "#d3202f",
   siteWash: "rgba(255,255,255,0.6)",

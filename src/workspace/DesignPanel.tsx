@@ -1,95 +1,25 @@
 "use client";
 
-import { homeName } from "@/copy/homes";
-import { HOUSE_TYPES } from "@/engine/mixPlan";
 import { SIZE_TIER_DEFINITIONS, SIZE_TIERS } from "@/engine/sizeTiers";
-import type { HouseTypeId } from "@/engine/types";
-import { fromPlan, handRoadPaths } from "@/lib/handRoads";
-import { homesSaid } from "@/lib/find/land";
-import { homeColour, mapPalette } from "@/map/palette";
-import { RoadsSvg } from "@/map/PlanSvg";
-import { EASY_ROAD, type Levels } from "@/engine/levels";
-import { oneIn } from "@/lib/ground/slope";
-import { Block, Button, Line, Note, Segments, Stepper, Switch } from "@/ui/controls";
-import { gbpShort } from "@/ui/format";
+import { mapPalette } from "@/map/palette";
+import { chooseByArrows } from "@/ui/arrowKeys";
+import { Block, Button, Note, Segments, Stepper, Swatch, Switch } from "@/ui/controls";
 import { useTheme } from "@/ui/theme";
 import type { Site } from "./useSite";
 
 /** What our own mix really is. Some councils have built too little to have one. */
 const mixName = (s: Site) => (!s.elsewhere || s.builtHere?.regional === false ? "Built locally" : s.builtHere ? "Built in the region" : "Usual mix");
 
-export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => void; onLevels: () => void }) {
+/** Three things to settle: how many homes, which ones, and where the roads go. The roads are on the map. */
+export function DesignPanel({ s }: { s: Site }) {
+  const { mixMode, sizeMix, bungalows, garages } = s.site;
   const palette = mapPalette(useTheme());
-  const { sizeMix, bungalows, garages } = s.site;
-  // Only Pembrokeshire's own evidence says what mix is needed.
-  const mixMode = s.elsewhere && s.site.mixMode === "council" ? "nearby" : s.site.mixMode;
   const parts = SIZE_TIERS.reduce((sum, t) => sum + (sizeMix[t] ?? 0), 0) + bungalows;
   const share = (n: number) => (parts > 0 ? `${Math.round((n / parts) * 100)}%` : "0%");
 
   return (
     <>
-      <Block>
-        <HowMany s={s} />
-        {s.metrics?.mixNote && s.homes > 0 && (
-          <div className="mt-3">
-            <Note>{s.metrics.mixNote}</Note>
-          </div>
-        )}
-      </Block>
-
-      {s.homes > 0 && (
-        <Block title={s.roadsAreTheirs ? "Your roads" : s.options.length > 1 ? "Designs" : "Roads"}>
-          {s.options.length > 1 && (
-            <div className={`mb-3 grid ${s.options.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-2 ${s.optionsAreOld ? "opacity-40" : ""}`}>
-              {s.options.map((d) => (
-                <button
-                  key={d.label}
-                  type="button"
-                  aria-pressed={d.showing}
-                  disabled={s.optionsAreOld}
-                  onClick={() => s.chooseDesign(d)}
-                  className={`rounded-md border p-2 text-left ${d.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
-                >
-                  <RoadsSvg boundary={d.boundary} roads={d.plan ? handRoadPaths(fromPlan(d.entrance, d.plan)) : []} palette={palette} className="mb-2 h-16 w-full" />
-                  <span className="block leading-tight font-medium">{d.label}</span>
-                  <span className="block text-ink-2">{d.homes} homes</span>
-                  <span className="block text-ink-2">{d.plan ? `${Math.round(d.roadM)} m road` : "No new road"}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {s.streets && (
-            <dl className="mb-2">
-              {s.options.length < 2 && <Line label="New road">{s.streets.lengthM.toLocaleString("en-GB")} m</Line>}
-              <Line label="Ways in" note={s.streets.waysIn === 2 && "The council must agree the second"}>{s.streets.waysIn}</Line>
-              <Line label="Dead ends">{s.streets.deadEnds || "None"}</Line>
-            </dl>
-          )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {/* On a phone it's on the map instead, where the road goes. */}
-            {s.canAddRoad && (
-              <Button
-                className="below:hidden"
-                onClick={() => {
-                  s.selectRoad(null);
-                  s.setAddingSideRoad(true);
-                  onLeave();
-                }}
-              >
-                Add a road
-              </Button>
-            )}
-            {(s.finishing?.canStart || s.finishing?.isWorking) && (
-              <Button onClick={s.finishing.start} disabled={s.finishing.isWorking}>
-                {s.finishing.isWorking ? "Finishing" : "Finish it for me"}
-              </Button>
-            )}
-            {s.site.roadEnd && <Button onClick={s.redesign}>Design it again</Button>}
-          </div>
-          {s.finishing?.note && <p className="mt-2 text-ink-2">{s.finishing.note}.</p>}
-        </Block>
-      )}
-
+      <HowMany s={s} />
       <Block title="Homes">
         <Segments
           label="Which homes to build"
@@ -97,7 +27,6 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           onChange={(mixMode) => s.edit({ mixMode })}
           options={[
             { value: "nearby", label: mixName(s) },
-            ...(s.elsewhere ? [] : [{ value: "council" as const, label: "Council’s mix" }]),
             { value: "picked", label: "My own" },
           ]}
         />
@@ -118,102 +47,71 @@ export function DesignPanel({ s, onLeave, onLevels }: { s: Site; onLeave: () => 
           </ul>
         )}
         {mixMode === "picked" && parts === 0 && <p className="mt-2 text-warn">Nothing picked, so this shows the usual mix.</p>}
-        <div className="mt-2">
-          <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages for detached homes" />
-          <FaceRoad s={s} />
-        </div>
+        {/* A site can have been saved with them on, and there has to be a way to turn them off. */}
+        {(mixMode === "picked" || garages) && (
+          <div className="mt-2">
+            <Switch checked={garages} onChange={(v) => s.edit({ garages: v })} label="Garages for detached homes" />
+          </div>
+        )}
       </Block>
-
-      {s.homes > 0 && s.levels && (
-        <Block title="Ground">
-          <OnTheGround levels={s.levels} onLook={onLevels} />
-        </Block>
-      )}
-
-      {s.homes > 0 && (
-        <Block title="Schedule of homes">
-          <Schedule s={s} />
-        </Block>
-      )}
     </>
   );
 }
 
-/** On by itself where there's a road to face. Turned on where we can't see one, it takes the user's word for the side the entrance is on. */
-function FaceRoad({ s }: { s: Site }) {
-  const { known, streets } = s.roadsOutside;
-  const { faceRoad } = s.site;
-  // Only worth a word when it isn't off the map.
-  const note = streets > 0 ? undefined : known ? "None runs along the red line" : "We can’t see one";
-  return <Switch checked={faceRoad ?? streets > 0} onChange={(v) => s.edit({ faceRoad: v ? (streets > 0 ? null : true) : streets > 0 ? false : null })} label="Homes can face the road outside" note={note} />;
-}
-
-/** What the slope means for this design, in the few figures a builder would ask for first. */
-function OnTheGround({ levels, onLook }: { levels: Levels; onLook: () => void }) {
-  const floors = levels.homes.map((h) => h.floor);
-  const tallest = Math.max(0, ...levels.walls.map((w) => w.tallestM));
-  const spare = levels.cutM3 - levels.fillM3;
-  const n = (v: number) => (Math.round(v / 10) * 10).toLocaleString("en-GB");
-  return (
-    <>
-      <dl>
-        {levels.roads.length > 0 && <Line label="Steepest road" note={levels.steepest > EASY_ROAD && "Some councils want 1 in 20"}>{levels.steepest < 0.01 ? "Level" : oneIn(levels.steepest)}</Line>}
-        <Line label="Floors step down by">{(Math.max(...floors) - Math.min(...floors)).toFixed(1)} m</Line>
-        <Line label="Retaining walls">{levels.wallM2 < 5 ? "None needed" : `${n(levels.wallM2)} m², up to ${tallest.toFixed(1)} m high`}</Line>
-        <Line label="Earth to move">{n(Math.min(levels.cutM3, levels.fillM3))} m³</Line>
-        <Line label={spare >= 0 ? "Earth to take away" : "Earth to bring in"}>{n(Math.abs(spare))} m³</Line>
-      </dl>
-      <div className="mt-3">
-        <Button onClick={onLook}>See the levels</Button>
-      </div>
-    </>
-  );
-}
-
-/** What the count in the headline is worth, set against what councils here have actually approved. */
+/** The designs to choose between, and only what could cost somebody money about the one on screen. */
 function HowMany({ s }: { s: Site }) {
-  if (!s.output && !s.error) return <p className="text-ink-2">Designing roads and homes</p>;
+  if (!s.output && !s.error) return <Block><p className="text-ink-2">Designing roads and homes</p></Block>;
   if (s.error)
     return (
-      <>
+      <Block>
         <Note kind="fail" role="alert">The design didn’t finish.</Note>
         <div className="mt-3">
           <Button onClick={s.retry}>Try again</Button>
         </div>
-      </>
+      </Block>
     );
-  if (s.homes === 0) return <Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note>;
+  if (s.homes === 0) return <Block><Note kind={s.roadProblem ? "fail" : "warn"} role="alert">{s.noHomesReason}</Note></Block>;
   // What the council expects on this very land says more than what's usual on land its size.
   const planned = s.setAside?.homes ?? null;
-  const [least, mostPlanned] = Array.isArray(planned) ? planned : [planned ?? 0, planned ?? 0];
-  const usual = planned === null ? s.usualRange : null;
-  const dph = s.homes / s.areaHa;
-  const top = Math.max(45, dph * 1.12, (usual?.high ?? 0) * 1.05);
-  const pct = (v: number) => `${(v / top) * 100}%`;
-  // On steep land far more can fit than are worth building, so "fit" would be the wrong word for this many.
-  const most = s.optionsAreOld ? 0 : Math.max(0, ...s.options.filter((o) => !o.showing).map((o) => o.homes));
-  const worthLess = most > s.homes * 1.25;
-  // The figures beside each other already say when it's about right. Only what to expect from it is worth a sentence.
-  const [low, high] = planned !== null ? [least * 0.9, mostPlanned * 1.1] : usual ? [usual.homesLow, usual.homesHigh * 1.05] : [0, Infinity];
-  const compared = worthLess ? `${most} would fit, but the extra ones lose money.` : s.homes > high ? "Expect to lose some in planning." : s.homes < low ? "There may be room for more." : null;
+  const most = planned !== null ? (Array.isArray(planned) ? planned[1] : planned) * 1.1 : (s.usualRange?.homesHigh ?? Infinity) * 1.05;
+  const say = [s.homes > most && "Expect to lose some in planning.", s.roads?.second && "The council must agree the second way in."].filter(Boolean);
+  const { mixNote } = s.metrics!;
+  // With nothing to choose between and nothing to say, there's nothing here.
+  const isChoice = s.choices.length > 1 || s.roadsAreTheirs;
+  if (!isChoice && say.length === 0 && !mixNote) return null;
   return (
-    <>
-      <dl>
-        <Line label="Homes per hectare">{Math.round(dph)}</Line>
-        {(planned !== null || usual) && (
-          <Line label={planned !== null ? `The council’s ${s.setAside!.plan.draft ? "draft plan" : "plan"}` : usual!.schemes === null ? `Usual in ${s.councilName}` : `Going by ${usual!.schemes} schemes nearby`}>
-            {planned !== null ? homesSaid(planned) : usual!.homesLow < usual!.homesHigh ? `${usual!.homesLow} to ${usual!.homesHigh} homes` : `${usual!.homesLow} homes`}
-          </Line>
-        )}
-      </dl>
-      {usual && usual.low < usual.high && (
-          <div className="relative mt-3 mb-4 h-2 rounded-full bg-well shadow-[inset_0_0_0_1px_var(--rule)]" aria-hidden>
-            <span className="absolute inset-y-0 rounded-full bg-pass/45" style={{ left: pct(usual.low), width: pct(usual.high - usual.low) }} />
-            <span className="absolute -top-1.5 h-5 w-1 -translate-x-1/2 rounded-full bg-ink outline-2 outline-sheet" style={{ left: pct(dph) }} />
-          </div>
+    <Block>
+      {isChoice && <Choices s={s} />}
+      {mixNote && (
+        <div className={isChoice ? "mt-3" : ""}>
+          <Note>{mixNote}</Note>
+        </div>
       )}
-      {compared && <p className="mt-2">{compared}</p>}
-    </>
+      {say.length > 0 && <p className={isChoice || mixNote ? "mt-3" : ""}>{say.join(" ")}</p>}
+    </Block>
+  );
+}
+
+function Choices({ s }: { s: Site }) {
+  const isOne = s.choices.some((c) => c.showing);
+  return (
+    <div role="radiogroup" aria-label="How many homes" onKeyDown={chooseByArrows} className={`grid auto-cols-fr grid-flow-col gap-2 ${s.choicesAreOld ? "opacity-40" : ""}`}>
+      {s.choices.map((c, i) => (
+        <button
+          key={c.label}
+          type="button"
+          role="radio"
+          aria-checked={c.showing}
+          tabIndex={c.showing || (!isOne && i === 0) ? 0 : -1}
+          disabled={s.choicesAreOld}
+          onClick={c.pick}
+          className={`min-h-16 rounded-md border px-2 py-2 text-left ${c.showing ? "border-blue bg-blue-soft" : "border-rule enabled:hover:border-edge"}`}
+        >
+          <span className="block leading-tight">{c.label}</span>
+          {c.homes !== null && <span className="wide block text-lg leading-tight font-bold">{c.homes}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -225,59 +123,5 @@ function MixRow({ colour, label, share, children }: { colour: string; label: str
       <span className="text-ink-2">{share}</span>
       {children}
     </li>
-  );
-}
-
-export function Swatch({ colour }: { colour: string }) {
-  return <span className="size-3.5 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.25)]" style={{ background: colour }} aria-hidden />;
-}
-
-export function scheduleOf(s: Site) {
-  const plots = s.output?.layout.plots ?? [];
-  return HOUSE_TYPES.map((type: HouseTypeId) => {
-    const of = plots.filter((p) => p.houseType === type);
-    return { type, count: of.length, size: of[0]?.giaM2 ?? 0, garages: of.filter((p) => p.garageBng).length };
-  }).filter((r) => r.count > 0);
-}
-
-function Schedule({ s }: { s: Site }) {
-  const palette = mapPalette(useTheme());
-  const rows = scheduleOf(s);
-  return (
-    <>
-      <table className="w-full">
-        <thead className="text-left text-ink-2">
-          <tr className="border-b border-rule [&>th]:pb-1.5 [&>th]:font-normal">
-            <th scope="col">Type</th>
-            <th scope="col" className="text-right">Homes</th>
-            <th scope="col" className="text-right">Size</th>
-            {s.needs !== "price" && <th scope="col" className="text-right">Sells for</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-rule">
-          {rows.map((r) => (
-            <tr key={r.type} className="[&>td]:py-1.5">
-              <td>
-                <span className="flex items-center gap-2.5 font-medium">
-                  <Swatch colour={homeColour(palette, r.type)} />
-                  {homeName(r.type)}
-                </span>
-              </td>
-              <td className="text-right font-medium">{r.count}</td>
-              <td className="text-right text-ink-2">{Math.round(r.size)} m²</td>
-              {s.needs !== "price" && <td className="text-right">{gbpShort(s.metrics?.priceEach[r.type] ?? 0)}</td>}
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr className="border-t border-edge font-semibold [&>td]:pt-2">
-            <td>Total</td>
-            <td className="text-right">{s.homes}</td>
-            <td className="text-right">{Math.round(s.metrics?.totalGiaM2 ?? 0).toLocaleString("en-GB")} m²</td>
-            {s.needs !== "price" && <td />}
-          </tr>
-        </tfoot>
-      </table>
-    </>
   );
 }

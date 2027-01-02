@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EXAMPLE_SITES } from "@/lib/examples";
 import { aboutLand, homesSaid } from "@/lib/find/land";
 import { floodZoneLabel, isNoHomes, openZoneWarning } from "@/lib/siteLayers/floodPolicy";
-import { mapPalette } from "@/map/palette";
-import { RoadsSvg } from "@/map/PlanSvg";
 import { Block, Button, Line, Note, Switch } from "@/ui/controls";
 import { acres, hectares } from "@/ui/format";
-import { useTheme } from "@/ui/theme";
 import { oneIn } from "@/lib/ground/slope";
 import { CLEAR_M, PIPE_NAME, pipeLengthM } from "@/lib/pipes";
 import { PlaceSearch } from "./PlaceSearch";
@@ -19,8 +15,8 @@ export function SitePanel({ s, onLeave, onFound }: { s: Site; onLeave: () => voi
   return s.hasSite ? <TheLand s={s} onLeave={onLeave} /> : <Start s={s} onLeave={onLeave} onFound={onFound} />;
 }
 
+/** Step one is a map and a search box. What's on the map says the rest. */
 function Start({ s, onLeave, onFound }: { s: Site; onLeave: () => void; onFound: () => void }) {
-  const palette = mapPalette(useTheme());
   return (
     <>
       <Block>
@@ -32,49 +28,11 @@ function Start({ s, onLeave, onFound }: { s: Site; onLeave: () => void; onFound:
             onFound();
           }}
         />
-        <ul className="mt-3.5 flex flex-wrap gap-x-5 gap-y-1.5 text-ink-2">
-          <KeyTo mark={<span className="block size-3.5 rounded-[3px] border-2 border-blue bg-blue/20" />}>Set aside for homes</KeyTo>
-          <KeyTo mark={<span className="block size-3 rounded-full bg-blue" />}>Set aside, no outline yet</KeyTo>
-          <KeyTo mark={<span className="block size-3 rounded-full border-2 border-blue" />}>Brownfield</KeyTo>
-        </ul>
-      </Block>
-      <Block title="Examples">
-        <ul className="-mx-2">
-          {EXAMPLE_SITES.map((e) => (
-            <li key={e.name}>
-              <button
-                type="button"
-                onClick={() => {
-                  s.open(e);
-                  onLeave();
-                }}
-                className="flex w-full items-center gap-4 rounded-md p-2 text-left hover:bg-well"
-              >
-                <RoadsSvg boundary={e.boundary} roads={[]} palette={palette} className="h-12 w-14 shrink-0" />
-                <span>
-                  <span className="block font-medium">
-                    {e.name}, {e.place}
-                  </span>
-                  <span className="block text-ink-2">{e.approvedHomes} homes approved</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
       </Block>
       <Credits>
         <Plans />
       </Credits>
     </>
-  );
-}
-
-function KeyTo({ mark, children }: { mark: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <li className="flex items-center gap-2">
-      <span aria-hidden>{mark}</span>
-      {children}
-    </li>
   );
 }
 

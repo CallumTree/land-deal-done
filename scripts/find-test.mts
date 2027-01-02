@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as geo from "../src/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "../src/engine/types";
-import { asSite, homesSaid, landIn, maybePartOf, plannedOn, setAsideAt, setAsideUnder, whosePlan, type Plan, type SetAside } from "../src/lib/find/land";
+import { asSite, homesSaid, insideOf, landIn, maybePartOf, plannedOn, setAsideAt, setAsideUnder, whosePlan, type Plan, type SetAside } from "../src/lib/find/land";
 import { fromGrid, toGrid } from "../src/lib/grid";
 import { howFar, nearInCopy, shapesAt } from "../src/lib/ourCopy/server";
 
@@ -65,7 +65,7 @@ await test("nothing says it's for no homes, and nobody is told undefined", () =>
 });
 
 await test("the land under a tap is the smallest there, and never a hole in it", () => {
-  const land = (id: number, rings: BNGPolygon[]): SetAside => ({ id, plan: { council: "x", plan: "x", year: 2020, url: "" }, name: String(id), homes: null, mixed: false, pieces: 1, rings });
+  const land = (id: number, rings: BNGPolygon[]): SetAside => ({ id, plan: { council: "x", plan: "x", year: 2020, url: "" }, name: String(id), homes: null, mixed: false, pieces: 1, built: false, rings });
   const all = { set: [land(1, [box(0, 0, 100, 100), box(40, 40, 60, 60)]), land(2, [box(10, 10, 20, 20)])], brown: [], listed: [] };
   assert.equal(setAsideAt(all, [15, 15])?.id, 2);
   assert.equal(setAsideAt(all, [80, 80])?.id, 1);
@@ -82,6 +82,32 @@ await test("a real piece is found again from the site it became", () => {
 });
 
 const { plans } = JSON.parse(readFileSync("public/land/about.json", "utf8")) as { plans: Plan[] };
+
+await test("land that's already built is marked, with its buildings; the rest has a village inside its own edge, never more homes than the council wants", async () => {
+  const inside = await insideOf([0, 0, 700_000, 700_000]);
+  const built = everything.set.filter((a) => a.built);
+  assert.ok(built.length > 120 && built.length < 250, `${built.length} built`);
+  assert.ok(built.every((a) => !a.plan.unknown), "called built where the map doesn't say what the land's for");
+  for (const id of [350, 351, 352, 354]) assert.ok(everything.set.find((a) => a.id === id)!.built, "Halton's four are all built");
+  assert.ok(!everything.set.find((a) => a.name.startsWith("Penny Farm"))!.built);
+  let villages = 0;
+  for (const a of everything.set) {
+    const what = inside.get(a.id);
+    assert.equal(what?.kind === "built", a.built, a.name);
+    if (what?.kind !== "village") continue;
+    villages++;
+    const most = Array.isArray(a.homes) ? a.homes[1] : a.homes;
+    assert.ok(what.homes.length > 0 && (most === null || what.homes.length <= most), `${a.name}: ${what.homes.length} homes drawn, and the council wants ${most}`);
+    // Half a metre: the edge is thinned a little before anything is designed on it.
+    const edge = a.rings[0];
+    const off = what.homes.flat().filter((p) => !geo.pointInPolygon(p, edge) && Math.min(...edge.map((q, i) => geo.distancePointToSegment(p, q, edge[(i + 1) % edge.length]))) > 6);
+    assert.equal(off.length, 0, `${a.name}: a home stands off the land`);
+  }
+  assert.ok(villages > 550, `only ${villages} villages`);
+  // From far off, a dot is land somebody could still go after.
+  const dots = JSON.parse(readFileSync("public/land/all.json", "utf8")) as { set: number[] };
+  assert.equal(dots.set.length / 2, everything.set.length - built.length);
+});
 
 await test("Pembrokeshire's list adds up to the council's own total, and every pin stands on its own", () => {
   assert.equal(everything.listed.length, 55);

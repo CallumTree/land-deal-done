@@ -68,7 +68,7 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
   }, [map, on, guide]);
 
   useEffect(() => {
-    layer?.show(picked?.rings ?? null, mapPalette(theme), theme === "dark");
+    layer?.show(picked?.rings ?? null, picked?.set ?? null, mapPalette(theme), theme === "dark");
   }, [layer, picked, theme]);
 
   // Fetch what comes into view, and remember where people were looking.
@@ -163,9 +163,9 @@ export function useFind(s: Site, map: OlMap | null, theme: "light" | "dark") {
       plan: set?.plan ?? listed?.plan,
       name: name || (set ? "Land set aside" : ha !== null ? "Registered land" : "This land"),
       /** Take all of it. Not offered where it plainly isn't one site. */
-      take: rings && !farm && !notIt && !muddled ? () => (takeLand(rings, name || ""), closeCard()) : null,
+      take: rings && !farm && !notIt && !muddled && !set?.built ? () => (takeLand(rings, name || ""), closeCard()) : null,
       /** Draw on it instead, with its edge there to follow. */
-      draw: s.draw.startBoundary,
+      draw: set?.built ? null : s.draw.startBoundary,
       says: [...saysOf({ ...picked, ha, farm, notIt }), ...(muddled ? ["Its outline crosses itself."] : [])],
     },
   };
@@ -194,6 +194,7 @@ function unlisted({ whose, partOf }: Pick<Picked, "whose" | "partOf">): string {
 /** What's known about it, a line at a time. */
 function saysOf({ set, brown, listed, whose, partOf, ha, edge, farm, notIt }: Picked & { ha: number | null; farm: boolean; notIt: boolean }): string[] {
   if (set) {
+    if (set.built) return [`${size(ha!)}. Homes already stand here.`];
     const homes = homesSaid(set.homes);
     const what = set.plan.unknown ? "set aside by the borough. Its map doesn’t say what for" : `set aside for ${homes ? `about ${homes}` : "homes"}${set.mixed ? " and other uses" : ""}${homes && set.pieces > 1 ? ` in ${set.pieces} pieces` : ""}`;
     return [`${size(ha!)}, ${what}.`, ...(farm ? ["Too big for one design."] : [])];

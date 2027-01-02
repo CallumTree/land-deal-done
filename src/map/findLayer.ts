@@ -1,18 +1,20 @@
 // The land there is to choose from, drawn over the map before there's a
-// site. From far off each piece is a dot, so the whole country lights up
-// where councils have set land aside. Close to, it's the outline, or a pin
-// where the council hasn't released one.
-//
-// Blue, because every one of them can be pressed.
+// site. From far off each piece is a blue dot, so the whole country lights up
+// where councils have set land aside. Close to, it's the outline with a
+// village in it (litLand.ts), or a pin where the council's outline isn't ours
+// to use.
 
 import type Layer from "ol/layer/Layer";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
-import { everyDot, homesSaid, landIn, setAsideAt, type Brownfield, type Listed, type SetAside, type Square } from "@/lib/find/land";
+import { allocated, everyDot, homesSaid, inFigures, insideOf, landIn, setAsideAt, type Brownfield, type Inside, type Listed, type SetAside, type Square } from "@/lib/find/land";
 import { pathOf } from "./answerLayer";
+import { litLand } from "./litLand";
 import type { MapPalette } from "./palette";
 
 /** Metres per pixel. Further out than this it's all dots. */
 const OUTLINES_FROM = 30;
+/** And nobody wants what's inside them until they're this close. */
+const INSIDES_FROM = 10;
 /** An outline smaller than this many pixels is still a dot. */
 const TOO_SMALL_PX = 9;
 /** How near a finger has to land to a dot. */
@@ -27,8 +29,8 @@ export interface Tapped {
 
 export interface FindLayer {
   layer: Layer;
-  /** The outline that has been picked, if any. */
-  show: (picked: BNGPolygon[] | null, colours: MapPalette, dark: boolean) => void;
+  /** The outline that has been picked, if any, and whether it's one of the council's. */
+  show: (picked: BNGPolygon[] | null, set: SetAside | null, colours: MapPalette, dark: boolean) => void;
   /** Fetch what's in view. */
   look: (box: number[], resolution: number) => void;
   tapped: (at: BNGPoint, resolution: number) => Tapped;
@@ -55,7 +57,11 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
   let dots: { set: number[]; brown: number[]; spot: number[] } | null = null;
   let land: Square = { set: [], brown: [], listed: [] };
   let looked = "";
+  let insides = new Map<number, Inside>();
+  let lookedInside = "";
+  const lit = litLand();
   let picked: BNGPolygon[] | null = null;
+  let pickedSet: SetAside | null = null;
   let c: MapPalette | null = null;
   let isDark = true;
   /** Worked out once for each piece: it's asked for on every frame. */
@@ -113,32 +119,31 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         return box;
       }
 
-      ctx.strokeStyle = c.handle;
-      ctx.lineJoin = "round";
       const words: { text: string; at: [number, number] }[] = [];
-      for (const a of land.set) {
+      // The picked one last, so its light falls on the others.
+      for (const a of pickedSet ? [...land.set.filter((o) => o.id !== pickedSet!.id), pickedSet] : land.set) {
         const { width, middle } = sizeOf(a);
         const [px, py] = [x(middle[0]), y(middle[1])];
         const wide = width / resolution;
         if (!seen(px, py, wide)) continue;
         if (wide < TOO_SMALL_PX) {
-          spot(px, py, 3.5, false);
+          // Too small to show it's built, and a dot would only send somebody there.
+          if (!a.built) {
+            ctx.strokeStyle = c.handle;
+            spot(px, py, 3.5, false);
+          }
           continue;
         }
         ctx.save();
         ctx.translate(x(a.rings[0][0][0]), y(a.rings[0][0][1]));
         ctx.scale(1 / resolution, 1 / resolution);
-        const path = pathOf(a.rings, a.rings[0][0]);
-        ctx.fillStyle = c.handle;
-        ctx.globalAlpha = isDark ? 0.22 : 0.16;
-        ctx.fill(path, "evenodd");
-        ctx.globalAlpha = a.plan.draft ? 0.7 : 1;
-        ctx.lineWidth = 2 * resolution;
-        if (a.plan.draft) ctx.setLineDash([7 * resolution, 5 * resolution]);
-        ctx.stroke(path);
+        const isPicked = a.id === pickedSet?.id;
+        lit.draw(ctx, a, { resolution, dark: isDark, as: isPicked ? "picked" : picked ? "faded" : null, inside: insides.get(a.id) });
         ctx.restore();
-        if (wide > 64 && a.homes !== null && a.pieces === 1) words.push({ text: homesSaid(a.homes)!, at: [px, py] });
+        // The council's number, never ours.
+        if (wide > 64 && a.homes !== null && a.pieces === 1 && (!picked || isPicked)) words.push({ text: a.built ? "Built" : `${allocated(a.plan)} ${inFigures(a.homes)}`, at: [px, py] });
       }
+      ctx.strokeStyle = c.handle;
       for (const b of land.brown) {
         const [px, py] = [x(b.at[0]), y(b.at[1])];
         if (seen(px, py)) spot(px, py, resolution > 12 ? 3 : 5, true);
@@ -156,7 +161,7 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         if (resolution <= 12) words.push({ text: homesSaid(l.homes)!, at: [px, py + 20] });
       }
 
-      if (picked) {
+      if (picked && !pickedSet) {
         ctx.save();
         ctx.translate(x(picked[0][0][0]), y(picked[0][0][1]));
         ctx.scale(1 / resolution, 1 / resolution);
@@ -200,13 +205,27 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
 
   return {
     layer,
-    show: (p, colours, dark) => {
-      [picked, c, isDark] = [p, colours, dark];
+    show: (p, set, colours, dark) => {
+      [picked, pickedSet, c, isDark] = [p, set, colours, dark];
       layer.changed();
     },
     look: (view, resolution) => {
       if (resolution > OUTLINES_FROM) return;
       const key = view.map((v) => Math.floor(v / 20_000)).join();
+      if (resolution <= INSIDES_FROM && key !== lookedInside) {
+        lookedInside = key;
+        insideOf(view).then(
+          (found) => {
+            if (lookedInside !== key) return;
+            insides = found;
+            layer.changed();
+          },
+          // The outlines still say where the land is.
+          () => {
+            if (lookedInside === key) lookedInside = "";
+          }
+        );
+      }
       if (key === looked) return;
       looked = key;
       landIn(view).then(
@@ -230,7 +249,7 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
       if (brown) return { at, brown };
       const inside = setAsideAt(land, at);
       if (inside) return { at, set: inside };
-      const small = land.set.filter((a) => sizeOf(a).width / resolution < 2 * TOUCH_PX).map((a) => ({ a, d: near(sizeOf(a).middle) })).sort((a, b) => a.d - b.d)[0];
+      const small = land.set.filter((a) => !a.built && sizeOf(a).width / resolution < 2 * TOUCH_PX).map((a) => ({ a, d: near(sizeOf(a).middle) })).sort((a, b) => a.d - b.d)[0];
       return small && small.d < TOUCH_PX ? { at, set: small.a } : { at };
     },
   };

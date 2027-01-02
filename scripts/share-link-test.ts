@@ -23,7 +23,7 @@ import {
   quantizePoint,
   type SiteState,
 } from "../src/lib/siteState";
-import { roadsToShare, siteEngineInputs } from "../src/lib/siteEngineInputs";
+import { aimOf, roadsToShare, siteEngineInputs } from "../src/lib/siteEngineInputs";
 import type { SiteLayers } from "../src/lib/siteLayers/types";
 
 const recorded = JSON.parse(readFileSync(join(process.cwd(), "test-sites/site-layers/haverfordwest-riverside.json"), "utf8")) as {
@@ -90,6 +90,7 @@ function senderState(floodOverrides: SiteState["floodOverrides"]): SiteState {
     roadBend: null,
     sideRoads: [],
     secondEntrance: null,
+    aim: null,
   };
   const inputs = siteEngineInputs(base, zones);
   const suggested = suggestEntrance(base.boundary, { ...inputs, quality: "full" });
@@ -212,6 +213,33 @@ test("a bend and side roads survive the link and the auto-save, and give the sam
   assert.equal(JSON.stringify(homes(recipient!).layout), JSON.stringify(a.layout));
 });
 
+// --- v16: how many homes it aims for ---
+test("a link keeps the number of homes it was designed for", () => {
+  for (const aim of [null, "off", { homes: 30, spare: 4 }] as const) {
+    const sender = { ...senderState({}), aim };
+    assert.deepEqual(decodeHashToSiteState(encodeSiteStateToHash(sender)), sender);
+    assert.deepEqual(decodeStoredSiteState(encodeStoredSiteState(sender)), sender);
+  }
+});
+
+test("a link from before there was a number never picks one up", () => {
+  const packed = JSON.parse(Buffer.from(encodeSiteStateToHash({ ...senderState({}), aim: null }), "base64url").toString()) as number[];
+  const old = [packed[0], 15, ...packed.slice(2, -1)];
+  assert.equal(decodeHashToSiteState(Buffer.from(JSON.stringify(old)).toString("base64url"))?.aim, "off");
+});
+
+test("a shared design keeps the council's number, and its spare plots stay spare", () => {
+  const sender = senderState({});
+  const aim = { homes: 3 };
+  const inputs = { ...siteEngineInputs(sender, [], [], [], null, undefined, aim), quality: "full" as const };
+  const a = generateLayout(sender.boundary, sender.entrance!, inputs);
+  assert.equal(a.metrics.totalUnits, 3);
+  const sent: SiteState = { ...sender, ...roadsToShare(sender, a.plan), aim: { ...aim, spare: a.spare ?? 0 } };
+  const got = decodeHashToSiteState(encodeSiteStateToHash(sent))!;
+  const b = generateLayout(got.boundary, got.entrance!, { ...siteEngineInputs(got, [], [], [], null, undefined, aimOf(got.aim, null)), quality: "full" });
+  assert.deepEqual(b.layout.plots, a.layout.plots);
+});
+
 // --- v15: a second way in, and roads that join up ---
 
 test("a way through and a loop survive the link and the auto-save, and give the same homes", () => {
@@ -236,7 +264,8 @@ test("a way through and a loop survive the link and the auto-save, and give the 
 
 test("a damaged v15 link is refused, not misread", () => {
   const sender: SiteState = { ...senderState({}), entrance: [195250, 215840], roadEnd: [195250, 215900], sideRoads: [{ from: 0, at: 0.5, end: [195290, 215870] }, { from: 0, at: 1, end: [195290, 215900], joins: { road: 1, at: 0.9 } }] };
-  const packed = JSON.parse(Buffer.from(encodeSiteStateToHash(sender), "base64url").toString()) as number[];
+  const now = JSON.parse(Buffer.from(encodeSiteStateToHash(sender), "base64url").toString()) as number[];
+  const packed = [now[0], 15, ...now.slice(2, -1)];
   assert.ok(decodeHashToSiteState(b64url(JSON.stringify(packed))));
   // The last five numbers: no second way in, one joined road, and which joins what where.
   assert.deepEqual(packed.slice(-5), [0, 1, 1, 1, 900]);

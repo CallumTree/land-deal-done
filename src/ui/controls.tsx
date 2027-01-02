@@ -183,6 +183,11 @@ export function Block({ title, aside, children }: { title?: ReactNode; aside?: R
   );
 }
 
+/** The colour a kind of home has on the plan. */
+export function Swatch({ colour }: { colour: string }) {
+  return <span className="size-3.5 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.25)]" style={{ background: colour }} aria-hidden />;
+}
+
 /** Label on the left, figure on the right. */
 export function Line({ label, children, note }: { label: ReactNode; children: ReactNode; note?: ReactNode }) {
   return (

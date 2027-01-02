@@ -28,6 +28,8 @@ export interface RoadsBeside {
   waysIn: BNGPoint[];
   /** The road really comes up to the red line at those places. */
   touches: boolean;
+  /** Where the red line is near a road without touching it, nearest first: where a way in could go if the land between could be had. */
+  nearly: BNGPoint[];
 }
 
 /** Two ways in off the same road have to be this far apart: Worcestershire asks for 60m between neighbouring junctions, Birmingham 40m, others less. */
@@ -96,7 +98,7 @@ export function roadsBeside(boundary: BNGPolygon, roads: BNGPolygon[][]): RoadsB
       if (e - s >= STREET_M || e - s >= sideM * 0.8) streets.push([s === 0 ? a : at(s), e === sideM ? b : at(e)]);
     }
   });
-  return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all), touches: waysIn.length > 0 };
+  return { streets, waysIn: waysIn.length > 0 ? waysIn : closest(boundary, all), touches: waysIn.length > 0, nearly: nearly(boundary, all) };
 }
 
 /** The parts of a side, from and to in metres, where `holds` is true. Tried once a metre, each try standing for the metre round it. */
@@ -133,6 +135,24 @@ function toNearest(p: BNGPoint, shapes: Shape[]): number {
     for (const ring of s.rings) ring.forEach((a, i) => (best = Math.min(best, geo.distancePointToSegment(p, a, ring[(i + 1) % ring.length]))));
   }
   return best;
+}
+
+/** Further from a road than this and it's not a strip to buy, it's a field. */
+const NEARLY_M = 80;
+function nearly(boundary: BNGPolygon, shapes: Shape[]): BNGPoint[] {
+  const places = boundary.flatMap((a, i) => {
+    const b = boundary[(i + 1) % boundary.length];
+    const n = Math.max(1, Math.round(geo.length(geo.sub(b, a)) / 10));
+    return Array.from({ length: n }, (_, k) => {
+      const p = geo.add(a, geo.scale(geo.sub(b, a), (k + 0.5) / n));
+      return { p, m: toNearest(p, shapes) };
+    });
+  });
+  const out: BNGPoint[] = [];
+  for (const { p, m } of places.filter((x) => x.m > BESIDE_M && x.m <= NEARLY_M).sort((x, y) => x.m - y.m)) {
+    if (out.length < 10 && out.every((q) => geo.length(geo.sub(p, q)) > 20)) out.push(p);
+  }
+  return out;
 }
 
 /** No road touches the site: the three places along the red line nearest to one. */

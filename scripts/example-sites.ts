@@ -1,7 +1,8 @@
-// Real sites with a decision notice we have read, for anyone to open. Outlines
-// and marked land come from test-sites/, traced from the public planning file.
+// Real sites with a decision notice we have read, for the screen tests to
+// open. Outlines and marked land come from test-sites/, traced from the public
+// planning file.
 
-import type { BNGPoint, BNGPolygon, RestrictionBars } from "@/engine/types";
+import type { BNGPoint, BNGPolygon, RestrictionBars } from "../src/engine/types";
 
 export interface ExampleSite {
   name: string;

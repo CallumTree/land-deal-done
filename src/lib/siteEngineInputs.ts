@@ -4,6 +4,7 @@
 
 import type { Ground } from "@/engine/ground";
 import type { BNGPoint, EngineInputs, Restriction, RoadPlan } from "@/engine/types";
+import type { Homes } from "@/lib/find/land";
 import type { SiteCouncil } from "@/lib/places";
 import { pipeRestrictions } from "@/lib/pipes";
 import { keepOffLand } from "@/lib/siteChecks/what";
@@ -56,17 +57,28 @@ export function siteEngineInputs(
   /** Real heights, where we have them. */
   ground: Ground | null = null,
   /** Whose mix of homes and rules to go by: see packAt. */
-  localAuthority: string = PEMBROKESHIRE
+  localAuthority: string = PEMBROKESHIRE,
+  /** How many homes to aim for, once it's known what the council wants: see aimOf. */
+  aim: EngineInputs["aim"] = undefined
 ): Omit<EngineInputs, "quality"> & { restrictions: Restriction[] } {
   return {
     ...(state.mixMode === "picked" ? { sizeMix: state.sizeMix, bungalows: state.bungalows } : { scheme: state.mixMode === "council" && localAuthority === PEMBROKESHIRE ? "most" : "likely" }),
     ...(state.garages && { garages: true }),
     ...(state.faceRoad === false ? { faceExistingRoad: false } : state.faceRoad === null && { roadsOutside: streets }),
     localAuthority,
+    ...(aim && { aim }),
     ...(ground && { ground }),
     restrictions: [...state.restrictions, ...pipeRestrictions(state.pipes), ...keepOffLand(found), ...floodRestrictions(floodZones, state.floodOverrides)],
     ...handRoadInputs(state),
   };
+}
+
+/** What a site aims for: the number that came with its roads, or else what the council set the land aside for. Where that's a range, the most it allows. */
+export function aimOf(aim: SiteState["aim"], council: Homes): EngineInputs["aim"] {
+  if (aim === "off") return undefined;
+  if (aim) return aim;
+  const homes = Array.isArray(council) ? council[1] : council;
+  return homes ? { homes } : undefined;
 }
 
 /** Where nothing says which price area a site is in. */

@@ -216,7 +216,7 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
   const asked: DesignerInput = { start, keep: inputs.keep && localPlan(inputs.keep), onGround, seed: inputs.effort?.seed, part: inputs.effort?.part, counted: inputs.effort?.counted, rules: placing, tries, timeBudgetMs, finalists: draft ? 1 : timeBudgetMs === Infinity && tries >= 3000 ? 8 : 2, snapped, otherWaysIn };
   if (job === "scout") {
     const scout = scoutRoads(asked);
-    const outside = (leaders: Leader<RoadDesign>[]): Scouted => leaders.map(({ plan, value }) => ({ plan: toPlan(plan), value }));
+    const outside = (leaders: Leader<RoadDesign>[]): Scouted => leaders.map((l) => ({ ...l, plan: toPlan(l.plan) }));
     return {
       *look(most, from) {
         return outside(yield* scout.look(most, from && localPlan(from)));
@@ -270,7 +270,7 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
     }
     // One arrangement is quick enough to try every position, even mid-drag.
     const placed = placeHomes(paths, headChoices, only ? { ...placing, probeStepM: rules.PROBE_STEP_M, draft: false } : placing, only);
-    return { ...finish(placed, roads, "roads"), plan, arrangement: placed.arrangement, ...(placed.spare && { spare: placed.spare }) };
+    return { ...finish(placed, roads, "roads"), plan, arrangement: placed.arrangement };
   }
 
   function finish(placed: Placement, roads: RoadSegment[], topology: "roads" | "frontage-ribbon"): EngineOutput {
@@ -291,7 +291,9 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
       const intoPlot = geo.scale(geo.normalize(geo.sub(d, a)), rules.PARKING_SPACE_DEPTH_M / 2);
       return Array.from({ length: spaces }, (_, s) => toWorld(geo.add(geo.add(a, geo.scale(geo.sub(b, a), (s + 0.5) / spaces)), intoPlot)));
     });
-    const mixNote = draft ? null : buildMixNote(mixFrom, mixByType, mixPlan.weights, plots, placed.roomForOtherTypes, placed.heldBack);
+    // With as many as were asked for, land left over is what was wanted.
+    const isShort = !inputs.aim || plots.length < inputs.aim.homes;
+    const mixNote = draft ? null : buildMixNote(mixFrom, mixByType, mixPlan.weights, plots, isShort && placed.roomForOtherTypes, isShort && placed.heldBack);
 
     // Every home was tested against each of these before it was placed;
     // scripts/invariants.ts checks them again from the finished shapes alone.
@@ -322,10 +324,11 @@ function engine(boundary: BNGPolygon, entrance: BNGPoint, inputs: EngineInputs, 
       : mixNote
         ? ({ cause: "mix-does-not-fit", reason: mixNote } as const)
         : ({ cause: "no-homes-along-road", reason: "The roads fit here, but there's no room for homes along them." } as const);
-    return finalize(
+    const output = finalize(
       { plots, roads, parkingSpacesBng, turningHeadsBng: placed.heads.map((h) => h.map(toWorld)), greensBng: placed.greens.map((g) => g.map(toWorld)) },
       compliance, siteM2, inputs, jurisdiction, plots.length > 0 ? topology : "none", zero, reserve, mixNote
     );
+    return placed.spare ? { ...output, spare: placed.spare } : output;
   }
 
   /** Nothing worked anywhere: say why in plain English. */

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { generateLayout } from "../src/engine";
 import type { BNGPoint, BNGPolygon, EngineInputs, EngineOutput, RoadPlan, SideRoad } from "../src/engine/types";
 import { runsThrough } from "../src/engine/userRoads";
+import { asSite } from "../src/lib/find/land";
 import { ADDING, findDesign, onThese } from "../src/lib/search";
 import { oneThread } from "./crew";
 import { checkInvariants } from "./invariants";
@@ -45,6 +46,22 @@ async function main() {
       check(`${name}: each choice offered really has the homes it says`, wrong.length === 0 && (found.options?.length ?? 0) > 0, wrong.map((d) => d.label).join(", "));
       console.log(`      homes shown: ${all.map((o) => o.metrics.totalUnits).join(", ")}`);
     }
+  }
+
+  // --- Land where every early favourite only just fitted, failed once it was on the grid, and nothing was left but 9 homes on the road outside ---
+  {
+    // Tir y Berth, Caerphilly, 2 January 2027. Its outline is in public/land.
+    const [e0, n0] = [300_000, 180_000];
+    const land = (JSON.parse(readFileSync("public/land/15-9.json", "utf8")) as { set: { n: string; r: number[][] }[] }).set.find((a) => a.n === "Tir y Berth")!;
+    let [x, y] = [0, 0];
+    const outline = Array.from({ length: land.r[0].length / 2 }, (_, i): BNGPoint => [e0 + (x += land.r[0][2 * i]) / 10, n0 + (y += land.r[0][2 * i + 1]) / 10]);
+    const b = asSite(outline)!;
+    const e: BNGPoint = [314889, 197135];
+    const inputs: EngineInputs = { scheme: "likely", localAuthority: "W06000018", roadsOutside: [], otherWaysIn: [[315024, 196860], [315021, 197034], [315015, 196947], [315030, 197083]] };
+    const found = await findDesign(oneThread(b, e, inputs, { slow: 6, scouts: 2 }), null, () => {});
+    check("Tir y Berth, slow phone: a field of 5 ha gets a proper design", found.metrics.totalUnits > 90, `${found.metrics.totalUnits} homes`);
+    const why = broken(found, b, e, inputs);
+    check("Tir y Berth, slow phone: and keeps every rule", why === "", why);
   }
 
   // --- Roads somebody has set, finished for them ---

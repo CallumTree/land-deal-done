@@ -37,7 +37,7 @@ ctx.onmessage = async ({ data: { id, ask } }: MessageEvent<EngineMessage>) => {
       if (!scout) throw new Error("The search lost its place");
       const result = await unlessStopped(id, ask.kind === "look" ? scout.look(ask.most, ask.start) : scout.polish(ask.most, ask.best));
       if (result) answer({ id, ok: true, result });
-    } else if (ask.kind === "entrance") answer({ id, ok: true, result: suggestEntrance(ask.boundary, ask.inputs, ask.places) });
+    } else if (ask.kind === "entrance") answer({ id, ok: true, result: suggestEntrance(ask.boundary, ask.inputs, ask.places, ask.nearly) });
     else if (ask.kind === "finish") answer({ id, ok: true, result: finishLayout(ask.boundary, ask.entrance, ask.inputs, ask.plans) });
     else answer({ id, ok: true, result: generateLayout(ask.boundary, ask.entrance, ask.inputs) });
   } catch (e) {

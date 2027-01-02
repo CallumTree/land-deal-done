@@ -46,7 +46,7 @@ The flow: **land → design → snags → costs → lender pack.** See "The flow
   - The day before, the lorry had come off the design screen: "is that really the developer's job to be thinking about". That still holds for the Design tab. Councils do ask for it: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
 
 - **The flow is five steps and ends at the lender pack (Callum, 31 Dec 2026):** "Workflow simplified 5 steps from creation to lender pack that's it". One tab each, nothing outside them: **Land, Design, Snags, Costs, Lender pack.** His test for everything on them: "if it doesn't create a function directly linked to an outcome it's deleted". The outcomes are homes that will get planning, a land value that's right, and a lender saying yes. This replaces the five steps of 29 Dec. Applying to the council is banked (below).
-  - **Step 1, Land: locked (Callum, 2 Jan 2027). Agreed, not built yet.**
+  - **Step 1, Land: locked and built (Callum, 2 Jan 2027).** How it works is under "Finding land".
     - It's a map, a search box and "Draw it myself". No examples and no key to the dots: "Hate them add slop and visual clutter and no real value". Map credits stay folded away, because the licences need them.
     - Far out, every piece of land is a blue dot. Zoom in and land a council has set aside gets **a red lit outline with a ghost village inside it**, like the front page: "a little different UI style". So the ghost says what the key used to: the council wants homes here.
     - The ghost is a layout our engine really made, worked out beforehand, never decoration. It shows the council's number and says so, "Allocated 30". **Never ours:** on a field at Blakeney the council wants 30 and we drew 84.
@@ -56,8 +56,14 @@ The flow: **land → design → snags → costs → lender pack.** See "The flow
     - **Allocated against built is evidence of what gets through** (Callum's idea). Two limits: not built doesn't mean refused, and the map counts buildings, not homes.
     - Pembrokeshire stays as dots until the council says we can use its outlines. They're on its public map, but with no licence.
     - This is the one place red and green don't mean not met and met.
-  - **Step 2, Design, opens on the council's number** where there is one, with "Most homes" one tap away. The engine can't aim for a number yet: build that first.
-  - **Agreed cuts to the other steps (31 Dec), not built yet:** one Costs screen, where tapping a line shows what's in it. Snags is one list of what to sort, who to ring and roughly how much. Plan and 3D only, no Outline or Levels. No "Council's mix" and no Ground figures on Design. The blue circles on roads show on Design only, and the red corner circles on Land only.
+  - **Step 2, Design: locked and built (Callum, 2 Jan 2027: "Yup lets go build").** Three things to settle and nothing else: how many, which homes, and where the roads go.
+    - **How many:** "Allocated 30", "Best value", "Most homes". It opens on the council's number where there is one, because the council has already said yes to that many.
+    - **Which homes:** "Built locally" or "My own". Garages are part of picking your own.
+    - **Roads:** all on the map.
+    - Cut: homes per hectare and its bar, road length, ways in, dead ends, the schedule of homes (it's in the report), ground figures, "Design it again", "Council's mix", "Homes can face the road outside", the small pictures of each design, and the "Through road", "One way in" and "Most green" choices. **The road switch is the one to put back if people miss it:** some councils won't have homes facing a main road.
+    - Plan and 3D only. The levels are still on the council's drawing.
+    - Kept: what could cost somebody money ("Expect to lose some in planning", "The council must agree the second way in").
+  - **Agreed cuts to the other steps (31 Dec), not built yet:** one Costs screen, where tapping a line shows what's in it. Snags is one list of what to sort, who to ring and roughly how much.
   - **The lender pack** gets what's been ruled out ("not in a flood zone"), because a lender wants it and a developer doesn't. The money goes on page one. Also how much is being borrowed, for how long and how it's paid back: our suggestion, Callum hasn't said no.
   - Still open: the council's planning pack, the CAD file and the bin lorry.
   - **For-sale land comes after launch:** there's no free feed, so it needs a partner.
@@ -78,7 +84,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - Homes are coloured like roof tiles, light to dark by size. Bungalows are slate.
 - One typeface: Mona Sans, with its wide cut for headlines and headline figures. Never its fixed-width digits (`tabular-nums`): they have a slashed nought and look typed. No capitals for labels, no arrows on buttons, no floating rounded cards.
 - Mid-drag the figures may be rough but never misleading: a first guess that will move a lot isn't shown as a number.
-- Five tabs: Site, Design, Planning, Costs, Report. The homes, the land value and the rules stay in the same corner whichever is open.
+- Five tabs: Land, Design, Planning, Costs, Report (the last three become Snags, Costs and Lender pack when they're built). The homes, the land value and the rules stay in the same corner whichever is open. On a phone the sheet is never taller than what's in it.
 - Plain words on every screen: no planning or finance jargon without saying what it means.
 - **Panel beside the map or sheet over it** is one rule in two places: `beside:`, `below:` and `short:` (a phone on its side) in `globals.css`, and the same in `src/ui/beside.ts` for code. Change both together, and never use `innerWidth`: somebody with large text set in their browser gets a different answer from the styles. Text at twice the size has to wrap, not be cut: `test:screens` checks.
 - `src/workspace/useSite.ts` holds the site and every change to it. Panels only show it. Prices reprice the layout on screen; they never design it again.
@@ -119,12 +125,18 @@ Under "Depends on the site" on the Planning tab, and never on the Design tab. `s
 - It found that a road ending in a short side road isn't somewhere to turn (28 Dec): it's a bend, and the lorry got stuck.
 
 ## Finding land
-Step 1 of the flow. The map opens on England and Wales with every piece of land there is to choose from as a dot. Closer in they're outlines. Tap one, and one button turns it into a site.
+Step 1 of the flow: a map, a search box and "Draw it myself". It opens on England and Wales with every piece of land there is to choose from as a blue dot. Closer in, land set aside is a red lit outline with a village in it. Tap one and it lights up, and one button turns it into a site.
 - **Four kinds** (`src/lib/find/land.ts`, drawn by `src/map/findLayer.ts`, tapped through `useFind.ts`):
   - **Set aside by a council:** 2,874 pieces from 21 plans. London's boroughs are most of it, and London's map doesn't say what each is for, so the app says that.
   - **Listed by a council that hasn't released the edges:** Pembrokeshire's 55 sites, 2,473 homes by 2033 (`scripts/land/pembrokeshire.json`). Each is a pin with its homes, size, how far along it is and whether it's publicly owned.
   - **England's brownfield registers:** 8,507 sites with no permission yet. The ones with permission are left out: most have been built. A register gives a spot and not an outline, so the edge comes from the Land Registry.
   - **Anything else:** the edge of the registered title under the tap (`/api/titles`). Our own copy in Wales, Planning Data in England.
+- **The village is our engine's own design for the council's number of homes,** worked out beforehand and never decoration (`scripts/ghosts.mts`, drawn by `src/map/litLand.ts`, files in `public/ghosts`). It comes in off a real road. The label is the council's number, never ours. What gets looked up once somebody takes the land (flooding, slopes) isn't in it, so their design can differ.
+  - Where the plan gives no number the village has what homes there usually come to, and no label. Over 12 ha there's only the outline. London's map doesn't say what its land is for, so London gets outlines and no villages.
+  - A plan that isn't adopted hasn't allocated anything yet, so it's a dashed line and "Draft plan".
+- **Land that's already built is green, with its real buildings, and isn't offered** (`scripts/land-seen.py`). 168 of the 901 pieces outside London on 2 January 2027. It goes by how many house-sized buildings stand there and how far they spread, from Ordnance Survey's open map. Checked by eye on 24: all 18 it called built were estates, and it missed one big one, since put right. It can miss flats and anything finished since the map came out.
+  - It counts buildings, not homes, and doesn't know when they were built. So the card says "Homes already stand here", and nothing more.
+  - **This is the one place red and green don't mean not met and met.**
 - **Nobody publishes one map of what's set aside.** `scripts/land/plans.json` lists each council that gives out its outlines. **Only ones whose licence says it's open go in.** Many more are on public map servers with no licence on them: ask those councils, don't take them. The app says no blue doesn't mean none.
   - **Pembrokeshire County's outlines aren't in it, but its sites are (Callum, 30 Dec 2026: "how accurate is the overall of you missed Pembs which we have the most data for?").** Its map has no open licence, so we took the facts written in its plan papers (October 2026 update) and placed each pin ourselves from the words and Ordnance Survey's open names. **Never trace its outlines.** We've drafted an email asking for them.
   - The plan is still a draft and the notes go stale: read the council's next update and change the file. The pins were checked by hand against the council's site plans, so they're the right field, but a pin says nothing about the edge.
@@ -134,6 +146,7 @@ Step 1 of the flow. The map opens on England and Wales with every piece of land 
 - **The council's number of homes is shown beside ours** where it's known, on land that's all of what was set aside. Tested blind on 150 pieces: our count is 22% out, no better than 30 homes a hectare (`test-sites/COUNCIL-NUMBERS-TEST.md`). So never present our count as what a council will accept.
 - 110 real outlines went through the design and the checker with no failures.
 - **Where we don't have a council's plan the card says so** (`whosePlan`). We have 51 of 318, London's 33 included. The panel used to say that too: cut, because the card says it about the land you tapped. A national park has its own plan, whichever council it's in. Greater Manchester's is its biggest sites only, so it doesn't count.
+- Then `scripts/land-seen.py` and `scripts/ghosts.mts`, in that order, every time the land files change and when Ordnance Survey's open map comes out (April and October). About half an hour, mostly the villages.
 - To refresh: `scripts/land-to-find.py`, or `scripts/land-to-find.py lists` after changing a council's list, which downloads nothing. `npm run test:find` checks the files.
 
 ## Our own copies of maps
@@ -194,11 +207,12 @@ Callum, 30 Dec 2026: "want something more modern like a actual Google maps style
 ## How the engine works
 `src/engine/generateLayout.ts` is the way in. Read its header first.
 - `designer.ts` tries thousands of complete road patterns, fills each with homes and keeps improving the best. It must never go back to growing one road network step by step: that failed (`claude/network-generator-topology`). Half the time goes on wide, cheap guesses (`estimate.ts` paints squares instead of placing homes), the rest on filling the promising ones roughly. Only what's offered is worked out in full (`finishRoads`).
-- **Layouts are scored on homes in the mix less what the roads cost** (as a share of a home). So the first design offered is "Best value"; "Most homes" and "Most green" are offered beside it only when they really differ. The score uses a fixed road cost, so changing a price never redraws a site.
+- **Layouts are scored on homes in the mix less what the roads cost** (as a share of a home). So the first design offered is "Best value"; "Most homes" is offered beside it only when it really differs. The score uses a fixed road cost, so changing a price never redraws a site.
 - `userRoads.ts` fills any set of roads with homes. Designed and hand-dragged roads go through exactly the same code.
 - `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
 - **Bungalows stand together (Callum, 26 Dec):** "you have all your bungalows together, then your semis and maybe some detached in with them". Lost among two-storey homes they're overlooked on every side, and real schemes don't do it: at Meads the whole southern edge is bungalows, beside the neighbours' houses. `userRoads.ts` counts how many the mix comes to, puts them in first as a group, then fills round them. Up to four corners are tried: quiet dead ends, then by the entrance. The checker fails any bungalow with no other near it. It costs no homes: level on the same roads over ten runs.
 - `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
+- **It can aim for a number of homes** (`aim`, 2 Jan 2027): more than that count for nothing, so it finds the least road that gets there. Plots left over go to the green. Where fewer fit, as many as do. Once the roads are somebody's own the same number of plots stays spare, so a nudge never adds homes and a longer road does. Tested with a random number on 400 random shapes, 0 checker failures.
 - **Homes may face the road that's already there**, and need no new road. Before this, a strip along a road got a road and one home. There's a switch, because some councils won't have it.
   - **Only where a real road runs against the red line (24 Dec).** Callum's own site had four homes with front doors onto a field, because the app took a road for granted along the whole side the entrance is on. `besideRoad.ts` finds the stretches from Ordnance Survey's road shapes (`/api/roads`): kerb within 5m, at least 15m long, and not where the road carries on into the site. Where we can't see the roads, no home faces outwards unless the user says there's one.
   - The same lookup suggests where the way in goes, and warns when it stops short of a road.
@@ -214,7 +228,7 @@ Callum, 30 Dec 2026: "want something more modern like a actual Google maps style
 - **Why:** Beaconing Fields was approved with two ways in and a road through, and Slade Lane's turning bays are 13 m stubs. England's national policy asks for streets that join up (NPPF 2026, TR4), and Surrey only takes a cul-de-sac where nothing else works.
 - A side road's far end can run into another road (`SideRoad.joins`). It's worked out from that road, so it follows when that road is dragged. Two roads can't each depend on the other (`dependsOn`).
 - `designer.ts` starts from rings as well as straight roads and combs, joins up the dead ends of the best designs, and each dead end after the first costs two homes in the score. Our choice. The first is free: a small site is often one short street. `streetsThatStop` counts them back to the last real junction, because the search learnt to dodge the cost with stubs.
-- **A second way in** goes where a real road runs along the red line, at least 60 m from the first (Worcestershire's figure), and only counts if you can drive through. The best design with one and the best without are both offered: "Through road" beside "Best value", or "One way in". The highways officer has to agree it, and the Design tab says so.
+- **A second way in** goes where a real road runs along the red line, at least 60 m from the first (Worcestershire's figure), and only counts if you can drive through. The highways officer has to agree it, and the Design tab says so.
 - **Turning bays** (`turningBay.ts`) are a stub 12 m from the middle of the road, 12 to 20 m back from its end: the smallest an 11.2 m lorry turns in with three moves. The bay goes far enough back that a home still fits beyond it.
 - Two ways in with no way between them isn't a design (`isSplit`): the search never keeps one.
 - Where no new road earns its cost, homes face the road outside, and the design with a road is offered beside it as "Most homes".

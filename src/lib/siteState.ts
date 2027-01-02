@@ -52,6 +52,12 @@ export interface SiteState {
   sideRoads: SideRoad[];
   /** Where the road from a second way in starts, when one of those roads has one. Added in v15. */
   secondEntrance: BNGPoint | null;
+  /**
+   * How many homes to aim for. null = what the council set this land aside for, where its plan says. "off" = whatever
+   * is worth most, or whatever fits. A number comes with roads that were designed for it, with how many more would fit on
+   * them (EngineInputs.aim). Added in v16: before that nothing aimed for a number, so every older link is "off".
+   */
+  aim: { homes: number; spare: number } | "off" | null;
 }
 
 /** null = our own figure. The other rates were added in v13, and the levy in v14. */
@@ -235,6 +241,9 @@ function packSiteState(state: SiteState): number[] {
   out.push(...(second ? [1, ...[0, 1].map((k) => round10(second[k]) - round10(state.boundary[0][k]))] : [0]));
   const joined = state.roadEnd ? state.sideRoads.flatMap((r, i) => (r.joins ? [[i, r.joins.road, Math.round(r.joins.at * 1000)]] : [])) : [];
   out.push(joined.length, ...joined.flat());
+
+  // v16: how many homes it aims for, as [0 the council's, 1 no number, 2 this many], then for 2 the number and how many more would fit.
+  out.push(...(state.aim === null ? [0] : state.aim === "off" ? [1] : [2, state.aim.homes, state.aim.spare]));
 
   return out;
 }
@@ -444,6 +453,17 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
   }
   if (!secondEntrance && sideRoads.some((r) => r.from === SECOND_ENTRANCE)) return null;
 
+  let aim: SiteState["aim"] = "off";
+  // Nothing left = an older auto-save.
+  if (formatVersion >= 16 && rest[cursor] !== undefined) {
+    const kind = rest[cursor++];
+    if (kind === 0) aim = null;
+    else if (kind === 2) {
+      aim = { homes: rest[cursor++], spare: rest[cursor++] };
+      if (!(aim.homes >= 1) || !(aim.spare >= 0)) return null;
+    } else if (kind !== 1) return null;
+  }
+
   return {
     boundary,
     entrance,
@@ -460,6 +480,7 @@ function unpackSiteState(nums: number[], formatVersion: number): SiteState | nul
     roadBend,
     sideRoads,
     secondEntrance,
+    aim,
   };
 }
 
@@ -506,8 +527,9 @@ function base64UrlDecode(s: string): string {
 // 13 = every other rate in the appraisal, appended last.
 // 14 = the Community Infrastructure Levy, appended last.
 // 15 = a second way in, and roads that join others at their far end, appended last.
+// 16 = the number of homes it aims for, appended last. Every older link has none.
 const VERSION_SENTINEL = -1;
-export const HASH_FORMAT_VERSION = 15;
+export const HASH_FORMAT_VERSION = 16;
 
 /** Encodes state into a URL hash fragment value (no leading "#"). Never throws — a malformed/empty state just encodes to a tiny, harmless string. */
 export function encodeSiteStateToHash(state: SiteState): string {

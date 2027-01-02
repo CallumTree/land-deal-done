@@ -40,11 +40,13 @@ export const FULL_LOOK: Effort = { looks: [{ looks: 1500, ms: 2500 }, { looks: 3
 export const ADDING: Effort = { looks: [{ looks: 2000, ms: 2500 }], polish: { looks: 600, ms: 800 } };
 /** How many of the best to polish. */
 const POLISHED = 10;
+/** How many of those to work out in full, home by home. */
+const WORKED_OUT = 3;
 /** Shown before the end only if it's this much better than what's on screen. Any less and the drawing never sits still. */
 const MUCH_BETTER = 0.06;
 
 export async function findDesign(crew: Crew, start: RoadPlan | null, onBetter: (o: EngineOutput) => void, { looks, polish } = FULL_LOOK): Promise<EngineOutput> {
-  const known = new Map<string, { plan: RoadPlan; value: number }>();
+  const known = new Map<string, Scouted[number]>();
   const valueOf = (plan: RoadPlan | null) => (plan && known.get(JSON.stringify(plan))?.value) ?? -Infinity;
   const best = () => [...known.values()].sort((a, b) => b.value - a.value);
   const everyone = async (send: (nth: number) => Promise<Scouted>) => {
@@ -75,16 +77,13 @@ export async function findDesign(crew: Crew, start: RoadPlan | null, onBetter: (
       show(crew.fill(first.plan));
     }
   }
-  // The other number of ways in is offered too, so it gets polished as well, however far behind it is.
-  const ranked = best().map((l) => l.plan);
-  const found = [...new Set([...ranked.slice(0, POLISHED), ...ranked.filter((plan) => !plan.secondEntrance !== !ranked[0].secondEntrance).slice(0, 2)])];
+  const found = best().slice(0, POLISHED).map((l) => l.plan);
   if (found.length > 0) await everyone((nth) => crew.polish(nth, polish, found));
   if (busy) await busy;
 
-  // Worth offering: the best two, the best two with the other number of ways in, and what's on screen, which stays unless one is clearly better.
-  const [first, ...rest] = best();
-  const others = rest.filter((l) => !l.plan.secondEntrance !== !first.plan.secondEntrance);
-  const plans = new Map([first?.plan, rest[0]?.plan, others[0]?.plan, others[1]?.plan, onScreen].flatMap((plan) => (plan ? [[JSON.stringify(plan), plan]] : [])));
+  // Worth working out: the best few, the one with most homes, and what's on screen, which stays unless one is clearly better.
+  const most = best().reduce<Scouted[number] | null>((a, b) => (b.homes > (a?.homes ?? 0) ? b : a), null);
+  const plans = new Map([...best().slice(0, WORKED_OUT).map((l) => l.plan), most?.plan, onScreen].flatMap((plan) => (plan ? [[JSON.stringify(plan), plan]] : [])));
   const worked = await Promise.all((plans.size > 0 ? [...plans.values()] : [null]).map((plan) => crew.finish(plan, "anyone")));
   const stays = onScreen && worked[[...plans.keys()].indexOf(JSON.stringify(onScreen))];
   return together(worked, stays ?? undefined);
@@ -111,6 +110,6 @@ export function together(outputs: EngineOutput[], stay?: EngineOutput): EngineOu
   }
   const each = new Map<string, DesignOption & { output: EngineOutput }>();
   for (const output of outputs) if (output.plan && output.options) each.set(JSON.stringify(output.plan), { ...output.options[0], output });
-  const options = offered([...each.values()], stay?.plan ? each.get(JSON.stringify(stay.plan)) : undefined, (d) => !!d.plan?.secondEntrance);
+  const options = offered([...each.values()], stay?.plan ? each.get(JSON.stringify(stay.plan)) : undefined);
   return { ...options[0].output, options: options.map(({ label, homes, offMix, score, roadM, openPercent, plan }) => ({ label, homes, offMix, score, roadM, openPercent, plan })) };
 }

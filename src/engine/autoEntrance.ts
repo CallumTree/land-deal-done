@@ -19,6 +19,16 @@ const MOST_PLACES = 16;
 const GLANCE = { tries: 30, timeBudgetMs: 40 };
 const LOOK = { tries: 200, timeBudgetMs: 180 };
 const LOOK_AT = 3;
+/** Places this close are the same way in, a few steps along. */
+const SAME_M = 25;
+/**
+ * Fewer homes a hectare than this, and a glance has probably missed the way
+ * in: land that only meets a road at the end of a long strip takes more
+ * finding. Found 2 January 2027 on a field in Blakeney that got 3 homes where
+ * 80 fit.
+ */
+const TOO_FEW_PER_HA = 12;
+const LOOK_HARD = { tries: 1200, timeBudgetMs: 900 };
 
 /** Midpoint-biased candidate points spread along every edge at ~CANDIDATE_SPACING_M, evenly subsampled down to `maxCandidates` if the boundary's edges would naturally produce more than that. */
 function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoint[] {
@@ -41,8 +51,11 @@ function candidateEntrances(boundary: BNGPolygon, maxCandidates: number): BNGPoi
 
 const spread = (places: BNGPoint[], most: number): BNGPoint[] => (places.length <= most ? places : Array.from({ length: most }, (_, i) => places[Math.floor((i * places.length) / most)]));
 
-/** `places`: where a road meets the site (lib/roads/besideRoad.ts). None = look all round. */
-export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[] = []): EntranceSuggestion {
+/**
+ * `places`: where a road meets the site (lib/roads/besideRoad.ts). None = look all round.
+ * `nearly`: where one comes close, nearest first, for when next to nothing fits from any of those.
+ */
+export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, places: BNGPoint[] = [], nearly: BNGPoint[] = []): EntranceSuggestion {
   const design = (entrance: BNGPoint, effort: typeof GLANCE): EntranceSuggestion | null => {
     try {
       return { entrance, output: generateLayout(boundary, entrance, { ...inputs, quality: "draft", effort }) };
@@ -53,7 +66,24 @@ export function suggestEntrance(boundary: BNGPolygon, inputs: EngineInputs, plac
   const worth = ({ output }: EntranceSuggestion) => (output.metrics.totalUnits > 0 ? (output.score ?? 0) : -1);
   const ranked = (list: (EntranceSuggestion | null)[]) => list.filter((s) => s !== null).sort((a, b) => worth(b) - worth(a));
   const all = ranked((places.length > 0 ? spread(places, MOST_PLACES) : candidateEntrances(boundary, MOST_PLACES)).map((p) => design(p, GLANCE)));
-  const best = ranked([...all.slice(0, LOOK_AT).map((s) => design(s.entrance, LOOK)), ...all.slice(0, LOOK_AT)])[0];
+  /** The best of each, no two of them the same way in. */
+  const apart = all.reduce<EntranceSuggestion[]>((kept, s) => (kept.every((k) => geo.length(geo.sub(k.entrance, s.entrance)) > SAME_M) ? [...kept, s] : kept), []).slice(0, LOOK_AT);
+  // Where a few metres either way is all there is to choose, look at the nearest ones to the best instead.
+  const closer = [...apart, ...all.filter((s) => !apart.includes(s))].slice(0, LOOK_AT);
+  let [best] = ranked([...closer.map((s) => design(s.entrance, LOOK)), ...closer]);
+  const plenty = Math.min((geo.area(boundary) / 10_000) * TOO_FEW_PER_HA, inputs.aim?.homes ?? Infinity);
+  if (best && best.output.metrics.totalUnits < plenty) [best] = ranked([...apart.map((s) => design(s.entrance, LOOK_HARD)), best]);
+  // Next to nothing from anywhere a road reaches: there's a strip of somebody else's land to buy or cross. Design it as if they
+  // had, and the app says how far short of a road the way in is.
+  const homes = best?.output.metrics.totalUnits ?? 0;
+  if (places.length > 0 && homes < plenty / 3) {
+    const near = nearly.flatMap((p) => design(p, LOOK) ?? []);
+    const most = Math.max(...near.map((s) => s.output.metrics.totalUnits), 0);
+    // The shortest strip that gets most of what any of them would.
+    const shortest = near.find((s) => s.output.metrics.totalUnits >= most * 0.7);
+    const other = most > homes * 3 ? shortest! : suggestEntrance(boundary, inputs);
+    if (other.output.metrics.totalUnits > homes * 3) return other;
+  }
   if (best) return best;
   // A shape nothing works on: the middle of the first edge, so there is always something to drag.
   const ring = geo.stripClosingDuplicate(boundary);

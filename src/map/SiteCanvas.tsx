@@ -16,10 +16,9 @@ import { lessMotion } from "@/ui/motion";
 import { createAnswerLayer, type Answer, type AnswerLayer } from "./answerLayer";
 import { arrivalOf } from "./drawing/arrival";
 import { drawSite } from "./drawing/siteDrawing";
-import { styleFor, type Look } from "./drawing/styles";
+import { styleFor } from "./drawing/styles";
 import { OsMapBasemap } from "./OsMapBasemap";
-import type { GroundPicture } from "./groundPicture";
-import { LEVELS_INK, mapPalette } from "./palette";
+import { mapPalette } from "./palette";
 import { createPlanLayer, type PlanLayer } from "./planLayer";
 
 type OlMap = import("ol/Map").default;
@@ -119,8 +118,6 @@ interface SiteCanvasProps {
   zones: MapZone[];
   floodZones: MapFloodZone[];
   pipes: Pipe[];
-  /** Set to show the ground: contours, floors, slopes and walls. */
-  ground: GroundPicture | null;
   onBoundaryChange: (boundary: BNGPolygon) => void;
   /** The entrance was dragged; already on the edge of the site. */
   onEntranceChange: (entrance: BNGPoint) => void;
@@ -155,9 +152,8 @@ interface SiteCanvasProps {
   tightPlotIds: ReadonlySet<string>;
   theme: "light" | "dark";
   /** In colour, or in black and white like a planning drawing. */
-  look: Look;
-  /** The site's shape is being worked on, so its corners stand out. */
-  shape: boolean;
+  /** What's there to take hold of: the land's corners, the roads, or nothing. The way in is part of both. */
+  grab: "land" | "roads" | null;
   /** Land is being looked for, and a press on the map picks it. */
   finding: boolean;
   onMap: (map: OlMap | null) => void;
@@ -200,6 +196,9 @@ function shownHandles(roads: HandRoads, resolution: number): { handle: RoadHandl
     ];
   });
 }
+
+/** While the land is being worked on, only where the roads come in. */
+const toGrab = (roads: HandRoads, resolution: number, grab: "land" | "roads") => shownHandles(roads, resolution).filter(({ handle }) => grab === "roads" || isWayIn(roads, handle));
 const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? roads.bend! : roads.sideRoads[road - 1].bend!);
 
 
@@ -207,7 +206,7 @@ const bendPoint = (roads: HandRoads, road: number): BNGPoint => (road === 0 ? ro
 let hasArrived = false;
 
 export function SiteCanvas(props: SiteCanvasProps) {
-  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer, view, padding, openingPadding, finding, onMap } = props;
+  const { boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, grab, answer, view, padding, openingPadding, finding, onMap } = props;
   const [map, setMap] = useState<OlMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
   // While a drag is on, the drawing follows the finger and must not be
@@ -248,8 +247,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
         { default: Feature },
         { default: Polygon },
         { default: LineString },
-        { default: MultiLineString },
-        { default: Text },
         { default: Point },
         { default: Style },
         { default: Fill },
@@ -263,8 +260,6 @@ export function SiteCanvas(props: SiteCanvasProps) {
         import("ol/Feature"),
         import("ol/geom/Polygon"),
         import("ol/geom/LineString"),
-        import("ol/geom/MultiLineString"),
-        import("ol/style/Text"),
         import("ol/geom/Point"),
         import("ol/style/Style"),
         import("ol/style/Fill"),
@@ -390,11 +385,11 @@ export function SiteCanvas(props: SiteCanvasProps) {
       }
       /** What a press at `pixel` would take hold of, if anything. */
       function holdAt(pixel: number[]): (Exclude<Held, { kind: "new" }> & { pos: BNGPoint }) | null {
-        const { drawing, editable, entrance: e, roads, boundary: b, selectedRoad: selected } = propsRef.current;
-        if (drawing || !editable) return null;
+        const { drawing, editable, entrance: e, roads, boundary: b, selectedRoad: selected, grab } = propsRef.current;
+        if (drawing || !editable || !grab) return null;
         const resolution = map!.getView().getResolution() ?? 1;
         const options = roads
-          ? shownHandles(roads, resolution).map(({ handle, pos }) => ({ kind: "road" as const, handle, base: roads, pos }))
+          ? toGrab(roads, resolution, grab).map(({ handle, pos }) => ({ kind: "road" as const, handle, base: roads, pos }))
           : e
             ? [{ kind: "entrance" as const, pos: e }]
             : [];
@@ -404,7 +399,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           // Where two handles sit close together, the highlighted road's wins.
           .sort((p, q) => rank(p) - rank(q))[0];
         if (!nearest) return null;
-        const corner = Math.min(...b.map((p) => pxBetween(p, pixel)));
+        const corner = grab === "land" ? Math.min(...b.map((p) => pxBetween(p, pixel))) : Infinity;
         if (corner <= CORNER_HIT_PX && corner < nearest.px) return null; // a boundary corner is nearer the finger
         return nearest;
         function rank(o: { kind: string; px: number; handle?: RoadHandle }) {
@@ -524,16 +519,16 @@ export function SiteCanvas(props: SiteCanvasProps) {
       function redraw() {
         source.clear();
         rubberSource.clear();
-        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, ground: picture, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, look, shape, answer } = propsRef.current;
+        const { boundary: b, entrance: e, layout: l, rough, drawing, draft, editable, tightPlotIds: tight, zones, floodZones: floods, pipes, roads, selectedRoad: selected, addingSideRoad: adding, roadProblem: problem, theme, grab, answer } = propsRef.current;
         const c = mapPalette(theme);
         const broken = problem ? Math.max(0, l?.roads.findIndex((r) => r.broken) ?? 0) : -1;
 
-        modify?.setActive(!drawing && editable);
+        modify?.setActive(!drawing && editable && grab === "land");
         if (!isDraggingRef.current) {
           // Only when it has really changed: a corner can be held but not moved yet
           // when a better design turns up, and swapping the shape would drop it.
           const held = (boundaryEditFeature.getGeometry() as InstanceType<typeof Polygon> | undefined)?.getCoordinates()[0].slice(0, -1);
-          const canEdit = !drawing && editable && b.length >= 3;
+          const canEdit = !drawing && editable && grab === "land" && b.length >= 3;
           if (canEdit ? String(held) !== String(b) : held) boundaryEditFeature.setGeometry(canEdit ? new Polygon([closed(b)]) : undefined);
         }
 
@@ -557,7 +552,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
         const mainEnd = isDraggingRef.current && held?.kind === "road" && held.handle.road === 0 && held.handle.part === "end";
         const isLit = (i: number) => i !== broken && (i === selected || i === joining || (mainEnd && (i === 0 || (roads?.sideRoads[i - 1]?.joins?.road === 0 && roads.sideRoads[i - 1].joins!.at === 1))) || (adding && !isDraggingRef.current) || (adding && i === roads?.sideRoads.length));
         const origin = b[0] ?? [0, 0];
-        const style = styleFor(rough ? "lines" : look, theme);
+        const style = styleFor(rough ? "lines" : "colour", theme);
         if (!l || rough) hasArrived = false;
         else if (!hasArrived) {
           hasArrived = true;
@@ -599,29 +594,10 @@ export function SiteCanvas(props: SiteCanvasProps) {
         // A sewer is dashes and dots, a water main a plain line, as on a utility plan.
         for (const p of pipes) stroke(p.line, new Style({ stroke: new Stroke({ color: c.keepClear, width: 2.5, lineDash: p.kind === "sewer" ? [10, 4, 2, 4] : undefined }) }));
 
-        if (picture && !drawing && !isDraggingRef.current && !arriving && !answer) {
-          const words = (p: BNGPoint, text: string, strong: boolean, most = Infinity, rotation = 0) => {
-            const f = new Feature(new Point(p));
-            const style = new Style({ text: new Text({ text, rotation, font: `${strong ? 600 : 500} 10.5px "Mona Sans", sans-serif`, fill: new Fill({ color: strong ? LEVELS_INK.floor : LEVELS_INK.line }), stroke: new Stroke({ color: LEVELS_INK.paper, width: 3 }) }), zIndex: strong ? 5 : 4 });
-            f.setStyle((_, resolution) => (resolution <= most ? style : undefined));
-            source.addFeature(f);
-          };
-          for (const line of picture.contours) {
-            const f = new Feature(new MultiLineString(line.lines));
-            f.setStyle(new Style({ stroke: new Stroke({ color: LEVELS_INK.line, width: line.bold ? 1.5 : 0.7 }) }));
-            source.addFeature(f);
-            if (line.label) words(line.label, `${line.z} m`, false);
-          }
-          for (const w of picture.walls) stroke([w.a, w.b], new Style({ stroke: new Stroke({ color: LEVELS_INK.wall, width: Math.min(5, 1.5 + w.heightM * 1.2) }) }));
-          for (const { p, text, turn } of picture.floors) words(p, text, true, 0.3, turn);
-          for (const { p, text } of picture.slopes) words(p, text, true, 0.8);
-        }
-
         const redLine = [new Style({ stroke: new Stroke({ color: c.handleRim, width: 5 }) }), new Style({ stroke: new Stroke({ color: c.siteLine, width: 2.5 }) })];
         if (hasSite && drawing !== "boundary") paint([b], redLine);
-        // Always there to drag, but only stand out while the site itself is being worked on.
-        const corner = shape ? dot(4.5, c.handleRim, c.siteLine, 2, 1) : dot(2.5, c.handleRim, c.siteLine, 1.25, 1);
-        if (hasSite && !drawing && editable && !answer) {
+        const corner = dot(4.5, c.handleRim, c.siteLine, 2, 1);
+        if (hasSite && !drawing && editable && grab === "land" && !answer) {
           for (const p of b) {
             const f = new Feature(new Point(p));
             f.setStyle(corner);
@@ -644,7 +620,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
           });
         }
 
-        if (drawing || !editable || arriving || answer) return;
+        if (drawing || !editable || arriving || answer || !grab) return;
         const entranceDot = dot(9, c.handle, c.handleRim, 2.5, 3);
         if (e && !roads) {
           const f = new Feature(new Point(e));
@@ -654,12 +630,12 @@ export function SiteCanvas(props: SiteCanvasProps) {
         // Road handles: solid for the ways in, ringed for the other ends,
         // small for the middle. Restyled on zoom, as a short road hides some.
         if (roads && !adding) {
-          for (const { handle, pos } of shownHandles(roads, 1e-9)) {
+          for (const { handle, pos } of toGrab(roads, 1e-9, grab)) {
             const { road, part } = handle;
             const colour = road === broken ? c.fault : c.handle;
             const style = isWayIn(roads, handle) ? dot(9, colour, c.handleRim, 2.5, 3) : dot(part === "end" ? 7 : 4.5, c.handleRim, colour, part === "end" ? 3 : 2, 3);
             const f = new Feature(new Point(pos));
-            f.setStyle((_, resolution) => (shownHandles(roads, resolution).some((h) => h.handle.road === road && h.handle.part === part) ? style : undefined));
+            f.setStyle((_, resolution) => (toGrab(roads, resolution, grab).some((h) => h.handle.road === road && h.handle.part === part) ? style : undefined));
             source.addFeature(f);
           }
         }
@@ -760,7 +736,7 @@ export function SiteCanvas(props: SiteCanvasProps) {
 
   useEffect(() => {
     redrawRef.current?.();
-  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, ground, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, look, shape, answer]);
+  }, [boundary, entrance, layout, rough, drawing, draft, editable, zones, floodZones, pipes, roads, selectedRoad, addingSideRoad, roadProblem, tightPlotIds, theme, grab, answer]);
 
   useEffect(() => {
     if (!map || !view) return;
