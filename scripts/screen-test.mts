@@ -584,9 +584,10 @@ await test("the bin lorry goes round, comes back and says how many moves; a bett
   await settled(page);
   assert.equal(await page.getByText("Bin lorry").count(), 0, "the lorry is out of the way of the design");
   await page.getByRole("tab", { name: "Planning" }).click();
-  const fit = await homes(page);
   await page.getByRole("button", { name: /Bin lorry/ }).click();
   await page.getByText("The bin lorry is on its round").waitFor({ timeout: 30_000 });
+  // Read once it's going: on a slow machine a better design can still land just before.
+  const fit = await homes(page);
   assert.equal(await page.getByRole("button", { name: "Again" }).count(), 0);
   await page.getByText(/A bin lorry turns round in|A bin lorry never has to turn round/).waitFor({ timeout: 40_000 });
   assert.equal(await homes(page), fit);
