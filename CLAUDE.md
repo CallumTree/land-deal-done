@@ -9,7 +9,7 @@ Pick a piece of UK land. Arnor designs the roads, plots and homes by itself, che
 
 **The sell (Callum, 29 Dec 2026):** "we access as much data and pain points as possible and mitigate them into designs... to actually get houses built and hurdle the bureaucracy". Everything councils, the government and surveyors publish about a piece of land, turned into a layout that already deals with it.
 
-The flow: **find → design → snags → pack → apply.** See "The flow" below.
+The flow: **land → design → snags → costs → lender pack.** See "The flow" below.
 
 ## Settled with Callum, 22 to 26 Dec 2026
 - **The name is Arnor (Callum, 26 Dec 2026).** It was a codename until a trademark solicitor cleared it. He's keeping it, knowing it's a place in Tolkien's books: "if they message I'll see it as an honour and then have discussions". So it no longer holds up launch.
@@ -45,16 +45,26 @@ The flow: **find → design → snags → pack → apply.** See "The flow" below
   - **Nitrogen isn't front and centre (Callum, 29 Dec):** the design comes first and what snags it comes after. So it's a job to sort under Planning, never the line beside the headline figures. It stays top of the list there: in June 2026 it was holding up 102 schemes in Pembrokeshire. Same for phosphorus.
   - The day before, the lorry had come off the design screen: "is that really the developer's job to be thinking about". That still holds for the Design tab. Councils do ask for it: the highways officer wanted lorry drawings on Gibbas Way, and a scheme in Johnston needed a whole extra application for a turning head (24/0052/PA). It holds schemes up. We've found none it killed.
 
-- **The flow (Callum, 29 Dec):** his five steps, agreed. If a screen doesn't help one of these, it goes.
-  1. **Find.** The map opens with allocated land already outlined; draw your own if it isn't there. **For-sale land comes after launch:** there's no free feed, so it needs a partner. Built 30 Dec 2026: see "Finding land".
-  2. **Design.** Tap the land and its data loads by itself, so the design avoids it from the start. Three options at most: likely to pass, most homes, best value.
-  3. **Snags.** Each has one of three answers: **sorted** by the design, **in the costs**, or **somebody to ring**. Why: "if it becomes too overwhelming people just won't use it".
-  4. **Lender pack.** "Costs, expenses, sales = £, done, simple. Detail listed in an expansion."
-  5. **Apply.** The official form only: England's law allows no other, and Wales wants its own "or a form substantially to the like effect". We fill it in from the design; the applicant checks, signs and pays.
+- **The flow is five steps and ends at the lender pack (Callum, 31 Dec 2026):** "Workflow simplified 5 steps from creation to lender pack that's it". One tab each, nothing outside them: **Land, Design, Snags, Costs, Lender pack.** His test for everything on them: "if it doesn't create a function directly linked to an outcome it's deleted". The outcomes are homes that will get planning, a land value that's right, and a lender saying yes. This replaces the five steps of 29 Dec. Applying to the council is banked (below).
+  - **Step 1, Land: locked (Callum, 2 Jan 2027). Agreed, not built yet.**
+    - It's a map, a search box and "Draw it myself". No examples and no key to the dots: "Hate them add slop and visual clutter and no real value". Map credits stay folded away, because the licences need them.
+    - Far out, every piece of land is a blue dot. Zoom in and land a council has set aside gets **a red lit outline with a ghost village inside it**, like the front page: "a little different UI style". So the ghost says what the key used to: the council wants homes here.
+    - The ghost is a layout our engine really made, worked out beforehand, never decoration. It shows the council's number and says so, "Allocated 30". **Never ours:** on a field at Blakeney the council wants 30 and we drew 84.
+    - Tap it and it lights up, the others fade, and the card offers "Design this land".
+    - **Set-aside land that's already built gets a green outline with its real buildings,** and isn't offered. Keep it dimmer than land somebody can still go after, because green says "go" to most people. Found 31 Dec: all four pieces in Halton, near Lancaster, have buildings on them and the app still offers them.
+    - Buildings on the land don't prove it was built out: town sites often have old ones. The free Sentinel pictures (10 m a pixel) can show when a field became a building site. Nobody sees them.
+    - **Allocated against built is evidence of what gets through** (Callum's idea). Two limits: not built doesn't mean refused, and the map counts buildings, not homes.
+    - Pembrokeshire stays as dots until the council says we can use its outlines. They're on its public map, but with no licence.
+    - This is the one place red and green don't mean not met and met.
+  - **Step 2, Design, opens on the council's number** where there is one, with "Most homes" one tap away. The engine can't aim for a number yet: build that first.
+  - **Agreed cuts to the other steps (31 Dec), not built yet:** one Costs screen, where tapping a line shows what's in it. Snags is one list of what to sort, who to ring and roughly how much. Plan and 3D only, no Outline or Levels. No "Council's mix" and no Ground figures on Design. The blue circles on roads show on Design only, and the red corner circles on Land only.
+  - **The lender pack** gets what's been ruled out ("not in a flood zone"), because a lender wants it and a developer doesn't. The money goes on page one. Also how much is being borrowed, for how long and how it's paid back: our suggestion, Callum hasn't said no.
+  - Still open: the council's planning pack, the CAD file and the bin lorry.
+  - **For-sale land comes after launch:** there's no free feed, so it needs a partner.
 - **Roads always meet, and making your own is easy (Callum, 29 Dec).** He opened a link on his phone to 74 homes on two roads that didn't join: "awful design plan two roads non connected could create my own road if could easily connect them". So no design with two ways in and no way between them is ever shown, not even the first guess, unless the land is in two halves and no road could get across. And the app finishes what somebody starts. See "Roads somebody has drawn".
 - **No waffle (Callum, 30 Dec):** "a full scale ruthless waffle eradication audit there's just so much nonsense to read through, if it's no achieving anything delete especially if it information that'll pop up down the line". See "Words on screen".
-- **Satellite photos can wait (Callum, 30 Dec):** "probably not essential for launch more missions creep". What we found out is under "The map under it".
-- **Banked, and worth working towards (Callum, 29 Dec): sending applications in Wales ourselves.** "If we can eliminate pain points and be the reason planning and houses now get built would be massive for me personally." The door is open: Wales's own manual (September 2026, 7.2) says other companies may offer the service besides the Planning Portal. But Planda, which does it in England, said it would start in Wales on 12 October 2026, and its own pages disagree on whether it has. So check that first, and go through them if it's quicker. What nobody else has is the design and the evidence that go in with the form.
+- **Satellite photos to look at can wait (Callum, 30 Dec):** "probably not essential for launch more missions creep". What we found out is under "The map under it".
+- **Banked, and worth working towards (Callum, 29 Dec): filling in the council's form, and sending applications in Wales ourselves.** The official form only: England's law allows no other, and Wales wants its own "or a form substantially to the like effect". "If we can eliminate pain points and be the reason planning and houses now get built would be massive for me personally." The door is open: Wales's own manual (September 2026, 7.2) says other companies may offer the service besides the Planning Portal. But Planda, which does it in England, said it would start in Wales on 12 October 2026, and its own pages disagree on whether it has. So check that first, and go through them if it's quicker. What nobody else has is the design and the evidence that go in with the form.
 
 - **Open source worth knowing (looked 29 Dec):** [Plot](https://github.com/RobertWalterJ/plot), a street and plot designer for Toronto. Apache 2.0, so its code and ideas can be used with credit. Its best idea for us is laying streets from the edges in. The other site planners we found had no licence, or were for games.
 
