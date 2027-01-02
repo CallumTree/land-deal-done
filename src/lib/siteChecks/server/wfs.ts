@@ -2,6 +2,7 @@
 
 import polygonClipping, { type MultiPolygon, type Polygon as Ring } from "polygon-clipping";
 import type { BNGPolygon } from "@/engine/types";
+import { clipToSite } from "@/engine/clip";
 import { coverRectangles } from "@/lib/siteLayers/server/flood";
 
 export interface Feature {
@@ -52,12 +53,14 @@ export function coverOf(features: Feature[], site: BNGPolygon, roundM: number): 
   const frame: Ring = [[[w, s], [e, s], [e, n], [w, n], [w, s]]];
   const shapes = features.flatMap(({ geometry: g }) => (g?.type === "Polygon" ? [g.coordinates as Ring] : g?.type === "MultiPolygon" ? (g.coordinates as MultiPolygon) : []));
   if (shapes.length === 0) return [];
-  return coverRectangles(polygonClipping.intersection(shapes, frame)).map(([[x0, y0], , [x1, y1]]) => [
-    [x0 - roundM, y0 - roundM],
-    [x1 + roundM, y0 - roundM],
-    [x1 + roundM, y1 + roundM],
-    [x0 - roundM, y1 + roundM],
-  ]);
+  return coverRectangles(polygonClipping.intersection(shapes, frame))
+    .map(([[x0, y0], , [x1, y1]]): BNGPolygon => [
+      [x0 - roundM, y0 - roundM],
+      [x1 + roundM, y0 - roundM],
+      [x1 + roundM, y1 + roundM],
+      [x0 - roundM, y1 + roundM],
+    ])
+    .filter((r) => clipToSite([r], site)?.length !== 0); // What's only beside the site is somebody else's to keep off.
 }
 
 /** Names worth showing: no blanks, no repeats, in English where the register gives both. */

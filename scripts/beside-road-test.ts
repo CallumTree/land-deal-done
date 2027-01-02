@@ -43,6 +43,12 @@ test("a road with a field between isn't against the site", () => {
   assert.ok(waysIn.length > 0 && waysIn.every((p) => p[1] === 200000), "the way in is suggested from the nearest side");
 });
 
+test("a wide verge is still the road's, and a garden's width isn't", () => {
+  // Morston Road, Blakeney: 5.0m from the kerb to a strip that's there to bring a road in.
+  assert.ok(roadsBeside(site, [[box(-50, -13, 170, -7)]]).touches);
+  assert.ok(!roadsBeside(site, [[box(-50, -16, 170, -10)]]).touches);
+});
+
 test("a road that stops short only counts as far as it goes", () => {
   assert.deepEqual(long(roadsBeside(site, [[box(-50, -8, 40, -2)]]).streets), [40]);
 });

@@ -9,6 +9,7 @@ import { ACCOUNTS_ON } from "@/account/config";
 import { keepCopy, lastWasSaved, readSaved, readUnsaved } from "@/account/thisBrowser";
 import { getComplianceCopy } from "@/copy/labels";
 import { geo, reprice, unusedLandPercent } from "@/engine";
+import { clipToSite } from "@/engine/clip";
 import { heightAt } from "@/engine/ground";
 import { levelsOf } from "@/engine/levels";
 import { slopeOf } from "@/lib/ground/slope";
@@ -709,9 +710,9 @@ export function useSite() {
       () => [
         ...restrictions.map((z) => ({ polygon: z.polygon, bars: z.bars ?? ("everything" as const) })),
         ...pipes.flatMap((p) => clearStrips(p).map((polygon) => ({ polygon, bars: "buildings" as const, quiet: true }))),
-        ...keepOffLand(hits).map((z) => ({ polygon: z.polygon, bars: "everything" as const, quiet: true })),
+        ...keepOffLand(hits).flatMap((z) => (clipToSite([z.polygon], boundary) ?? []).map(([ring]) => ({ polygon: geo.stripClosingDuplicate(ring), bars: "everything" as const, quiet: true }))),
       ],
-      [restrictions, pipes, hits]
+      [restrictions, pipes, hits, boundary]
     ),
     removePipe: (i: number) => edit((s) => ({ ...s, pipes: s.pipes.filter((_, n) => n !== i) })),
     setFloodZone: (id: FloodZoneId, noHomes: boolean) => edit((s) => ({ ...s, floodOverrides: { ...s.floodOverrides, [id]: noHomes } })),

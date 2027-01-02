@@ -106,7 +106,7 @@ export async function createPlanLayer(zIndex: number): Promise<PlanLayer> {
       const words = labelsAt(drawing, resolution);
       if (words.length > 0) {
         const at = ctx.getTransform();
-        font ||= getComputedStyle(canvas).fontFamily || "sans-serif";
+        font ||= getComputedStyle(document.body).fontFamily;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         for (const l of words) {

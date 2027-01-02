@@ -7,10 +7,13 @@ import type { BNGPoint, BNGPolygon } from "@/engine/types";
 
 /**
  * How far from the kerb the red line can be and still count as on the road:
- * a 2m pavement and up to 3m of verge, which usually belong to the highway.
- * Any further and somebody else may own the ground between. Our own choice.
+ * a pavement and a verge, which usually belong to the highway. It was 5m, and
+ * two fields at Blakeney with 5.0 and 5.6m of verge came out as having no road.
+ * On 22 pieces of land councils have set aside (2 January 2027) the road runs
+ * up to 8m from the line, and side gardens start past 9m. "Usually" isn't
+ * always: who owns the verge is a question for the highways officer.
  */
-export const BESIDE_M = 5;
+export const BESIDE_M = 8;
 /** A road that only ends against the site (a stub left for it, say) gives a way in, not a street to face. */
 const STREET_M = 15;
 /** Road this far inside the line isn't just a line drawn over the kerb. */

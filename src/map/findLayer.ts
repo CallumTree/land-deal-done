@@ -197,7 +197,7 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         ctx.restore();
       }
 
-      font ||= getComputedStyle(canvas).fontFamily || "sans-serif";
+      font ||= getComputedStyle(document.body).fontFamily;
       ctx.font = `600 13px ${font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";

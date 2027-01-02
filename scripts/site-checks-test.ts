@@ -138,6 +138,14 @@ test("the design keeps off woodland and the 15m round it, and not off a mere nit
   for (const p of layout.plots) for (const z of land) assert.ok(!geo.convexPolygonsOverlap(p.plotBng, z.polygon), `${p.id} is in the wood's margin`);
 });
 
+test("a wood beside the land isn't hatched or kept off where it doesn't reach", () => {
+  // In the corner of the box round an L-shaped field, a long way from the field itself.
+  const field: BNGPolygon = [[1000, 1000], [1200, 1000], [1200, 1040], [1040, 1040], [1040, 1200], [1000, 1200]];
+  const wood = (x: number) => ({ properties: {}, geometry: { type: "Polygon", coordinates: [[[x, 1150], [x + 30, 1150], [x + 30, 1190], [x, 1190], [x, 1150]]] } });
+  assert.deepEqual(coverOf([wood(1150)], field, 15), []);
+  assert.ok(coverOf([wood(1050)], field, 15).length > 0, "the 15m round it still counts");
+});
+
 const PIPE: Pipe = { kind: "sewer", line: [[1000, 1030], [1060, 1034], [1100, 1070]] };
 test("the strip along a pipe reaches the whole distance each side, bends included", () => {
   const strips = clearStrips(PIPE);
