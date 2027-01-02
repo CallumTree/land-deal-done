@@ -91,7 +91,7 @@ A planning drawing lit up at night: black, hairlines, one white button for the m
 - `npm run build && npm run test:screens` drives the real app in Chrome, printed pages included. Run it after any change to a screen.
 
 ## Words on screen
-Audited 30 Dec 2026 at phone size on Llangwm, and cut again on 31 Dec on Fern Rise with three things found on the land: finding land is now 32 words, Site 38, Design 113, Planning 105, Costs 41 and Report 27.
+At phone size on Fern Rise with three things found on the land, 2 Jan 2027: finding land is 5 words, Land 38, Design 11, Planning 105, Costs 41 and Report 27. Before the first audit, on 30 Dec, those six came to 738 on a real site.
 - **A line stays only if it's a figure, a control, or something to act on right there.** What turns up later in the flow goes from the earlier screen. **No sentence under a heading, the front page and the report included (Callum, 31 Dec):** if a heading needs one, change the heading.
 - Said once. The headline has the count, so Design doesn't repeat it. Credits the licences ask for are folded under "Map credits".
 - **Never cut to save words:** a warning that stops somebody losing money, or "couldn't check". Make them shorter instead.
@@ -212,6 +212,8 @@ Callum, 30 Dec 2026: "want something more modern like a actual Google maps style
 - `mixPlan.ts` holds the mix: a type can only be built while it is due its share, and homes over their share count for nothing when layouts are compared. Never compare layouts on raw home count: small terraces win and the mix drifts.
 - **Bungalows stand together (Callum, 26 Dec):** "you have all your bungalows together, then your semis and maybe some detached in with them". Lost among two-storey homes they're overlooked on every side, and real schemes don't do it: at Meads the whole southern edge is bungalows, beside the neighbours' houses. `userRoads.ts` counts how many the mix comes to, puts them in first as a group, then fills round them. Up to four corners are tried: quiet dead ends, then by the entrance. The checker fails any bungalow with no other near it. It costs no homes: level on the same roads over ten runs.
 - `openSpace.ts` leaves enough land open, with one proper green on a street from 10 homes up.
+- **Road ideas are checked on the grid they'll be saved on** (2 Jan 2027). They used to be checked before. On one field every early favourite only just fitted, failed once it was moved onto the grid, and a slow phone was left with 9 homes facing the road where 130 fit. It was live, and only happened where there was a second place to come in.
+- **Where a road only reaches the land at the end of a long strip,** the first glance at each way in found nothing and the app settled for 3 homes on a field that takes 80. It now looks harder when next to nothing fits. If nothing does from any real road, it designs from the nearest point to one and says how far short it is, because that's a strip of somebody else's land to buy.
 - **It can aim for a number of homes** (`aim`, 2 Jan 2027): more than that count for nothing, so it finds the least road that gets there. Plots left over go to the green. Where fewer fit, as many as do. Once the roads are somebody's own the same number of plots stays spare, so a nudge never adds homes and a longer road does. Tested with a random number on 400 random shapes, 0 checker failures.
 - **Homes may face the road that's already there**, and need no new road. Before this, a strip along a road got a road and one home. There's a switch, because some councils won't have it.
   - **Only where a real road runs against the red line (24 Dec).** Callum's own site had four homes with front doors onto a field, because the app took a road for granted along the whole side the entrance is on. `besideRoad.ts` finds the stretches from Ordnance Survey's road shapes (`/api/roads`): kerb within 5m, at least 15m long, and not where the road carries on into the site. Where we can't see the roads, no home faces outwards unless the user says there's one.
@@ -326,18 +328,18 @@ Callum, 30 Dec 2026: "want something more modern like a actual Google maps style
 **The independent checker (`scripts/invariants*.ts`) defines "correct"** and must stay at 0 failures. It works only from finished shapes and must not share road, plot or open space code with the engine.
 
 ## Scorecard
-Run 29 Dec 2026 with roads that join up, 0 checker failures. Beaconing Fields was run again that evening, once its two ways in had to meet (council mix 148 before; its likely scheme is from before). "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
+Council mix run 2 Jan 2027, once road ideas were checked on the grid they're saved on: level overall, each site a few up or down. Likely scheme and same mix are from 29 Dec 2026. 0 checker failures in either. "Council mix" is the council's mix of homes, which fits the most. "Same mix" is the real scheme's own mix on its own land, the only fair test of the layout (`npm run report:own-mix`). `npm run test:scorecard`, or `npx tsx scripts/draw-layouts.ts` to see the layouts.
 
 | Scheme | Site | Real | Council mix | Likely scheme | Same mix | Reading |
 |---|---|---|---|---|---|---|
-| Pond Bridge | 4.55 ha | 123 | 151 | 131 | not known | |
-| Slade Lane | 4.23 ha | 105 | 143 | 125 | 127 | 10 flats also stand on the real site |
+| Pond Bridge | 4.55 ha | 123 | 157 | 131 | not known | |
+| Slade Lane | 4.23 ha | 105 | 133 | 125 | 127 | 10 flats also stand on the real site |
 | Sageston | 0.65 ha | 12 | 19 | 17 | not known | |
 | Fern Rise | 0.51 ha | 9 | 19 | 16 | 8 | All bungalows, as approved |
 | Gibbas Way | 2.70 ha | 50 | 91 | 80 | not known | Audit before believing it |
-| **Beaconing Fields (blind)** | 4.08 ha | 81 | 141 | 130 | 83 | **Failed the blind test** (112, 38% over). Same mix is with garages |
-| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 63 | 60 | 55 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
-| Meads | 2.93 ha | 59 | 93 | not run | not known | Not comparable: the real scheme includes 30 flats |
+| **Beaconing Fields (blind)** | 4.08 ha | 81 | 146 | 130 | 83 | **Failed the blind test** (112, 38% over). Same mix is with garages |
+| **Nant y Dderwen (blind)** | 2.04 ha | 39 | 69 | 60 | 55 | **Failed the blind test** (58, 49% over). 8 flats and trees also take land on the real site |
+| Meads | 2.93 ha | 59 | 89 | not run | not known | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
 - **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +2%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 7 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.

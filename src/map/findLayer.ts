@@ -5,6 +5,7 @@
 // to use.
 
 import type Layer from "ol/layer/Layer";
+import * as geo from "@/engine/geometry";
 import type { BNGPoint, BNGPolygon } from "@/engine/types";
 import { allocated, everyDot, homesSaid, inFigures, insideOf, landIn, setAsideAt, type Brownfield, type Inside, type Listed, type SetAside, type Square } from "@/lib/find/land";
 import { pathOf } from "./answerLayer";
@@ -45,6 +46,25 @@ const middleOf = (ring: BNGPolygon): BNGPoint => {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 };
 
+/** Where its name goes: under the widest part, off what's drawn inside. */
+function underneath(ring: BNGPolygon): BNGPoint {
+  const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+  const [w, s, e, n] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  let [heart, room] = [middleOf(ring), -1];
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) {
+    const p: BNGPoint = [w + ((i + 0.5) * (e - w)) / 12, s + ((j + 0.5) * (n - s)) / 12];
+    if (!geo.pointInPolygon(p, ring)) continue;
+    const r = Math.min(...ring.map((a, k) => geo.distancePointToSegment(p, a, ring[(k + 1) % ring.length])));
+    if (r > room) [heart, room] = [p, r];
+  }
+  let y = heart[1];
+  ring.forEach((a, k) => {
+    const b = ring[(k + 1) % ring.length];
+    if (a[0] > heart[0] !== b[0] > heart[0]) y = Math.min(y, a[1] + ((heart[0] - a[0]) * (b[1] - a[1])) / (b[0] - a[0]));
+  });
+  return [heart[0], y];
+}
+
 export async function createFindLayer(zIndex: number): Promise<FindLayer> {
   const { default: Layer } = await import("ol/layer/Layer");
   const box = document.createElement("div");
@@ -65,7 +85,7 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
   let c: MapPalette | null = null;
   let isDark = true;
   /** Worked out once for each piece: it's asked for on every frame. */
-  const sizes = new Map<number, { width: number; middle: BNGPoint }>();
+  const sizes = new Map<number, { width: number; middle: BNGPoint; under?: BNGPoint }>();
   const sizeOf = (a: SetAside) => {
     let s = sizes.get(a.id);
     if (!s) sizes.set(a.id, (s = { width: widthOf(a.rings[0]), middle: middleOf(a.rings[0]) }));
@@ -141,7 +161,10 @@ export async function createFindLayer(zIndex: number): Promise<FindLayer> {
         lit.draw(ctx, a, { resolution, dark: isDark, as: isPicked ? "picked" : picked ? "faded" : null, inside: insides.get(a.id) });
         ctx.restore();
         // The council's number, never ours.
-        if (wide > 64 && a.homes !== null && a.pieces === 1 && (!picked || isPicked)) words.push({ text: a.built ? "Built" : `${allocated(a.plan)} ${inFigures(a.homes)}`, at: [px, py] });
+        if (wide > 64 && a.homes !== null && a.pieces === 1 && (!picked || isPicked)) {
+          const under = (sizeOf(a).under ??= underneath(a.rings[0]));
+          words.push({ text: a.built ? "Built" : `${allocated(a.plan)} ${inFigures(a.homes)}`, at: [x(under[0]), y(under[1]) + 15] });
+        }
       }
       ctx.strokeStyle = c.handle;
       for (const b of land.brown) {

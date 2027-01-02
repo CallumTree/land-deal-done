@@ -101,56 +101,72 @@ export function followRoads(
   function rebuild(turningLater: boolean): Roads | null {
     let roads: Roads | null = null;
     for (const how of ADJUST) {
-      const main: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [], ...(second && { second }) };
-      if (fits(main, turningLater)) {
-        roads = main;
+      const tried: Roads = { ...carry(oldPaths[0], was.bend, now.entrance, true, how), sideRoads: [], ...(second && { second }) };
+      if (fits(tried, turningLater)) {
+        roads = tried;
         break;
       }
     }
     if (!roads) return null;
 
-    /** Old road number to new, for side roads that leave side roads. */
-    const index = new Map([[0, 0], [SECOND_ENTRANCE, SECOND_ENTRANCE]]);
-    for (let i = 0; i < was.sideRoads.length; i++) {
-      const old = was.sideRoads[i];
-      const from = index.get(old.from);
-      if (from === undefined || (from === SECOND_ENTRANCE && !second)) continue;
-      const laid: BNGPoint[][] = layRoads(now.entrance, roads.end, roads.bend, roads.sideRoads, second);
-      const parent = laid[Math.max(0, from)];
+    const main = roads;
+    /** The side roads kept so far, by where they were in the list. They call each other by their old numbers until they're all in. */
+    const kept = new Map<number, SideRoad>();
+    const isThere = (road: number) => road <= 0 || kept.has(road);
+    /** The same roads in their old order, numbered as they now are. */
+    const together = (): Roads => {
+      const order = [...kept.keys()].sort((a, b) => a - b);
+      const number = (road: number) => (road <= 0 ? road : order.indexOf(road) + 1);
+      return {
+        ...main,
+        sideRoads: order.map((i) => {
+          const { joins, ...road } = kept.get(i)!;
+          return { ...road, from: number(road.from), ...(joins && { joins: { ...joins, road: number(joins.road) } }) };
+        }),
+      };
+    };
+    const add = (i: number, road: SideRoad): boolean => {
+      kept.set(i, road);
+      if (fits(together(), turningLater)) return true;
+      kept.delete(i);
+      return false;
+    };
+    const place = (i: number) => {
+      const old = was.sideRoads[i - 1];
+      const { from } = old;
+      if (!isThere(from) || (from === SECOND_ENTRANCE && !second)) return;
+      const sofar = together();
+      const laid = layRoads(now.entrance, sofar.end, sofar.bend, sofar.sideRoads, second);
+      const order = [...kept.keys()].sort((a, b) => a - b);
+      const pathOf = (road: number) => laid[road <= 0 ? 0 : order.indexOf(road) + 1];
       /** Keep a junction's place on the ground, not its fraction, when the road it's on grows or shrinks. */
       const stays = (road: number, at: number, path: BNGPoint[]) => (at >= 0.999 ? 1 : Math.min(1, (at * pathLength(oldPaths[Math.max(0, road)])) / pathLength(path)));
-      const at = stays(old.from, old.at, parent);
+      const parent = pathOf(from);
+      const at = stays(from, old.at, parent);
       const start = from === SECOND_ENTRANCE ? second! : pathAt(parent, at * pathLength(parent)).point;
+      const path = oldPaths[i];
       // Still running into the same road, if that's still there and it can.
-      const into = old.joins && index.get(old.joins.road);
-      if (old.joins && into !== undefined) {
-        const joins = { road: into, at: stays(old.joins.road, old.joins.at, laid[into]) };
-        const end = pathAt(laid[into], joins.at * pathLength(laid[into])).point;
-        const moved = geo.scale(geo.add(geo.sub(start, oldPaths[i + 1][0]), geo.sub(end, oldPaths[i + 1][oldPaths[i + 1].length - 1])), 0.5);
-        const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, { from, at, end, joins, ...(old.bend && { bend: geo.add(old.bend, moved) }) }] };
-        if (fits(tried, turningLater)) {
-          roads = tried;
-          index.set(i + 1, roads.sideRoads.length);
-          continue;
-        }
+      if (old.joins && isThere(old.joins.road)) {
+        const into = pathOf(old.joins.road);
+        const joins = { road: old.joins.road, at: stays(old.joins.road, old.joins.at, into) };
+        const end = pathAt(into, joins.at * pathLength(into)).point;
+        const moved = geo.scale(geo.add(geo.sub(start, path[0]), geo.sub(end, path[path.length - 1])), 0.5);
+        if (add(i, { from, at, end, joins, ...(old.bend && { bend: geo.add(old.bend, moved) }) })) return;
       }
       for (const how of ADJUST) {
-        const next: SideRoad = { from, at, ...bare(carry(oldPaths[i + 1], old.bend ?? null, start, false, how)) };
-        if (geo.length(geo.sub(next.end, start)) < MIN_SIDE_ROAD_M) continue;
-        const tried: Roads = { ...roads, sideRoads: [...roads.sideRoads, next] };
-        if (!fits(tried, turningLater)) continue;
-        roads = tried;
-        index.set(i + 1, roads.sideRoads.length);
-        break;
+        const next: SideRoad = { from, at, ...bare(carry(path, old.bend ?? null, start, false, how)) };
+        if (geo.length(geo.sub(next.end, start)) >= MIN_SIDE_ROAD_M && add(i, next)) return;
       }
+    };
+    // Each once the road it leaves and the one it runs into have had their turn: one that isn't there yet can't be run into, and
+    // its end would only be in the way of it.
+    const waiting = new Set(was.sideRoads.map((_, i) => i + 1));
+    while (waiting.size > 0) {
+      const ready = [...waiting].find((i) => !waiting.has(was.sideRoads[i - 1].from) && !waiting.has(was.sideRoads[i - 1].joins?.road ?? 0)) ?? [...waiting][0];
+      waiting.delete(ready);
+      place(ready);
     }
-    // One that ran into a road further down the list, which wasn't there yet when its turn came.
-    was.sideRoads.forEach(({ joins }, i) => {
-      const [road, into] = [index.get(i + 1), joins && index.get(joins.road)];
-      if (!joins || !road || into === undefined || roads!.sideRoads[road - 1].joins) return;
-      const tried: Roads = { ...roads!, sideRoads: roads!.sideRoads.map((s, k) => (k === road - 1 ? { ...s, joins: { road: into, at: joins.at } } : s)) };
-      if (fits(tried, turningLater)) roads = tried;
-    });
+    roads = together();
     if (roads.second && !roads.sideRoads.some((s) => s.from === SECOND_ENTRANCE)) delete roads.second;
     return roads;
   }

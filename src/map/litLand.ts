@@ -73,13 +73,13 @@ export function litLand(): LitLand {
         const { homes, roads } = insideOf(inside, origin);
         ctx.globalAlpha = strength * showing;
         ctx.lineWidth = ROAD_WIDTH_M;
-        ctx.strokeStyle = `rgba(${c.homes},${isPicked ? 0.34 : 0.2})`;
+        ctx.strokeStyle = `rgba(${c.homes},${isPicked ? 0.4 : 0.3})`;
         ctx.stroke(roads);
         if (isPicked) {
           ctx.shadowColor = `rgba(${c.glow},0.9)`;
           ctx.shadowBlur = 14;
         }
-        ctx.fillStyle = isPicked ? `rgba(${c.lit},0.95)` : `rgba(${c.homes},${a.built ? 0.6 : 0.5})`;
+        ctx.fillStyle = isPicked ? `rgba(${c.lit},0.95)` : `rgba(${c.homes},${a.built ? 0.6 : 0.85})`;
         ctx.fill(homes);
         ctx.shadowBlur = 0;
       }

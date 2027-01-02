@@ -118,9 +118,9 @@ const EMPTY: Omit<SiteState, "boundary"> = {
 async function openSite(page: Page, name: string) {
   const e = EXAMPLE_SITES.find((x) => x.name === name)!;
   const restrictions = e.zones.map((z) => ({ ...z, label: z.bars === "buildings" ? "No homes here" : "Nothing here", hardness: "hard" as const, reason: "choice" as const }));
+  // From somewhere else, because on the page already a new address after the # doesn't open it again.
+  await page.goto("about:blank");
   await page.goto(`${BASE}/design#${encodeSiteStateToHash({ ...EMPTY, boundary: e.boundary, entrance: e.entrance, restrictions })}`);
-  // Already on the page, a new address after the # doesn't open it again.
-  if (await page.evaluate(() => location.hash !== "")) await page.reload();
   await page.getByLabel("Site name").fill(`${e.name}, ${e.place}`);
 }
 
@@ -638,6 +638,7 @@ await test("undo and redo", async (page) => {
 await test("dragging a corner: the homes keep up, and going back brings back the same design", async (page) => {
   await openSite(page, "Beaconing Fields");
   await finished(page);
+  await page.getByRole("tab", { name: "Land" }).click();
   const before = await homes(page);
   await page.evaluate(() => {
     const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
@@ -1172,7 +1173,7 @@ const wordsIn = (text: string) => text.split(/\s+/).filter((w) => /[a-z]/i.test(
 await test("phone: no tab has more to read than it needs", async (page) => {
   const start = page.locator("#panel");
   const found = wordsIn(await start.innerText());
-  assert.ok(found <= 34, `finding land takes ${found} words, and the most is 34`);
+  assert.ok(found <= 8, `finding land takes ${found} words, and the most is 8`);
   await openSite(page, "Fern Rise");
   await page.waitForFunction(() => /^\d+$/.test(document.querySelector("dl dd")?.textContent ?? ""), null, { timeout: DESIGNED });
   await settled(page);
@@ -1244,7 +1245,12 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
   await page.waitForTimeout(400);
   assert.equal(await page.getByRole("button", { name: "Undo" }).first().isDisabled(), true);
 
-  // Another finger landing doesn't take what's held with it: first a corner, then a road.
+  // Another finger landing doesn't take what's held with it: first a corner, which is the Land tab's, then a road, which is Design's.
+  const turnTo = async (name: string) => {
+    for (let i = 0; i < 2; i++) await page.getByRole("tab", { name }).tap(); // Up with its panel, then the panel down again.
+    await page.waitForTimeout(300);
+  };
+  await turnTo("Land");
   const [corner, to, other] = [px(0, 150), px(12, 140), px(110, 110)];
   await touch("touchStart", corner);
   for (let k = 1; k <= 5; k++) await touch("touchMove", { x: corner.x + ((to.x - corner.x) * k) / 5, y: corner.y + ((to.y - corner.y) * k) / 5 });
@@ -1255,6 +1261,7 @@ await test("phone: two roads that don't meet are joined with a finger, then fini
   const moved = (await page.evaluate(() => Object.values(localStorage) as string[])).map((v) => decodeStoredSiteState(v)).find((v) => v !== null)!.boundary[3];
   assert.ok(Math.hypot(moved[0] - at(12, 140)[0], moved[1] - at(12, 140)[1]) < 3, `the corner is at ${moved}`);
   await page.getByRole("button", { name: "Undo" }).first().tap();
+  await turnTo("Design");
   await page.getByText("The roads don’t meet").waitFor({ timeout: DESIGNED });
   await settled(page);
 
@@ -1312,7 +1319,7 @@ for (const phone of [true, false]) {
     await openSite(page, "Fern Rise");
     await settled(page);
     await page.waitForFunction(() => !/Trying for/.test(document.body.innerText), null, { timeout: DESIGNED });
-    for (const name of ["Design", "Planning", "Costs", "Report", "Site"]) {
+    for (const name of ["Design", "Planning", "Costs", "Report", "Land"]) {
       const tab = page.getByRole("tab", { name });
       if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
       await page.waitForTimeout(400);

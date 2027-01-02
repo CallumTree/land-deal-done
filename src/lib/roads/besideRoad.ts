@@ -149,7 +149,7 @@ function nearly(boundary: BNGPolygon, shapes: Shape[]): BNGPoint[] {
     });
   });
   const out: BNGPoint[] = [];
-  for (const { p, m } of places.filter((x) => x.m > BESIDE_M && x.m <= NEARLY_M).sort((x, y) => x.m - y.m)) {
+  for (const { p } of places.filter((x) => x.m > BESIDE_M && x.m <= NEARLY_M).sort((x, y) => x.m - y.m)) {
     if (out.length < 10 && out.every((q) => geo.length(geo.sub(p, q)) > 20)) out.push(p);
   }
   return out;

@@ -77,7 +77,28 @@ test("the grass in the middle of a road isn't road", () => {
   assert.deepEqual(roadsBeside(site, [loop]).streets, []);
 });
 
-test("nothing near: no streets and no guesses", () => assert.deepEqual(roadsBeside(site, []), { streets: [], waysIn: [], touches: false }));
+test("nothing near: no streets and no guesses", () => assert.deepEqual(roadsBeside(site, []), { streets: [], waysIn: [], touches: false, nearly: [] }));
+
+/** A field whose only touch with a road is the end of a strip `wide` metres across and 60 long. A second road passes 20 m off its far side. */
+const onAStrip = (wide: number): BNGPolygon => [at(0, 0), at(140, 0), at(140, 110), at(0, 110), at(0, 20 + wide), at(-60, 20 + wide), at(-60, 20), at(0, 20)];
+const strips = [[box(-70, -50, -62, 200)], [box(160, -50, 168, 200)]];
+
+test("land on the end of a strip: the way in goes up it where a road fits, however little a glance finds", () => {
+  const land = onAStrip(13);
+  const { waysIn, nearly } = roadsBeside(land, strips);
+  const { entrance, output } = suggestEntrance(land, { effort: QUICK }, waysIn, nearly);
+  assert.ok(entrance[0] < at(-59, 0)[0], `the way in is at ${entrance}`);
+  assert.ok(output.metrics.totalUnits > 15, `${output.metrics.totalUnits} homes`);
+});
+
+test("...and where none fits up it, from the nearest place to a road, which the app then says is short of one", () => {
+  const land = onAStrip(5);
+  const { waysIn, nearly } = roadsBeside(land, strips);
+  assert.ok(nearly.length > 0 && nearly.every((p) => metresToRoad(p, strips) > 5));
+  const { entrance, output } = suggestEntrance(land, { effort: QUICK }, waysIn, nearly);
+  assert.ok(output.metrics.totalUnits > 15, `${output.metrics.totalUnits} homes`);
+  assert.ok(metresToRoad(entrance, strips) < 25, `${metresToRoad(entrance, strips)} m from a road`);
+});
 
 test("how far the way in is from a road", () => {
   assert.equal(metresToRoad(at(60, 0), [[box(-50, -30, 170, -24)]]), 24);

@@ -74,7 +74,8 @@ function HowMany({ s }: { s: Site }) {
   // What the council expects on this very land says more than what's usual on land its size.
   const planned = s.setAside?.homes ?? null;
   const most = planned !== null ? (Array.isArray(planned) ? planned[1] : planned) * 1.1 : (s.usualRange?.homesHigh ?? Infinity) * 1.05;
-  const say = [s.homes > most && "Expect to lose some in planning.", s.roads?.second && "The council must agree the second way in."].filter(Boolean);
+  const isShort = s.choices.some((c) => c.showing && c.homes !== null && s.homes < c.homes) && !s.isImproving;
+  const say = [isShort && `Only ${s.homes} fit with these homes.`, s.homes > most && "Expect to lose some in planning.", s.roads?.second && "The council must agree the second way in."].filter(Boolean);
   const { mixNote } = s.metrics!;
   // With nothing to choose between and nothing to say, there's nothing here.
   const isChoice = s.choices.length > 1 || s.roadsAreTheirs;
