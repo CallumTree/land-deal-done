@@ -343,12 +343,13 @@ Council mix run 2 Jan 2027, once road ideas were checked on the grid they're sav
 | Meads | 2.93 ha | 59 | 89 | not run | not known | Not comparable: the real scheme includes 30 flats |
 
 - **Going over the real count isn't a fail in itself (Callum, 23 Dec).** More homes on the same usable land, with the same mix and every rule kept, is a win. More homes from a different mix or from land that can't be built on is not. Check which before calling it either.
-- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +2%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 7 homes. On the land really used, Nant y Dderwen was +13% on 23 Dec; not run again since.
+- **By that measure we are close to a real architect on two and over on two:** Fern Rise -11%, Beaconing Fields +2%, Slade Lane +21%, Nant y Dderwen +41%. Slade Lane and Nant y Dderwen also carry flats, and Nant y Dderwen trees, that we don't model, so don't read them as wins. These sites are still taken to have a road along the entrance side; with none, the same four come out within 7 homes. On the land really used, Nant y Dderwen is +18% (46 against 39, 2 Jan 2027; 35 on 23 Dec, when homes were drawn too big).
 - **The default mix failed both blind tests.** Rules, runs and diagnosis: `test-sites/BLIND-TEST-beaconing-fields.md` and `BLIND-TEST-nant-y-dderwen.md`. The other sites were in front of us while the engine was built. No sealed site is left.
 - Never tune a setting to hit one of these numbers.
 
 ## Known gaps
-- **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. We now know where the hedges and trees are, and the app says so when they cover much of the site, but the design doesn't keep them yet: on a field at Uzmaston it puts homes straight through a hedge. **Do this next.**
+- **Land that belongs to nobody (found 2 Jan 2027).** Every plot is a fixed rectangle, so what's behind and beside it is left over: on 80 fields councils set aside, none leaves under 10%. It's why homes bunch along one road where few are wanted, and why only 14 of 44 reach the council's number, or come within 5%, where 30 to 45 a hectare are. Measured by `npm run report:architect`. Four jobs to fix it, in order, in `docs/prompts/`. **Do this next.**
+- **Nothing finds unbuildable land for the user.** Trees, a pumping station and unused corners have to be marked by hand, and only where a site has them. We now know where the hedges and trees are, and the app says so when they cover much of the site, but the design doesn't keep them yet: on a field at Uzmaston it puts homes straight through a hedge. **Do this after the four jobs above:** a garden mustn't run into a hedge. Ecologists in England commonly ask for 5 to 10 m kept clear.
 - The app doesn't notice a railway or a canal across the land. Nobody buys one by accident, but it says every rule is met. Drainage needs no extra land: in the approved schemes it takes about the 5% the green already covers.
 - **The likely scheme still isn't claimed anywhere** (`scheme: "likely"`, evidence in `builtNearby.ts`). Since 24 Dec its mix of homes is the app's starting mix, because it misses by less than the council's mix did. The count is only ever called "Homes", with the range really approved here beside it (`approvedDensity.ts`: four schemes, and only ones whose decision notice we have read). With real sizes and mix it misses by 46% on average, against 65% for the council's mix and 18% for a flat density guess (38% on 24 Dec, 34% on 23 Dec: laying land out better takes it further from what gets approved, which is the whole problem). Within 19% on the two dense estates, 42 to 78% over on the other five, because approvals there are far below what fits. **Knowing how dense approvals are near the site won't fix it:** across 76 real estates, neighbours predict neither density nor mix, while the mix of homes itself predicts density well (`test-sites/ESTATE-DENSITY.md`). Next step: show what estates with the same mix run at, instead of the flat range. Don't call it the likely scheme until it beats the guess. See `test-sites/LIKELY-SCHEME-TEST.md`. Until then don't present the default as what a user would get.
 - The search weighs homes in the mix against road cost. It doesn't know that some homes make more than others, or look at the viability test.
@@ -389,6 +390,14 @@ Two audiences, one tool, priced accessibly for both:
 - **Browser test**: `playwright-core` (dev only), because a blank screen passes every type check.
 - **Layout generation runs client-side** — must be fast enough to regenerate live as inputs change, not a server round-trip per edit.
 - Coordinates: **British National Grid (EPSG:27700) metres**, not lat/lng — a UK site boundary should never need equirectangular reprojection or suffer latitude distortion; BNG is already a flat metric plane.
+
+## Skills kept here
+In `.claude/skills/`, so Claude Code has them too. None of it is in the app: the build is the same with or without them, and lint skips them.
+- **`uk-housing-layout`** is ours: how an architect lays homes out, from the government's design code, the Essex Design Guide and what we've measured. Every figure says whose it is.
+- **`uk-planning`**: what objectors and officers go for, for Snags. Somebody else's, England only. Its part that fetches papers from council sites was left out on purpose.
+- **`uk-building-regulations`**: a signpost to the right document. Somebody else's, and wrong in places, so never take a figure from it.
+- **`anatomy`** (Callum's pick): draws a figure that explains an idea. Not for laying out homes.
+- **`impeccable`**: screens.
 
 ## Operating rules
 - First principles. Learn from TestFit, but strip each problem to physical, legal and economic truths and rebuild from there.

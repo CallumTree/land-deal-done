@@ -31,6 +31,7 @@
     "test:screens": "tsx scripts/screen-test.mts",
     "report:likely": "tsx scripts/likely-test.ts",
     "report:own-mix": "tsx scripts/own-mix.ts",
+    "report:architect": "tsx scripts/architect-test.mts",
     "report:speed": "tsx scripts/speed.ts",
     "report:flood-cover": "tsx scripts/report-flood-cover.ts"
   },
